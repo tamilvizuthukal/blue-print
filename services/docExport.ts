@@ -413,6 +413,7 @@ export class DocExportService {
             case 'First Term Summative': return 'முதல்';
             case 'Second Term Summative': return 'இரண்டாம்';
             case 'Third Term Summative': return 'இறுதி';
+            case 'SSLC Exam': return 'SSLC';
             default: return 'முதல்';
         }
     }
@@ -549,7 +550,7 @@ export class DocExportService {
                             }),
                             new TableRow({
                                 children: [
-                                    this.createTableCell(`${termTamil} பருவத் தொகுத்தறி மதிப்பீடு ${academicYear}`, { bold: true, size: 32, noBorder: true, colSpan: 2, align: AlignmentType.CENTER }),
+                                    this.createTableCell(blueprint.examTerm === 'SSLC Exam' ? `SSLC பொதுத்தேர்வு ${academicYear}` : `${termTamil} பருவத் தொகுத்தறி மதிப்பீடு ${academicYear}`, { bold: true, size: 32, noBorder: true, colSpan: 2, align: AlignmentType.CENTER }),
                                 ]
                             }),
                             new TableRow({

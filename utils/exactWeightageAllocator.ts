@@ -23,7 +23,7 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
   const deficits = units.map(u => u.target);
   const seen = usedSignatures.get(cycleKey) || new Set<string>();
   let answer: ExactAllocation[] | null = null;
-  const visit = (idx: number): boolean => {
+  const visit = (idx: number, minUnitIdx: number): boolean => {
     if (idx === ordered.length) {
       if (deficits.some(d => d !== 0)) return false;
       const signature = buckets.map(keyFor).join('|');
@@ -33,17 +33,26 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
       return true;
     }
     const token = ordered[idx];
-    for (const i of shuffle(units.map((_, n) => n).filter(n => deficits[n] >= token.mark))) {
+    const nextToken = ordered[idx + 1];
+    const sameAsNext =
+      nextToken !== undefined &&
+      nextToken.mark === token.mark &&
+      nextToken.sectionId === token.sectionId;
+
+    const candidates = shuffle(
+      units.map((_, n) => n).filter(n => n >= minUnitIdx && deficits[n] >= token.mark)
+    );
+    for (const i of candidates) {
       deficits[i] -= token.mark; buckets[i].push(token);
-      if (visit(idx + 1)) return true;
+      if (visit(idx + 1, sameAsNext ? i : 0)) return true;
       buckets[i].pop(); deficits[i] += token.mark;
     }
     return false;
   };
-  if (visit(0)) return answer;
+  if (visit(0, 0)) return answer;
   // Every exact partition was exhausted; start a fresh randomized cycle.
   seen.clear();
-  return visit(0) ? answer : null;
+  return visit(0, 0) ? answer : null;
 }
 
 export function resetAllocationHistory(): void { usedSignatures.clear(); }

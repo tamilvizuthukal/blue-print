@@ -1,7 +1,7 @@
 import React from 'react';
 import { FileText, CheckCircle2, AlertTriangle } from 'lucide-react';
 import Swal from 'sweetalert2';
-import { Blueprint, BlueprintItem, Curriculum, Unit, Discourse, ReportSettings } from '../types';
+import { Blueprint, BlueprintItem, Curriculum, Unit, Discourse, ReportSettings, ExamTerm } from '../types';
 import { getTermTamilMap, sortBlueprintItems } from '../utils/reportCalculations';
 
 interface AnswerKeyViewProps {
@@ -28,6 +28,13 @@ const fmtMarksStr = (marks: number): string => {
 
 const wrapEnglishAndNumbers = (value: string) =>
     value.replace(/([A-Za-z0-9][A-Za-z0-9\s/().:&-]*)/g, '<span class="english-font">$1</span>');
+
+const wrapEnglishAndNumbersHtml = (html: string): string =>
+    html.replace(/(<[^>]+>|&[a-zA-Z0-9#]+;)|([A-Za-z0-9]+(?:[A-Za-z0-9\s/().:&-]*[A-Za-z0-9])?)/g, (match, tagOrEntity, engOrNum) => {
+        if (tagOrEntity) return tagOrEntity;
+        if (!engOrNum || !engOrNum.trim()) return match;
+        return `<span class="english-font">${engOrNum}</span>`;
+    });
 
 const parseAnswerText = (text: string) => {
     if (!text) return { prefix: '', content: '' };
@@ -58,11 +65,48 @@ const parseAnswerText = (text: string) => {
     };
 };
 
+const stripGrammarHighlightsHtml = (html: string): string => {
+    if (!html) return '';
+    // Unwrap GrammarHighlightEditor spans so green/red/blue/orange underlines never appear in Answer Key
+    return html.replace(
+        /<span\b[^>]*?(?:tamil-(?:grammar|spelling|usage|alert)-highlight|data-type=["'](?:grammar-error|spelling-error|alert-word|grammar-add|grammar-del)["'])[^>]*>([\s\S]*?)<\/span>/gi,
+        '$1'
+    );
+};
+
+const extractGrammarAlertsFromHtml = (html?: string): string[] => {
+    if (!html) return [];
+    const found: string[] = [];
+    const regex = /<span\b[^>]*?(?:tamil-(?:grammar|spelling|usage|alert)-highlight|data-type=["'](?:grammar-error|spelling-error|alert-word|grammar-add|grammar-del)["'])[^>]*>([\s\S]*?)<\/span>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(html)) !== null) {
+        const word = match[1].replace(/<[^>]*>/g, '').trim();
+        if (word && !found.includes(word)) found.push(word);
+    }
+    return found;
+};
+
 const normalizeAnswerHtml = (html?: string) => {
     if (!html) return '';
     
+    // Strip grammar/spelling highlight markup from answer output
+    let cleaned = stripGrammarHighlightsHtml(html);
+
+    // Never render any prompt heading inside Answer Key output
+    cleaned = cleaned.replace(/<div\b[^>]*class=["'][^"']*answer-prompt-heading[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, '');
+
+    // Convert legacy inline float:right mark spans like (2) or (½) into right-aligned rubric-mark spans
+    cleaned = cleaned.replace(
+        /<span\b[^>]*style=["'][^"']*float\s*:\s*right[^"']*["'][^>]*>\s*\(([^)]+)\)\s*<\/span>/gi,
+        (_, markVal) => {
+            const m = String(markVal).trim();
+            if (!m || m === '0') return '';
+            return `<span class="rubric-mark english-font" style="float:right;text-align:right;margin-left:auto;padding-right:4px;font-weight:bold;">${m}</span>`;
+        }
+    );
+
     // Strip 'M' suffix from marks (e.g. 0.5M -> 0.5)
-    let cleaned = html.replace(/(\d+(?:\.\d+)?)M\b/g, '$1');
+    cleaned = cleaned.replace(/(\d+(?:\.\d+)?)M\b/g, '$1');
     
     // Replace &nbsp;
     cleaned = cleaned.replace(/&nbsp;/g, ' ');
@@ -106,6 +150,7 @@ const getTermHeading = (blueprint: Blueprint, academicYear: string): string => {
         case 'First Term Summative': return `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
         case 'Second Term Summative': return `இரண்டாம் பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
         case 'Third Term Summative': return `இறுதிப் பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
+        case 'SSLC Exam': return `SSLC பொதுத்தேர்வு ${year}`;
         default: return `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
     }
 };
@@ -120,48 +165,54 @@ const renderTimesNewRomanNumbers = (text: string) =>
 const wrapTimesNewRomanNumbers = (text: string) =>
     text.replace(/(\d+(?:-\d+)*)/g, '<span style="font-family:\'Times New Roman\',serif;">$1</span>');
 
+const escapeAnswerTitleHtml = (text: string): string =>
+    text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 const buildItemAnswerHtml = (
     item: BlueprintItem,
     discourses: Discourse[],
     isOptionB = false
 ): string => {
     const enableInput = isOptionB ? item.enableInputAnswerB : item.enableInputAnswer;
+    const enableWrite = isOptionB ? item.enableWriteContentB : item.enableWriteContent;
     const structured = isOptionB ? item.structuredAnswersB : item.structuredAnswers;
     const writeContent = isOptionB ? item.answerTextB : item.answerText;
     const answerPrompt = isOptionB ? item.answerPromptB : item.answerPrompt;
     const storedDiscourseId = isOptionB ? item.discourseIdB : item.discourseId;
     const marks = isOptionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion;
+    const isThreeToSix = Number(marks) >= 3 && Number(marks) <= 6;
+    const showAnswerFormat = !isThreeToSix || !!enableWrite;
     const configuredDiscourse = discourses.find(d => d.id === storedDiscourseId);
     const generatedRubricText = configuredDiscourse?.rubrics?.map(r => `${r.point} — ${r.marks} மதிப்பெண்`).join('\n');
     const discourseId = marks >= 3 ? storedDiscourseId : undefined;
 
     const parts: string[] = [];
 
-    // Include the teacher's answer heading in the exported/viewable answer key.
-    // Escape the plain-text heading; answer content itself follows the legacy HTML pipeline.
-    if ((item.mobileQuestionMode || item.mobileAnswerMode) && answerPrompt && answerPrompt.trim()) {
-        const safePrompt = answerPrompt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        parts.push(`<div class="answer-prompt-heading" style="font-weight:bold;margin:6px 0 4px;font-family:'TAU-Paalai',serif;">${safePrompt}</div>`);
-    }
-
-    // 1. Answer Content (which includes headings, paragraphs, bullets, images, marks if generated by UniversalAnswerBuilder)
-    if (writeContent && writeContent.trim() && writeContent !== generatedRubricText) {
-        parts.push(`<div class="write-content-section">${writeContent}</div>`);
-    } else {
-        // Fallback for old blueprints that only had structuredAnswers
-        const structured = isOptionB ? item.structuredAnswersB : item.structuredAnswers;
-        if (enableInput && structured && structured.length > 0) {
-            const sHtml = `<div class="structured-container">` +
-                structured.map(v => {
-                    const { prefix, content } = parseAnswerText(v.answer);
-                    if (prefix) {
-                        return `<div class="structured-item" style="padding-left: 0px;"><span class="rubric-point" style="display:flex;align-items:flex-start;width:100%;"><span style="flex-shrink:0;white-space:pre;text-align:left;font-family:'Times New Roman','TAU-Paalai',serif;width:24px;">${prefix}</span><span style="flex-grow:1;padding-left:0px;">${content}</span></span><strong class="rubric-mark english-font">${v.mark}</strong></div>`;
-                    } else {
-                        return `<div class="structured-item"><span class="rubric-point">${v.answer}</span><strong class="rubric-mark english-font">${v.mark}</strong></div>`;
-                    }
-                }).join('') +
-                `</div>`;
-            parts.push(sHtml);
+    // 1. Answer Content (for 3-6 marks, only when 'விடை வடிவம்' checkbox is checked)
+    if (showAnswerFormat) {
+        const titleHtml = answerPrompt && answerPrompt.trim()
+            ? `<div class="answer-title" style="font-weight:bold;margin-bottom:4px;">${escapeAnswerTitleHtml(answerPrompt.trim())}</div>`
+            : '';
+        if (writeContent && writeContent.trim() && writeContent !== generatedRubricText) {
+            parts.push(`<div class="write-content-section">${titleHtml}${writeContent}</div>`);
+        } else {
+            // Fallback for old blueprints that only had structuredAnswers
+            if (enableInput && structured && structured.length > 0) {
+                const sHtml = `<div class="structured-container">` +
+                    titleHtml +
+                    structured.map(v => {
+                        const { prefix, content } = parseAnswerText(v.answer);
+                        if (prefix) {
+                            return `<div class="structured-item" style="padding-left: 0px;"><span class="rubric-point" style="display:flex;align-items:flex-start;width:100%;"><span style="flex-shrink:0;white-space:pre;text-align:left;font-family:'Times New Roman','TAU-Paalai',serif;width:24px;">${prefix}</span><span style="flex-grow:1;padding-left:0px;">${content}</span></span><strong class="rubric-mark english-font">${v.mark}</strong></div>`;
+                        } else {
+                            return `<div class="structured-item"><span class="rubric-point">${v.answer}</span><strong class="rubric-mark english-font">${v.mark}</strong></div>`;
+                        }
+                    }).join('') +
+                    `</div>`;
+                parts.push(sHtml);
+            } else if (titleHtml) {
+                parts.push(`<div class="write-content-section">${titleHtml}</div>`);
+            }
         }
     }
 
@@ -189,7 +240,7 @@ const buildItemAnswerHtml = (
     }
 
     if (parts.length === 0) return '';
-    return normalizeAnswerHtml(parts.join('<div class="sep-line"></div>'));
+    return wrapEnglishAndNumbersHtml(normalizeAnswerHtml(parts.join('<div class="sep-line"></div>')));
 };
 
 const buildFurtherInfoHtml = (text?: string): string => {
@@ -201,9 +252,10 @@ const buildFurtherInfoHtml = (text?: string): string => {
         if (!text.trim()) return '';
     }
 
-    const hasTags = /<[a-z][\s\S]*>/i.test(text);
-    if (hasTags) return text;
-    return text.split('\n').map(line => wrapEnglishAndNumbers(line)).join('<br />');
+    const cleaned = stripGrammarHighlightsHtml(text);
+    const hasTags = /<[a-z][\s\S]*>/i.test(cleaned);
+    if (hasTags) return wrapEnglishAndNumbersHtml(cleaned);
+    return cleaned.split('\n').map(line => wrapEnglishAndNumbers(line)).join('<br />');
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -226,9 +278,56 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
 }
 .answer-key-content {
     width: 100%;
-    font-family: '${fontFamilyEnglish}', '${fontFamily}', serif !important;
+    font-family: 'Times New Roman', '${fontFamily}', serif !important;
+    font-size: 12px !important;
+    line-height: 1.4;
+}
+.answer-key-content p,
+.answer-key-content div,
+.answer-key-content span,
+.answer-key-content li,
+.answer-key-content ul,
+.answer-key-content ol,
+.answer-key-content td,
+.answer-key-content th,
+.answer-key-content h1,
+.answer-key-content h2,
+.answer-key-content h3,
+.answer-key-content h4,
+.answer-key-content h5,
+.answer-key-content h6 {
+    font-size: 12px !important;
+}
+.answer-key-content .tamil-font,
+.answer-key-content .tamil-heading-font,
+.answer-key-content .answer-prompt-heading,
+.answer-key-content .discourse-title,
+.answer-key-content .rubric-point,
+.answer-key-content .answer-bullet-content,
+.answer-key-content .answer-number-content {
+    font-family: 'Times New Roman', '${fontFamily}', serif !important;
+    font-size: 12px !important;
+}
+.answer-key-content ol li::marker {
+    font-family: 'Times New Roman', serif !important;
+    font-size: 12px !important;
+}
+.answer-key-content .english-font,
+.answer-key-content .rubric-mark,
+.answer-key-content .mark-indicator,
+.answer-key-content .answer-number-symbol,
+.answer-key-content .discourse-indicators-table td:last-child {
+    font-family: 'Times New Roman', serif !important;
+    font-size: 12px !important;
 }
 .answer-key-content p { margin: 0 0 0.1rem 0; }
+.answer-key-content div[style*="display:flex"] > span[style*="flex:1"] {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    width: 100% !important;
+    gap: 8px !important;
+}
 .rubric-mark {
     font-weight: bold;
     min-width: 1.5rem;
@@ -329,13 +428,47 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
 .discourse-title {
     margin-left: 0px;
     font-weight: bold;
-    font-size: 1.12em !important;
+    font-size: 12px !important;
     line-height: 1.35 !important;
     margin-bottom: 0.2rem !important;
 }
 .further-information-content {
-    font-size: calc(${FSE} - 1pt) !important;
-    line-height: 1.35 !important;
+    font-family: 'Times New Roman', '${fontFamily}', serif !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+}
+.further-information-content * {
+    font-size: 12px !important;
+}
+.further-information-content.tamil-font,
+.further-information-content .tamil-font {
+    font-family: 'Times New Roman', '${fontFamily}', serif !important;
+    font-size: 12px !important;
+}
+.further-information-content .english-font {
+    font-family: 'Times New Roman', serif !important;
+    font-size: 12px !important;
+}
+.qno-cell,
+.qno-cell span,
+.qno-cell .english-font,
+.qno-cell .tamil-font {
+    font-size: 12px !important;
+}
+.answer-key-content .tamil-grammar-highlight,
+.answer-key-content .tamil-spelling-highlight,
+.answer-key-content .tamil-usage-highlight,
+.answer-key-content .tamil-alert-highlight,
+.further-information-content .tamil-grammar-highlight,
+.further-information-content .tamil-spelling-highlight,
+.further-information-content .tamil-usage-highlight,
+.further-information-content .tamil-alert-highlight {
+    color: inherit !important;
+    background: transparent !important;
+    border-bottom: none !important;
+    text-decoration: none !important;
+    font-weight: inherit !important;
+    padding: 0 !important;
 }
 .discourse-indicators-table {
     width: 100%;
@@ -419,6 +552,30 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
         [blueprint.items, curriculum]
     );
 
+    const grammarErrorAlerts = React.useMemo(() => {
+        const alerts: string[] = [];
+        sortedItems.forEach((item, index) => {
+            const qNo = index + 1;
+            const wordsA = [
+                ...extractGrammarAlertsFromHtml(item.answerText),
+                ...(item.enableFurtherInfo ? extractGrammarAlertsFromHtml(item.furtherInfo) : [])
+            ];
+            if (wordsA.length > 0) {
+                alerts.push(`வினா ${qNo}${item.hasInternalChoice ? ' (அ)' : ''}: ${Array.from(new Set(wordsA)).join(', ')}`);
+            }
+            if (item.hasInternalChoice) {
+                const wordsB = [
+                    ...extractGrammarAlertsFromHtml(item.answerTextB),
+                    ...(item.enableFurtherInfoB ? extractGrammarAlertsFromHtml(item.furtherInfoB) : [])
+                ];
+                if (wordsB.length > 0) {
+                    alerts.push(`வினா ${qNo} (ஆ): ${Array.from(new Set(wordsB)).join(', ')}`);
+                }
+            }
+        });
+        return alerts;
+    }, [sortedItems]);
+
     // ── React-specific formatters ───────────────────────────────────────────
     const formatMarks = (marks: number) => (
         <span className="english-font" style={{ fontFamily: "'Times New Roman', serif" }}>
@@ -447,13 +604,13 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
     const renderFurtherInfo = (text?: string) => {
         if (!text) return null;
         const html = buildFurtherInfoHtml(text);
-        return <div className="tamil-font leading-normal whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: html }} />;
+        return <div className="further-information-content tamil-font leading-normal whitespace-pre-wrap" style={{ fontSize: '12px' }} dangerouslySetInnerHTML={{ __html: html }} />;
     };
 
     const renderItemAnswerJsx = (item: BlueprintItem, isOptionB = false) => {
         const html = buildItemAnswerHtml(item, discourses, isOptionB);
         if (!html) return <span className="text-gray-400 italic text-xs">(விடை சேர்க்கப்படவில்லை)</span>;
-        return <div className="answer-key-content tamil-font leading-normal" style={{ fontSize: FST }} dangerouslySetInnerHTML={{ __html: html }} />;
+        return <div className="answer-key-content tamil-font leading-normal" style={{ fontSize: '12px' }} dangerouslySetInnerHTML={{ __html: html }} />;
     };
 
     // ── Derived values ──────────────────────────────────────────────────────
@@ -474,146 +631,165 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
     const subjectEnglish = isAT ? "First Language Paper I" : "First Language Paper II";
     const subjectTamil = isAT ? "தமிழ் முதல் தாள்" : "தமிழ் இரண்டாம் தாள்";
     const subjectCode = isAT ? "AT" : "BT";
+    const isSSLC = blueprint.examTerm === ExamTerm.SSLC;
 
-    const Header = () => (
-        <div style={{ pageBreakInside: 'avoid', breakInside: 'avoid', marginBottom: '20px', color: '#000' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', padding: '8px 10px', gap: '8px' }}>
-                <div style={{
-                    background: '#000000',
-                    color: '#ffffff',
-                    padding: '7px 13px',
-                    borderRadius: '2px',
-                    fontSize: '18pt',
-                    fontWeight: 'bold',
-                    fontFamily: "'Times New Roman', serif",
-                    flexShrink: 0,
-                    textAlign: 'center',
-                    whiteSpace: 'nowrap',
-                    alignSelf: 'flex-start',
-                    marginTop: '2px',
-                }}>
-                    {setLetter}
-                </div>
-
-                <div style={{ flex: 1, textAlign: 'center', lineHeight: '1.5' }}>
-                    <h1 style={{ margin: 0, fontFamily: "'TAU-Urai', serif", fontSize: '25pt', lineHeight: 1.2, fontWeight: 'bold' }}>
-                        சமக்ர சிக்ஷா கேரளம்
+    const Header = () => {
+        if (isSSLC) {
+            return (
+                <div className="ak-hdr" style={{ pageBreakInside: 'avoid', breakInside: 'avoid', marginBottom: '10px', color: '#000', textAlign: 'center', borderTop: '1px solid #000', borderBottom: '1px solid #000', padding: '6px 0' }}>
+                    <h1 style={{ margin: 0, fontFamily: "'Times New Roman', serif", fontSize: '16pt', fontWeight: 'bold' }}>
+                        Proforma for Scoring Key &amp; Marking Scheme
                     </h1>
-                    <h2 style={{ margin: 0, fontFamily: "'TAU-Paalai', serif", fontSize: '19pt', lineHeight: 1.25, fontWeight: 'bold' }}>
-                        {renderTimesNewRomanNumbers(examTitle)}
-                    </h2>
-                    <h4 style={{ margin: 0, fontFamily: "'Times New Roman', serif", fontSize: '13pt', lineHeight: 1.25, fontWeight: 'bold' }}>
-                        {subjectEnglish}
-                    </h4>
-                    <h4 style={{ margin: 0, fontFamily: "'TAU-Paalai', serif", fontSize: '13pt', lineHeight: 1.25, fontWeight: 'bold' }}>
-                        {subjectTamil} (<span style={{ fontFamily: "'Times New Roman', serif" }}>{subjectCode}</span>)
-                    </h4>
+                </div>
+            );
+        }
+
+        return (
+            <div className="ak-hdr" style={{ pageBreakInside: 'avoid', breakInside: 'avoid', marginBottom: '20px', color: '#000' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', padding: '8px 10px', gap: '8px' }}>
+                    <div style={{
+                        background: '#000000',
+                        color: '#ffffff',
+                        padding: '7px 13px',
+                        borderRadius: '2px',
+                        fontSize: '18pt',
+                        fontWeight: 'bold',
+                        fontFamily: "'Times New Roman', serif",
+                        flexShrink: 0,
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap',
+                        alignSelf: 'flex-start',
+                        marginTop: '2px',
+                    }}>
+                        {setLetter}
+                    </div>
+
+                    <div style={{ flex: 1, textAlign: 'center', lineHeight: '1.5' }}>
+                        <h1 style={{ margin: 0, fontFamily: "'TAU-Urai', serif", fontSize: '25pt', lineHeight: 1.2, fontWeight: 'bold' }}>
+                            சமக்ர சிக்ஷா கேரளம்
+                        </h1>
+                        <h2 style={{ margin: 0, fontFamily: "'TAU-Paalai', serif", fontSize: '19pt', lineHeight: 1.25, fontWeight: 'bold' }}>
+                            {renderTimesNewRomanNumbers(examTitle)}
+                        </h2>
+                        <h4 style={{ margin: 0, fontFamily: "'Times New Roman', serif", fontSize: '13pt', lineHeight: 1.25, fontWeight: 'bold' }}>
+                            {subjectEnglish}
+                        </h4>
+                        <h4 style={{ margin: 0, fontFamily: "'TAU-Paalai', serif", fontSize: '13pt', lineHeight: 1.25, fontWeight: 'bold' }}>
+                            {subjectTamil} (<span style={{ fontFamily: "'Times New Roman', serif" }}>{subjectCode}</span>)
+                        </h4>
+                    </div>
+
+                    <div style={{
+                        background: '#000000',
+                        color: '#ffffff',
+                        padding: '7px 13px',
+                        borderRadius: '2px',
+                        fontSize: '13pt',
+                        fontWeight: 'bold',
+                        fontFamily: "'Times New Roman', serif",
+                        flexShrink: 0,
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap',
+                        alignSelf: 'flex-start',
+                        marginTop: '2px',
+                    }}>
+                        {paperCodeGI}
+                    </div>
                 </div>
 
                 <div style={{
-                    background: '#000000',
-                    color: '#ffffff',
-                    padding: '7px 13px',
-                    borderRadius: '2px',
-                    fontSize: '13pt',
-                    fontWeight: 'bold',
-                    fontFamily: "'Times New Roman', serif",
-                    flexShrink: 0,
-                    textAlign: 'center',
-                    whiteSpace: 'nowrap',
-                    alignSelf: 'flex-start',
-                    marginTop: '2px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '10px 10px',
+                    fontFamily: "'TAU-Paalai', serif",
+                    fontSize: '11pt',
                 }}>
-                    {paperCodeGI}
+                    <div style={{ fontWeight: 'bold' }}>
+                        <div>நேரம்: <span style={{ fontFamily: "'Times New Roman', serif" }}>90</span> நிமிடம்</div>
+                        <div>சிந்தனை நேரம்: <span style={{ fontFamily: "'Times New Roman', serif" }}>15</span> நிமிடம்</div>
+                    </div>
+                    <div style={{ textAlign: 'right', fontWeight: 'bold' }}>
+                        <div>வகுப்பு: <span style={{ fontFamily: "'Times New Roman', serif" }}>{blueprint.classLevel}</span></div>
+                        <div>மதிப்பெண்: <span style={{ fontFamily: "'Times New Roman', serif" }}>{fmtMarksStr(blueprint.totalMarks)}</span></div>
+                    </div>
                 </div>
-            </div>
 
-            <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '10px 10px',
-                fontFamily: "'TAU-Paalai', serif",
-                fontSize: '11pt',
-            }}>
-                <div style={{ fontWeight: 'bold' }}>
-                    <div>நேரம்: <span className="english-font">90</span> நிமிடம்</div>
-                    <div>சிந்தனை நேரம்: <span className="english-font">15</span> நிமிடம்</div>
-                </div>
-                <div style={{ textAlign: 'right', fontWeight: 'bold' }}>
-                    <div>வகுப்பு: <span className="english-font">{blueprint.classLevel}</span></div>
-                    <div>மதிப்பெண்: {formatMarks(blueprint.totalMarks)}</div>
+                <div style={{
+                    textAlign: 'center',
+                    fontFamily: "'Times New Roman', serif",
+                    fontSize: '11pt',
+                    fontWeight: 'bold',
+                    letterSpacing: '2px',
+                    padding: '10px 0',
+                    borderTop: '1px solid #000000',
+                    borderBottom: '1px solid #000000',
+                }}>
+                    ANSWER KEY &amp; SCORING INDICATORS
                 </div>
             </div>
-
-            <div style={{
-                textAlign: 'center',
-                fontFamily: "'Times New Roman', serif",
-                fontSize: '11pt',
-                fontWeight: 'bold',
-                letterSpacing: '2px',
-                padding: '10px 0',
-                borderTop: '1px solid #000000',
-                borderBottom: '1px solid #000000',
-            }}>
-                ANSWER KEY &amp; SCORING INDICATORS
-            </div>
-        </div>
-    );
+        );
+    };
 
     // ── Q.No cell ── number on first line, (அ)/(ஆ) on second line ──────────
     const QNoCell = ({ num, suffix }: { num: number; suffix?: string }) => (
-        <td className="border border-black p-1 text-center font-bold text-sm" style={{ verticalAlign: 'middle' }}>
+        <td className="border border-black p-1 text-center font-bold" style={{ verticalAlign: 'middle', fontSize: '12px' }}>
             <div className="qno-cell">
-                <span className="english-font">{num}</span>
-                {suffix && <span className="tamil-font" style={{ fontSize: '10px' }}>{suffix}</span>}
+                <span className="english-font" style={{ fontFamily: "'Times New Roman', serif", fontSize: '12px' }}>{num}</span>
+                {suffix && <span className="tamil-font" style={{ fontSize: '12px' }}>{suffix}</span>}
             </div>
         </td>
     );
 
     // ── Table rows ──────────────────────────────────────────────────────────
-    const allRowsJsx = sortedItems.map((item, index) => (
-        <tbody
-            key={item.id}
-            className={item.marksPerQuestion <= 2 ? 'avoid-break' : 'allow-break'}
-            style={item.marksPerQuestion <= 2 ? { pageBreakInside: 'avoid', breakInside: 'avoid' } : { pageBreakInside: 'auto', breakInside: 'auto' }}
-        >
-            {!item.hasInternalChoice ? (
-                <tr className="text-black">
-                    <QNoCell num={index + 1} />
-                    <td className="border border-black p-1 text-center font-bold english-font text-sm">{formatMarks(item.marksPerQuestion)}</td>
-                    <td className="border border-black p-1 text-left">
-                        {renderItemAnswerJsx(item)}
-                    </td>
-                    <td className="border border-black p-1 align-top text-black text-sm">
-                        {item.enableFurtherInfo && renderFurtherInfo(item.furtherInfo)}
-                    </td>
-                </tr>
-            ) : (
-                <>
-                    <tr className="text-black">
-                        <QNoCell num={index + 1} suffix="(அ)" />
-                        <td className="border border-black p-1 text-center font-bold english-font text-sm">{formatMarks(item.marksPerQuestion)}</td>
+    const allRowsJsx = sortedItems.map((item, index) => {
+        const breakClass = item.marksPerQuestion <= 2 ? 'avoid-break' : 'allow-break';
+        const breakStyle = item.marksPerQuestion <= 2 
+            ? { pageBreakInside: 'avoid' as const, breakInside: 'avoid' as const } 
+            : { pageBreakInside: 'auto' as const, breakInside: 'auto' as const };
+        return (
+            <tbody
+                key={item.id}
+                className={breakClass}
+                style={breakStyle}
+            >
+                {!item.hasInternalChoice ? (
+                    <tr className={`text-black ${breakClass}`} style={breakStyle}>
+                        <QNoCell num={index + 1} />
+                        <td className="border border-black p-1 text-center font-bold english-font" style={{ fontFamily: "'Times New Roman', serif", fontSize: '12px' }}>{formatMarks(item.marksPerQuestion)}</td>
                         <td className="border border-black p-1 text-left">
                             {renderItemAnswerJsx(item)}
                         </td>
-                        <td className="border border-black p-1 align-top text-black text-sm">
+                        <td className="border border-black p-1 align-top text-black" style={{ fontSize: '12px' }}>
                             {item.enableFurtherInfo && renderFurtherInfo(item.furtherInfo)}
                         </td>
                     </tr>
-                    <tr className="text-black">
-                        <QNoCell num={index + 1} suffix="(ஆ)" />
-                        <td className="border border-black p-1 text-center font-bold english-font text-sm">{formatMarks(item.marksPerQuestionB ?? item.marksPerQuestion)}</td>
-                        <td className="border border-black p-1 text-left">
-                            {renderItemAnswerJsx(item, true)}
-                        </td>
-                        <td className="border border-black p-1 align-top text-black text-sm">
-                            {item.enableFurtherInfoB && renderFurtherInfo(item.furtherInfoB)}
-                        </td>
-                    </tr>
-                </>
-            )}
-        </tbody>
-    ));
+                ) : (
+                    <>
+                        <tr className={`text-black ${breakClass}`} style={breakStyle}>
+                            <QNoCell num={index + 1} suffix="(அ)" />
+                            <td className="border border-black p-1 text-center font-bold english-font" style={{ fontFamily: "'Times New Roman', serif", fontSize: '12px' }}>{formatMarks(item.marksPerQuestion)}</td>
+                            <td className="border border-black p-1 text-left">
+                                {renderItemAnswerJsx(item)}
+                            </td>
+                            <td className="border border-black p-1 align-top text-black" style={{ fontSize: '12px' }}>
+                                {item.enableFurtherInfo && renderFurtherInfo(item.furtherInfo)}
+                            </td>
+                        </tr>
+                        <tr className={`text-black ${breakClass}`} style={breakStyle}>
+                            <QNoCell num={index + 1} suffix="(ஆ)" />
+                            <td className="border border-black p-1 text-center font-bold english-font" style={{ fontFamily: "'Times New Roman', serif", fontSize: '12px' }}>{formatMarks(item.marksPerQuestionB ?? item.marksPerQuestion)}</td>
+                            <td className="border border-black p-1 text-left">
+                                {renderItemAnswerJsx(item, true)}
+                            </td>
+                            <td className="border border-black p-1 align-top text-black" style={{ fontSize: '12px' }}>
+                                {item.enableFurtherInfoB && renderFurtherInfo(item.furtherInfoB)}
+                            </td>
+                        </tr>
+                    </>
+                )}
+            </tbody>
+        );
+    });
 
     // ── Main render ─────────────────────────────────────────────────────────
     return (
@@ -680,6 +856,19 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                             )}
                         </div>
                     )}
+                    {grammarErrorAlerts.length > 0 && (
+                        <div className="mt-3 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-rose-800">
+                            <AlertTriangle className="text-rose-500 shrink-0 mt-0.5" size={20} />
+                            <div>
+                                <h4 className="font-bold text-xs">விடைகளில் இலக்கண / எழுத்துப் பிழை எச்சரிக்கைகள் ({grammarErrorAlerts.length})</h4>
+                                <ul className="text-xs list-disc list-inside mt-1 space-y-0.5">
+                                    {grammarErrorAlerts.map((alertText, idx) => (
+                                        <li key={idx}>{alertText}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
             <div
@@ -695,11 +884,11 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
 
                 <table className="w-full border-collapse border border-black table-fixed ak-main-table">
                     <thead>
-                        <tr className="bg-gray-100 text-black print:bg-gray-100" style={{ fontSize: FSE }}>
-                            <th className="border border-black p-2 font-bold w-[8%] text-center english-font">Q. No</th>
-                            <th className="border border-black p-2 font-bold w-[8%] text-center english-font">Score</th>
-                            <th className="border border-black p-2 font-bold w-[59%] text-center english-font">Answer / Value Points</th>
-                            <th className="border border-black p-2 font-bold w-[25%] text-center english-font">Further Information</th>
+                        <tr className="bg-gray-100 text-black print:bg-gray-100" style={{ fontSize: '12px' }}>
+                            <th className="border border-black p-2 font-bold w-[8%] text-center english-font" style={{ fontSize: '12px' }}>Q. No</th>
+                            <th className="border border-black p-2 font-bold w-[8%] text-center english-font" style={{ fontSize: '12px' }}>Score</th>
+                            <th className="border border-black p-2 font-bold w-[59%] text-center english-font" style={{ fontSize: '12px' }}>Answer / Value Points</th>
+                            <th className="border border-black p-2 font-bold w-[25%] text-center english-font" style={{ fontSize: '12px' }}>Further Information</th>
                         </tr>
                     </thead>
                     {allRowsJsx}
@@ -719,28 +908,64 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                 .ak-view-root p {
                     font-size: ${FSE};
                 }
-                .ak-view-root .tamil-font {
-                    font-size: ${FST} !important;
+                .ak-view-root .ak-main-table .tamil-font {
+                    font-size: 12px !important;
                     font-family: '${activeSettings.fontFamily || 'TAU-Paalai'}', serif !important;
                 }
-                .ak-view-root .english-font {
-                    font-size: ${FSE} !important;
+                .ak-view-root .ak-main-table .english-font {
+                    font-size: 12px !important;
                     font-family: '${activeSettings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
                 }
-                .ak-view-root .further-information-content {
-                    font-size: calc(${FSE} - 1pt) !important;
-                    line-height: 1.35 !important;
+                .ak-view-root .further-information-content,
+                .ak-view-root .further-information-content * {
+                    font-size: 12px !important;
+                    line-height: 1.4 !important;
+                }
+                .ak-view-root .further-information-content.tamil-font,
+                .ak-view-root .further-information-content .tamil-font {
+                    font-family: 'Times New Roman', '${activeSettings.fontFamily || 'TAU-Paalai'}', serif !important;
+                    font-size: 12px !important;
+                }
+                .ak-view-root .further-information-content .english-font {
+                    font-family: 'Times New Roman', serif !important;
+                    font-size: 12px !important;
                 }
                 .ak-view-root .discourse-title {
-                    font-size: calc(${FST} + 1pt) !important;
+                    font-size: 12px !important;
                     line-height: 1.35 !important;
                 }
-                .ak-view-root .text-sm,
-                .ak-view-root .text-xs,
-                .ak-view-root td,
-                .ak-view-root th,
-                .ak-view-root div {
-                    font-size: ${FSE} !important;
+                .ak-view-root .ak-main-table .text-sm,
+                .ak-view-root .ak-main-table .text-xs,
+                .ak-view-root .ak-main-table td,
+                .ak-view-root .ak-main-table th,
+                .ak-view-root .ak-main-table div {
+                    font-size: 12px !important;
+                }
+                .ak-view-root .qno-cell,
+                .ak-view-root .qno-cell span,
+                .ak-view-root .qno-cell .english-font,
+                .ak-view-root .qno-cell .tamil-font {
+                    font-size: 12px !important;
+                }
+                .ak-view-root .answer-key-content,
+                .ak-view-root .answer-key-content * {
+                    font-size: 12px !important;
+                }
+                .ak-view-root .answer-key-content .tamil-font,
+                .ak-view-root .answer-key-content .tamil-heading-font,
+                .ak-view-root .answer-key-content .discourse-title,
+                .ak-view-root .answer-key-content .answer-prompt-heading,
+                .ak-view-root .answer-key-content .rubric-point {
+                    font-family: 'Times New Roman', '${activeSettings.fontFamily || 'TAU-Paalai'}', serif !important;
+                    font-size: 12px !important;
+                }
+                .ak-view-root .answer-key-content .english-font,
+                .ak-view-root .answer-key-content .rubric-mark,
+                .ak-view-root .answer-key-content .mark-indicator,
+                .ak-view-root .answer-key-content .answer-number-symbol,
+                .ak-view-root .answer-key-content .discourse-indicators-table td:last-child {
+                    font-family: 'Times New Roman', serif !important;
+                    font-size: 12px !important;
                 }
 
                 @media screen {
@@ -752,7 +977,7 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                 @media print {
                     @page {
                         size: A4 portrait;
-                        margin: 20mm 15mm 18mm 15mm;
+                        margin: 15mm 15mm 20mm 15mm;
                     }
                     body {
                         background: white !important;
@@ -781,16 +1006,16 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                         display: table-header-group !important;
                     }
                     tbody {
-                        page-break-inside: avoid !important;
-                        break-inside: avoid !important;
-                    }
-                    tbody.allow-break {
                         page-break-inside: auto !important;
                         break-inside: auto !important;
                     }
-                    tr {
+                    tr.avoid-break, tbody.avoid-break, .avoid-break {
                         page-break-inside: avoid !important;
                         break-inside: avoid !important;
+                    }
+                    tr.allow-break, tbody.allow-break, .allow-break {
+                        page-break-inside: auto !important;
+                        break-inside: auto !important;
                     }
                     .no-print {
                         display: none !important;
@@ -867,6 +1092,7 @@ export const generateAnswerKeyPdfHtml = (
         'First Term Formative': 'முதல் பருவ உருவாக்க மதிப்பீடு',
         'Second Term Formative': 'இரண்டாம் பருவ உருவாக்க மதிப்பீடு',
         'Annual Examination': 'ஆண்டு இறுதித் தேர்வு',
+        'SSLC Exam': 'SSLC பொதுத்தேர்வு',
     };
     const examTitle = `${termMap[blueprint.examTerm] ?? blueprint.examTerm} ${blueprint.academicYear || ''}`;
 
@@ -874,13 +1100,21 @@ export const generateAnswerKeyPdfHtml = (
     const subjectEnglish = isAT ? "First Language Paper I" : "First Language Paper II";
     const subjectTamil = isAT ? "தமிழ் முதல் தாள்" : "தமிழ் இரண்டாம் தாள்";
     const subjectCode = isAT ? "AT" : "BT";
+    const isSSLC = blueprint.examTerm === ExamTerm.SSLC;
 
-    const headerHtml = `
-<div style="page-break-inside:avoid;break-inside:avoid;border:1px solid #000;margin-bottom:20px;color:#000;">
+    const headerHtml = isSSLC
+        ? `
+<div class="ak-hdr" style="page-break-inside:avoid;break-inside:avoid;margin-bottom:10px;color:#000;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;padding:6px 0;">
+  <h1 style="margin:0;font-family:'Times New Roman',serif;font-size:16pt;font-weight:bold;">
+    Proforma for Scoring Key &amp; Marking Scheme
+  </h1>
+</div>`
+        : `
+<div class="ak-hdr" style="page-break-inside:avoid;break-inside:avoid;margin-bottom:20px;color:#000;">
 
   <!-- Row 1: Set | Title | PaperCode -->
   <div style="display:flex;align-items:flex-start;padding:8px 10px;gap:8px;">
-    <div style="background:#000000;color:#ffffff;border-radius:2px;padding:6px 12px;
+    <div style="background:#000000;color:#ffffff;border-radius:2px;padding:7px 13px;
                 font-size:18pt;font-weight:bold;font-family:'Times New Roman',serif;
                 flex-shrink:0;text-align:center;white-space:nowrap;display:inline-block;align-self:flex-start;margin-top:2px;">
       ${setLetter}
@@ -901,7 +1135,7 @@ export const generateAnswerKeyPdfHtml = (
     </div>
     <div style="background:#000000;color:#ffffff;border-radius:2px;padding:7px 13px;
                 font-size:13pt;font-weight:bold;font-family:'Times New Roman',serif;
-                flex-shrink:0;white-space:nowrap;text-align:center;display:inline-block;align-self:flex-start;margin-top:2px;">
+                flex-shrink:0;text-align:center;white-space:nowrap;display:inline-block;align-self:flex-start;margin-top:2px;">
       ${paperCodeGI}
     </div>
   </div>
@@ -921,30 +1155,29 @@ export const generateAnswerKeyPdfHtml = (
 
   <!-- Row 3: Section title -->
   <div style="text-align:center;font-family:'Times New Roman',serif;font-size:11pt;
-              font-weight:bold;letter-spacing:2px;padding:8px 0;border-top:1px solid #000000;border-bottom:1px solid #000000;">
+              font-weight:bold;letter-spacing:2px;padding:10px 0;border-top:1px solid #000000;border-bottom:1px solid #000000;">
     ANSWER KEY &amp; SCORING INDICATORS
   </div>
 
-</div>
-`;
+</div>`;
 
     // ── table header ─────────────────────────────────────────────────────────
     const tableHeaderHtml = `
       <thead>
-        <tr style="background:#f9fafb;color:#000;font-size:${FSE};">
-          <th style="border:1px solid #000;padding:4px;width:8%;text-align:center;font-family:'Times New Roman',serif;font-size:${FSE};font-weight:normal;">Q. No</th>
-          <th style="border:1px solid #000;padding:4px;width:8%;text-align:center;font-family:'Times New Roman',serif;font-size:${FSE};font-weight:normal;">Score</th>
-          <th style="border:1px solid #000;padding:4px;width:59%;text-align:center;font-family:'Times New Roman',serif;font-size:${FSE};font-weight:normal;">Answer / Value Points</th>
-          <th style="border:1px solid #000;padding:4px;width:25%;text-align:center;font-family:'Times New Roman',serif;font-size:${FSE};font-weight:normal;">Further Information</th>
+        <tr style="background:#f9fafb;color:#000;font-size:12px;">
+          <th style="border:1px solid #000;padding:4px;width:8%;text-align:center;font-family:'Times New Roman',serif;font-size:12px;font-weight:normal;">Q. No</th>
+          <th style="border:1px solid #000;padding:4px;width:8%;text-align:center;font-family:'Times New Roman',serif;font-size:12px;font-weight:normal;">Score</th>
+          <th style="border:1px solid #000;padding:4px;width:59%;text-align:center;font-family:'Times New Roman',serif;font-size:12px;font-weight:normal;">Answer / Value Points</th>
+          <th style="border:1px solid #000;padding:4px;width:25%;text-align:center;font-family:'Times New Roman',serif;font-size:12px;font-weight:normal;">Further Information</th>
         </tr>
       </thead>`;
 
     // ── Q.No cell builder ─────────────────────────────────────────────────────
     const qNoTd = (num: number, suffix?: string) => `
-      <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-size:13px;vertical-align:middle;">
-        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.3;">
-          <span style="font-family:'Times New Roman',serif;">${num}</span>
-          ${suffix ? `<span style="font-family:'TAU-Paalai',serif;font-size:10px;">${suffix}</span>` : ''}
+      <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-size:12px;vertical-align:middle;">
+        <div class="qno-cell" style="display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.3;">
+          <span class="english-font" style="font-family:'Times New Roman',serif;font-size:12px;">${num}</span>
+          ${suffix ? `<span class="tamil-font" style="font-family:'TAU-Paalai',serif;font-size:12px;">${suffix}</span>` : ''}
         </div>
       </td>`;
 
@@ -958,41 +1191,41 @@ export const generateAnswerKeyPdfHtml = (
 
         const ansCell = (html: string) =>
             html
-                ? `<div class="answer-key-content" style="font-family:'TAU-Paalai','Times New Roman',serif;font-size:${FST};line-height:1.3;">${html}</div>`
-                : `<span style="color:#000;font-style:italic;font-size:11px;">(விடை சேர்க்கப்படவில்லை)</span>`;
+                ? `<div class="answer-key-content" style="font-family:'TAU-Paalai','Times New Roman',serif;font-size:12px;line-height:1.4;">${html}</div>`
+                : `<span style="color:#000;font-style:italic;font-size:12px;">(விடை சேர்க்கப்படவில்லை)</span>`;
 
         const furtherCell = (html: string) =>
-            html ? `<div class="further-information-content tamil-font" style="font-family:'TAU-Paalai',serif;white-space:pre-wrap;">${html}</div>` : '';
+            html ? `<div class="further-information-content tamil-font" style="font-family:'TAU-Paalai',serif;font-size:12px;white-space:pre-wrap;">${html}</div>` : '';
 
-        const tbodyClass = item.marksPerQuestion <= 2
-            ? ' class="avoid-break"'
-            : ' class="allow-break"';
+        const breakClass = item.marksPerQuestion <= 2 ? 'avoid-break' : 'allow-break';
+        const tbodyClass = ` class="${breakClass}"`;
+        const trClass = ` class="${breakClass}"`;
 
         if (!item.hasInternalChoice) {
             return `
               <tbody${tbodyClass}>
-                <tr style="color:#000;min-height:30px;">
+                <tr${trClass} style="color:#000;min-height:30px;">
                   ${qNoTd(index + 1)}
-                  <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-family:'Times New Roman',serif;font-size:13px;">${fmtMarksStr(item.marksPerQuestion)}</td>
+                  <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-family:'Times New Roman',serif;font-size:12px;">${fmtMarksStr(item.marksPerQuestion)}</td>
                   <td style="border:1px solid #000;padding:4px;text-align:left;">${ansCell(ansA)}</td>
-                  <td style="border:1px solid #000;padding:4px;vertical-align:top;font-size:13px;">${furtherCell(item.enableFurtherInfo ? furtherA : '')}</td>
+                  <td style="border:1px solid #000;padding:4px;vertical-align:top;font-size:12px;">${furtherCell(item.enableFurtherInfo ? furtherA : '')}</td>
                 </tr>
               </tbody>`;
         }
 
         return `
           <tbody${tbodyClass}>
-            <tr style="color:#000;min-height:30px;">
+            <tr${trClass} style="color:#000;min-height:30px;">
               ${qNoTd(index + 1, '(அ)')}
-              <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-family:'Times New Roman',serif;font-size:13px;">${fmtMarksStr(item.marksPerQuestion)}</td>
+              <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-family:'Times New Roman',serif;font-size:12px;">${fmtMarksStr(item.marksPerQuestion)}</td>
               <td style="border:1px solid #000;padding:4px;text-align:left;">${ansCell(ansA)}</td>
-              <td style="border:1px solid #000;padding:4px;vertical-align:top;font-size:13px;">${furtherCell(item.enableFurtherInfo ? furtherA : '')}</td>
+              <td style="border:1px solid #000;padding:4px;vertical-align:top;font-size:12px;">${furtherCell(item.enableFurtherInfo ? furtherA : '')}</td>
             </tr>
-            <tr style="color:#000;min-height:30px;">
+            <tr${trClass} style="color:#000;min-height:30px;">
               ${qNoTd(index + 1, '(ஆ)')}
-              <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-family:'Times New Roman',serif;font-size:13px;">${fmtMarksStr(marksB)}</td>
+              <td style="border:1px solid #000;padding:4px;text-align:center;font-weight:bold;font-family:'Times New Roman',serif;font-size:12px;">${fmtMarksStr(marksB)}</td>
               <td style="border:1px solid #000;padding:4px;text-align:left;">${ansCell(ansB)}</td>
-              <td style="border:1px solid #000;padding:4px;vertical-align:top;font-size:13px;">${furtherCell(item.enableFurtherInfoB ? furtherB : '')}</td>
+              <td style="border:1px solid #000;padding:4px;vertical-align:top;font-size:12px;">${furtherCell(item.enableFurtherInfoB ? furtherB : '')}</td>
             </tr>
           </tbody>`;
     }).join('');
@@ -1008,7 +1241,7 @@ export const generateAnswerKeyPdfHtml = (
     /* ── Page layout ── */
     @page {
       size: ${pageWidth} ${pageHeight};
-      margin: 20mm 15mm 18mm 15mm;
+      margin: 15mm 15mm 20mm 15mm;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -1024,12 +1257,16 @@ export const generateAnswerKeyPdfHtml = (
     }
 
     /* ── Page break control ── */
-    .avoid-break {
+    tbody {
+      page-break-inside: auto;
+      break-inside: auto;
+    }
+    .avoid-break, tr.avoid-break, tbody.avoid-break {
       page-break-inside: avoid;
       break-inside: avoid;
     }
     /* Allow long rows (3+ mark questions) to break across pages naturally */
-    tbody.allow-break {
+    .allow-break, tr.allow-break, tbody.allow-break {
       page-break-inside: auto;
       break-inside: auto;
     }
@@ -1056,26 +1293,62 @@ export const generateAnswerKeyPdfHtml = (
     .pdf-page p {
         font-size: ${FSE};
     }
-    .pdf-page .tamil-font {
-        font-size: ${FST} !important;
+    .pdf-page table .tamil-font {
+        font-size: 12px !important;
         font-family: '${s.fontFamily || 'TAU-Paalai'}', serif !important;
     }
-    .pdf-page .english-font {
-        font-size: ${FSE} !important;
+    .pdf-page table .english-font {
+        font-size: 12px !important;
         font-family: '${s.fontFamilyEnglish || 'Times New Roman'}', serif !important;
     }
-    .pdf-page .further-information-content {
-        font-size: calc(${FSE} - 1pt) !important;
-        line-height: 1.35 !important;
+    .pdf-page .further-information-content,
+    .pdf-page .further-information-content * {
+        font-size: 12px !important;
+        line-height: 1.4 !important;
+    }
+    .pdf-page .further-information-content.tamil-font,
+    .pdf-page .further-information-content .tamil-font {
+        font-family: 'Times New Roman', '${s.fontFamily || 'TAU-Paalai'}', serif !important;
+        font-size: 12px !important;
+    }
+    .pdf-page .further-information-content .english-font {
+        font-family: 'Times New Roman', serif !important;
+        font-size: 12px !important;
     }
     .pdf-page .discourse-title {
-        font-size: calc(${FST} + 1pt) !important;
+        font-size: 12px !important;
         line-height: 1.35 !important;
     }
-    .pdf-page td,
-    .pdf-page th,
-    .pdf-page div {
-        font-size: ${FSE} !important;
+    .pdf-page table td,
+    .pdf-page table th,
+    .pdf-page table div {
+        font-size: 12px !important;
+    }
+    .pdf-page .qno-cell,
+    .pdf-page .qno-cell span,
+    .pdf-page .qno-cell .english-font,
+    .pdf-page .qno-cell .tamil-font {
+        font-size: 12px !important;
+    }
+    .pdf-page .answer-key-content,
+    .pdf-page .answer-key-content * {
+        font-size: 12px !important;
+    }
+    .pdf-page .answer-key-content .tamil-font,
+    .pdf-page .answer-key-content .tamil-heading-font,
+    .pdf-page .answer-key-content .discourse-title,
+    .pdf-page .answer-key-content .answer-prompt-heading,
+    .pdf-page .answer-key-content .rubric-point {
+        font-family: 'Times New Roman', '${s.fontFamily || 'TAU-Paalai'}', serif !important;
+        font-size: 12px !important;
+    }
+    .pdf-page .answer-key-content .english-font,
+    .pdf-page .answer-key-content .rubric-mark,
+    .pdf-page .answer-key-content .mark-indicator,
+    .pdf-page .answer-key-content .answer-number-symbol,
+    .pdf-page .answer-key-content .discourse-indicators-table td:last-child {
+        font-family: 'Times New Roman', serif !important;
+        font-size: 12px !important;
     }
 
     /* ── Answer content ── */

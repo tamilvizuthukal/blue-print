@@ -122,6 +122,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                 if (term.includes('First')) return 1;
                 if (term.includes('Second')) return 2;
                 if (term.includes('Third')) return 3;
+                if (term.includes('SSLC')) return 4;
                 return 4;
             };
             const termDiff = getTermOrder(a.examTerm) - getTermOrder(b.examTerm);
@@ -494,8 +495,8 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
         setIsAssigning(true);
 
         try {
-            const db = getDB();
-            if (!db) throw new Error("Database not initialized");
+            const db = getDB() || await initDB();
+
 
             const selectedPaperType = paperTypes.find(t => t.id === config.paperType) || paperTypes[0];
             const timestamp = new Date().toISOString();

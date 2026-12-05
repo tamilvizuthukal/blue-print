@@ -1,0 +1,399 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, CheckCircle2, RotateCcw, Save, Scale, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Blueprint, Curriculum, QuestionPaperType, UnitWeightage } from '../types';
+import { getDB, getTermConfiguration } from '../services/db';
+import { allocateExactWeightage } from '../utils/exactWeightageAllocator';
+import { normalizeWeightagePct, validateUnitWeightages } from '../utils/weightageValidation';
+
+interface WeightageConfigViewProps {
+    blueprint: Blueprint;
+    curriculum: Curriculum;
+    paperType?: QuestionPaperType;
+    isSaving?: boolean;
+    readOnly?: boolean;
+    onSaveWeightages: (weightages: UnitWeightage[], shouldRegenerate: boolean) => Promise<void>;
+    onBack?: () => void;
+}
+
+const normalizePct = (val: number) => Math.round(val * 100) / 100;
+
+export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
+    blueprint,
+    curriculum,
+    paperType,
+    isSaving = false,
+    readOnly = false,
+    onSaveWeightages,
+    onBack
+}) => {
+    const db = getDB();
+
+    const adminDefaults = useMemo<UnitWeightage[]>(() => {
+        const raw = db
+            ? getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel)
+            : [];
+        return curriculum.units.map(unit => {
+            const found = raw.find(w => w.u === unit.unitNumber);
+            return {
+                unitNumber: unit.unitNumber,
+                percentage: found ? normalizePct(found.w * 100) : 0
+            };
+        });
+    }, [db, blueprint.examTerm, curriculum.subject, curriculum.classLevel, curriculum.units]);
+
+    const currentEffective = useMemo<UnitWeightage[]>(() => {
+        if (blueprint.weightages && blueprint.weightages.length > 0) {
+            return curriculum.units.map(unit => {
+                const found = blueprint.weightages!.find(w => Number(w.unitNumber) === unit.unitNumber);
+                return {
+                    unitNumber: unit.unitNumber,
+                    percentage: found ? normalizePct(Number(found.percentage)) : 0
+                };
+            });
+        }
+        return adminDefaults;
+    }, [blueprint.weightages, curriculum.units, adminDefaults]);
+
+    const [draft, setDraft] = useState<UnitWeightage[]>(currentEffective);
+    const [errorMsg, setErrorMsg] = useState<string>('');
+
+    useEffect(() => {
+        setDraft(currentEffective);
+        setErrorMsg('');
+    }, [blueprint.id, currentEffective]);
+
+    const ruleValidation = useMemo(
+        () =>
+            validateUnitWeightages({
+                classLevel: blueprint.classLevel,
+                subject: curriculum.subject,
+                examTerm: blueprint.examTerm,
+                units: curriculum.units,
+                weightages: draft
+            }),
+        [blueprint.classLevel, curriculum.subject, blueprint.examTerm, curriculum.units, draft]
+    );
+
+    const totalPercentage = ruleValidation.totalPercentage;
+    const isTotalValid = Math.abs(totalPercentage - 100) <= 0.01;
+
+    const hasChangedFromEffective = useMemo(() => {
+        return draft.some(d => {
+            const prev = currentEffective.find(e => e.unitNumber === d.unitNumber);
+            return Math.abs((Number(d.percentage) || 0) - (prev ? Number(prev.percentage) : 0)) > 0.001;
+        });
+    }, [draft, currentEffective]);
+
+    const allocationCheck = useMemo(() => {
+        if (!ruleValidation.ok) {
+            return {
+                ok: false,
+                reason: ruleValidation.summary,
+                reasons: ruleValidation.reasons
+            };
+        }
+        if (!paperType) return { ok: true, reason: '', reasons: [] as string[] };
+
+        const positive = draft.filter(w => Number(w.percentage) > 0);
+        if (positive.length === 0) {
+            const msg = 'குறைந்தது ஒரு யூனிட்டுக்காவது வெய்டேஜ் 0%-க்கு மேல் இருக்க வேண்டும்.';
+            return { ok: false, reason: msg, reasons: [msg] };
+        }
+
+        const tokenPool: { mark: number; sectionId: string }[] = [];
+        paperType.sections.forEach(section => {
+            for (let i = 0; i < section.count; i++) {
+                tokenPool.push({ mark: section.marks, sectionId: section.id });
+            }
+        });
+
+        const targets = positive.map(w => {
+            const unit = curriculum.units.find(u => u.unitNumber === w.unitNumber);
+            const rawTarget = (paperType.totalMarks * Number(w.percentage)) / 100;
+            const rounded = Math.round(rawTarget);
+            return {
+                id: unit ? unit.id : String(w.unitNumber),
+                target: Math.abs(rawTarget - rounded) < 1e-9 ? rounded : rawTarget
+            };
+        });
+
+        const key = `${paperType.id}:${paperType.totalMarks}:${paperType.sections.map(s => `${s.id}:${s.marks}:${s.count}`).sort().join(';')}|${positive.map(w => `${w.unitNumber}:${w.percentage / 100}`).sort().join(',')}`;
+        const alloc = allocateExactWeightage(tokenPool, targets, key);
+        if (!alloc) {
+            const msg = 'இந்த Paper Type மற்றும் Weightage அளவுக்கு exact மதிப்பெண் பிரிப்பு சாத்தியமில்லை. சதவீதத்தை மாற்றவும்.';
+            return {
+                ok: false,
+                reason: msg,
+                reasons: [msg]
+            };
+        }
+        return { ok: true, reason: '', reasons: [] as string[] };
+    }, [ruleValidation, draft, paperType, curriculum.units]);
+
+    const handleChangePercentage = (unitNumber: number, rawValue: string) => {
+        const parsed = rawValue === '' ? 0 : Number(rawValue);
+        const boundMax = ruleValidation.unitBounds[unitNumber]?.max ?? 100;
+        const safeValue = Number.isFinite(parsed)
+            ? normalizeWeightagePct(Math.max(0, Math.min(boundMax, parsed)))
+            : 0;
+        setDraft(prev =>
+            prev.map(item =>
+                item.unitNumber === unitNumber ? { ...item, percentage: safeValue } : item
+            )
+        );
+        setErrorMsg('');
+    };
+
+    const handleResetToAdmin = () => {
+        setDraft(adminDefaults);
+        setErrorMsg('');
+    };
+
+    const handleSave = async () => {
+        if (!allocationCheck.ok) {
+            setErrorMsg(allocationCheck.reason);
+            return;
+        }
+        const cleaned = draft.map(w => ({
+            unitNumber: w.unitNumber,
+            percentage: normalizePct(Number(w.percentage) || 0)
+        }));
+        await onSaveWeightages(cleaned, hasChangedFromEffective);
+    };
+
+    return (
+        <div className="max-w-3xl mx-auto p-3 sm:p-6 space-y-5">
+            {/* Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                <div className="flex items-center gap-3">
+                    {onBack && (
+                        <button
+                            type="button"
+                            onClick={onBack}
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition"
+                            aria-label="பின்செல்"
+                        >
+                            <ArrowLeft size={18} />
+                        </button>
+                    )}
+                    <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100">
+                        <Scale size={22} />
+                    </div>
+                    <div>
+                        <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">Weightage Config</h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                            வகுப்பு {blueprint.classLevel} · {blueprint.subject} · {blueprint.examTerm} · மொத்த மதிப்பெண்: {blueprint.totalMarks}
+                        </p>
+                    </div>
+                </div>
+
+                {blueprint.isWeightageConfigured && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
+                        <CheckCircle2 size={14} /> சேமிக்கப்பட்டது
+                    </span>
+                )}
+            </div>
+
+            {/* Info banner & Active Rule */}
+            <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs sm:text-sm text-indigo-900 leading-relaxed space-y-1.5">
+                <div>
+                    Admin வழங்கிய இயல்புநிலை யூனிட் வெய்டேஜ் கீழே காட்டப்பட்டுள்ளது. தேவைப்பட்டால் அனுமதிக்கப்பட்ட வரம்பிற்குள் சதவீதத்தை மாற்றி அமைத்து <strong>சேமிக்கவும்</strong>. சேமித்த பிறகு <strong>Blue Print</strong> பக்கத்திற்குச் செல்லும்.
+                </div>
+                <div className="font-bold text-indigo-800 bg-white/70 border border-indigo-100 rounded-xl px-3 py-2">
+                    விதிமுறை: {ruleValidation.ruleDescription}
+                </div>
+            </div>
+
+            {/* Term-wise or SSLC BT live progress summary */}
+            {ruleValidation.termSummaries.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {ruleValidation.termSummaries.map(term => (
+                        <div
+                            key={term.key}
+                            className={`rounded-xl border p-3 text-xs font-bold flex items-center justify-between ${
+                                term.isValid
+                                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
+                                    : 'border-rose-200 bg-rose-50/70 text-rose-800'
+                            }`}
+                        >
+                            <span>{term.label}</span>
+                            <span className="font-black">
+                                {term.actual}% / {term.required}%
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {ruleValidation.sslcBtCounts && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div
+                        className={`rounded-xl border p-3 text-xs font-bold flex items-center justify-between ${
+                            ruleValidation.sslcBtCounts.count35 === 2
+                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
+                                : 'border-rose-200 bg-rose-50/70 text-rose-800'
+                        }`}
+                    >
+                        <span>35% உள்ள அலகுகள் (தேவை: 2)</span>
+                        <span className="font-black">{ruleValidation.sslcBtCounts.count35} / 2</span>
+                    </div>
+                    <div
+                        className={`rounded-xl border p-3 text-xs font-bold flex items-center justify-between ${
+                            ruleValidation.sslcBtCounts.count30 === 1
+                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
+                                : 'border-rose-200 bg-rose-50/70 text-rose-800'
+                        }`}
+                    >
+                        <span>30% உள்ள அலகுகள் (தேவை: 1)</span>
+                        <span className="font-black">{ruleValidation.sslcBtCounts.count30} / 1</span>
+                    </div>
+                </div>
+            )}
+
+            {readOnly && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs sm:text-sm text-amber-800 font-medium">
+                    இந்த தேர்வு நிர்வாகியால் பூட்டப்பட்டுள்ளது (Locked). வெய்டேஜை மாற்ற முடியாது.
+                </div>
+            )}
+
+            {/* Units Table / Cards */}
+            <div className="space-y-3">
+                {curriculum.units.map(unit => {
+                    const currentItem = draft.find(w => w.unitNumber === unit.unitNumber);
+                    const pct = currentItem ? currentItem.percentage : 0;
+                    const adminItem = adminDefaults.find(w => w.unitNumber === unit.unitNumber);
+                    const adminPct = adminItem ? adminItem.percentage : 0;
+                    const targetMarks = normalizePct((blueprint.totalMarks * pct) / 100);
+                    const bound = ruleValidation.unitBounds[unit.unitNumber] || { min: 0, max: 100 };
+                    const isUnitWithinBound =
+                        bound.requiredExact !== undefined
+                            ? Math.abs(pct - bound.requiredExact) <= 0.01
+                            : pct >= bound.min - 0.01 && pct <= bound.max + 0.01;
+
+                    return (
+                        <div
+                            key={unit.id}
+                            className={`rounded-2xl border p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                                isUnitWithinBound ? 'border-slate-200 bg-white' : 'border-rose-300 bg-rose-50/30'
+                            }`}
+                        >
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">
+                                        அலகு {unit.unitNumber}
+                                    </span>
+                                    {bound.termLabel && (
+                                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-bold border border-indigo-100">
+                                            {bound.termLabel}
+                                        </span>
+                                    )}
+                                    <span className="text-[11px] font-semibold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-100">
+                                        Admin இயல்புநிலை: {adminPct}%
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-100">
+                                        {bound.requiredExact !== undefined
+                                            ? `கட்டாயம்: ${bound.requiredExact}%`
+                                            : `வரம்பு: ${bound.min}% - ${bound.max}%`}
+                                    </span>
+                                </div>
+                                <h3 className="text-sm sm:text-base font-bold text-slate-900 mt-1.5 break-words">
+                                    {unit.name}
+                                </h3>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0">
+                                <div className="text-right">
+                                    <div className="text-[11px] text-slate-400 font-semibold">மதிப்பெண்</div>
+                                    <div className="text-sm font-extrabold text-indigo-700">{targetMarks} M</div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={bound.max}
+                                        step={1}
+                                        disabled={readOnly || isSaving || bound.max === 0}
+                                        value={pct}
+                                        onChange={e => handleChangePercentage(unit.unitNumber, e.target.value)}
+                                        className={`w-20 text-center font-extrabold text-sm sm:text-base border rounded-xl py-2 px-2 focus:outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-500 ${
+                                            isUnitWithinBound
+                                                ? 'border-slate-300 focus:ring-indigo-500'
+                                                : 'border-rose-400 bg-rose-50 text-rose-700 focus:ring-rose-500'
+                                        }`}
+                                        aria-label={`அலகு ${unit.unitNumber} வெய்டேஜ் சதவீதம்`}
+                                    />
+                                    <span className="text-sm font-bold text-slate-500">%</span>
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+
+            {/* Total Summary & Validation */}
+            <div
+                className={`rounded-2xl border p-4 flex flex-col gap-3 ${
+                    allocationCheck.ok
+                        ? 'border-emerald-200 bg-emerald-50/70'
+                        : 'border-rose-200 bg-rose-50/80'
+                }`}
+            >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-500">மொத்த வெய்டேஜ்</div>
+                        <div className={`text-xl font-black ${isTotalValid ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {totalPercentage}% <span className="text-xs font-semibold text-slate-500">/ 100%</span>
+                        </div>
+                    </div>
+                    {allocationCheck.ok && (
+                        <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-emerald-700">
+                            <CheckCircle2 size={16} /> அனைத்து வெய்டேஜ் விதிமுறைகளும் சரியாக உள்ளன.
+                        </div>
+                    )}
+                </div>
+
+                {!allocationCheck.ok && (
+                    <div className="space-y-1.5 border-t border-rose-200/70 pt-2.5">
+                        {(allocationCheck.reasons.length > 0 ? allocationCheck.reasons : [errorMsg || allocationCheck.reason]).map((reason, idx) => (
+                            <div key={idx} className="flex items-start gap-2 text-xs sm:text-sm font-semibold text-rose-700">
+                                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                                <span>{reason}</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                {!readOnly ? (
+                    <button
+                        type="button"
+                        onClick={handleResetToAdmin}
+                        disabled={isSaving}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs sm:text-sm font-bold hover:bg-slate-50 transition disabled:opacity-50"
+                    >
+                        <RotateCcw size={15} />
+                        Admin இயல்புநிலைக்கு மீட்டமை
+                    </button>
+                ) : (
+                    <div />
+                )}
+
+                <button
+                    type="button"
+                    onClick={() => void handleSave()}
+                    disabled={readOnly || isSaving || !allocationCheck.ok}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs sm:text-sm font-extrabold shadow-sm hover:bg-indigo-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                    <Save size={16} />
+                    <span>{isSaving ? 'சேமிக்கப்படுகிறது...' : 'சேமித்து Blue Print-க்குச் செல்'}</span>
+                    <ArrowRight size={16} />
+                </button>
+            </div>
+        </div>
+    );
+};
+
+export default WeightageConfigView;

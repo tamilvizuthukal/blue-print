@@ -91,6 +91,7 @@ interface GrammarHighlightEditorProps {
   returnPlainText?: boolean;
   isDarkMode?: boolean;
   mobileMode?: boolean;
+  autoGrow?: boolean;
   disabled?: boolean;
 }
 
@@ -118,6 +119,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   returnPlainText = false,
   isDarkMode = false,
   mobileMode = false,
+  autoGrow = false,
   disabled = false,
   ...restProps
 }, ref) => {
@@ -931,7 +933,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   };
 
   return (
-    <div className={mobileMode ? "tm-grammar-mobile-editor relative w-full min-h-0 flex flex-col" : "relative w-full flex-1 min-h-0 flex flex-col h-full overflow-hidden"}>
+    <div className={mobileMode ? "tm-grammar-mobile-editor relative w-full min-h-0 flex flex-col" : autoGrow ? "relative w-full flex-none h-auto overflow-visible" : "relative w-full flex-1 min-h-0 flex flex-col h-full overflow-hidden"}>
       <style dangerouslySetInnerHTML={{ __html: `
         .tamil-grammar-highlight {
           color: ${isDarkMode ? '#34d399' : '#059669'} !important;
@@ -1013,7 +1015,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           fontFamily: mobileMode ? undefined : 'TAU-Paalai, serif',
           fontSize: mobileMode ? undefined : (style?.fontSize || 'clamp(15px, 4vw, 18px)'),
           whiteSpace: 'pre-wrap',
-          paddingBottom: mobileMode ? undefined : '4rem',
+          paddingBottom: mobileMode ? undefined : autoGrow ? '0.5rem' : '4rem',
           ...style
         }}
         data-placeholder={placeholder}

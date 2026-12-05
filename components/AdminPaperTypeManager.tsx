@@ -270,16 +270,6 @@ const AdminPaperTypeManager = () => {
                                                 </div>
                                             </div>
 
-                                            {/* Section Instruction */}
-                                            <div className="space-y-1.5 mt-2">
-                                                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest font-bold block">Section Instruction</label>
-                                                <textarea
-                                                    placeholder="Enter instructions or notes for this section (e.g. Answer all questions)"
-                                                    className="w-full border border-gray-200 bg-gray-50/30 hover:bg-gray-50/50 rounded-xl p-3 text-sm font-medium text-gray-700 focus:ring-4 focus:ring-purple-100 focus:border-purple-300 focus:bg-white outline-none transition-all min-h-[72px]"
-                                                    value={s.instruction || ''}
-                                                    onChange={e => updateSection(idx, 'instruction', e.target.value)}
-                                                />
-                                            </div>
                                         </div>
                                     </div>
                                 ))}

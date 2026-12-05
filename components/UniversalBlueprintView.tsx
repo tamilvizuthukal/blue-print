@@ -1,25 +1,27 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useImperativeHandle, useRef } from 'react';
 import Swal from 'sweetalert2';
 import {
     Blueprint,
     Curriculum,
     BlueprintItem,
     QuestionPaperType,
-    Discourse
+    Discourse,
+    UnitWeightage
 } from '@/types';
 import {
-    ChevronLeft,
-    RefreshCw,
-    CheckCircle,
-    Save,
-    List,
-    Settings,
-    FileText
+    FileText,
+    Grid2X2,
+    PencilLine,
+    ChartNoAxesCombined,
+    Scale,
+    Lock
 } from 'lucide-react';
 import { BlueprintMatrix } from './BlueprintMatrix';
 import { QuestionEntryForm } from './QuestionEntryForm';
 import { ReportsView } from './ReportsView';
+import { WeightageConfigView } from './WeightageConfigView';
 import { SummaryTable } from './SummaryTable';
+import { AnalysisScreen } from './TeacherMobileApp';
 
 interface UniversalBlueprintViewProps {
     blueprint: Blueprint;
@@ -39,12 +41,21 @@ interface UniversalBlueprintViewProps {
     onDownloadWord: (type: string) => void;
     onUpdateReportSettings?: (settings: Blueprint['reportSettings'], perReport?: Blueprint['perReportSettings']) => void;
     onSaveSettings?: () => Promise<void>;
+    onSaveWeightages?: (weightages: UnitWeightage[], shouldRegenerate: boolean) => Promise<void>;
+    onSaveBlueprint?: () => Promise<void>;
+    onSaveQuestions?: () => Promise<void>;
     isSaving?: boolean;
     isAdmin?: boolean;
     isWebmaster?: boolean;
+    initialPage?: 'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis';
+    onPageChange?: (page: 'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis') => void;
 }
 
-const UniversalBlueprintView: React.FC<UniversalBlueprintViewProps> = ({
+export interface UniversalBlueprintViewHandle {
+    goBack: () => void;
+}
+
+const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, UniversalBlueprintViewProps>(({
     blueprint,
     curriculum,
     paperType,
@@ -64,13 +75,21 @@ const UniversalBlueprintView: React.FC<UniversalBlueprintViewProps> = ({
     onDownloadWord,
     onUpdateReportSettings,
     onSaveSettings,
-    isSaving = false
-}) => {
-    const [showQuestions, setShowQuestions] = useState(false);
-    const [showReports, setShowReports] = useState(false);
+    onSaveWeightages,
+    onSaveBlueprint,
+    onSaveQuestions,
+    isSaving = false,
+    initialPage = 'home',
+    onPageChange
+}, ref) => {
+    const [activePage, setActivePage] = useState<'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis'>(initialPage);
+    const onPageChangeRef = useRef(onPageChange);
+    onPageChangeRef.current = onPageChange;
+    useEffect(() => {
+        onPageChangeRef.current?.(activePage);
+    }, [activePage]);
     const [activeEntryCategory, setActiveEntryCategory] = useState<'question' | 'answer'>('question');
     const [collapseQuestionTabs, setCollapseQuestionTabs] = useState(true);
-
     useEffect(() => {
         if (!blueprint) return;
         
@@ -153,113 +172,58 @@ const UniversalBlueprintView: React.FC<UniversalBlueprintViewProps> = ({
         return () => clearTimeout(timer);
     }, [blueprint.id, blueprint.isQuestionConfirmed, blueprint.isAnswerKeyConfirmed]);
 
-    const activeMode = showReports
-        ? 'Reports'
-        : showQuestions
-            ? 'Questions'
-            : 'Matrix';
+    const activeMode = activePage === 'home' ? 'Home' : activePage;
+
+    const isWeightageDone = !!(blueprint.isWeightageConfigured || blueprint.isConfirmed);
+    const isBlueprintDone = !!(blueprint.isBlueprintSaved || blueprint.isConfirmed);
+    const isQuestionsDone = !!(blueprint.isQuestionsSaved || blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed);
+
+    const canOpenBlueprint = !!isAdmin || isWeightageDone;
+    const canOpenQuestions = !!isAdmin || isBlueprintDone;
+    const canOpenReports = !!isAdmin || isQuestionsDone;
+
+    const goBack = useCallback(() => {
+        if (activePage !== 'home') {
+            setActivePage('home');
+            return;
+        }
+        onBack();
+    }, [activePage, onBack]);
+
+    useImperativeHandle(ref, () => ({ goBack }), [goBack]);
 
     return (
         <div className="space-y-6">
-            {/* Header */}
-            <div className="flex items-center gap-4 mb-2 no-print">
-                <button
-                    onClick={onBack}
-                    className="p-2 hover:bg-gray-100 rounded-full transition-colors text-gray-600"
-                    title="Back to List"
-                    id="btn-back-to-list"
-                >
-                    <ChevronLeft size={24} />
-                </button>
-                <div>
-                    <h2 className="text-xl font-bold text-gray-800">
-                        {blueprint.questionPaperTypeName}
-                    </h2>
-                    <div className="flex items-center gap-2 text-xs text-secondary">
-                        <span>
-                            {blueprint.subject} • Class {blueprint.classLevel} • {blueprint.examTerm} • {blueprint.setId}
-                        </span>
-                        {blueprint.isConfirmed && (
-                            <CheckCircle size={14} className="text-emerald-500 animate-fade-in" />
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {/* Navigation & Controls - Simplified */}
-            <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md py-3 px-4 border-b flex flex-col md:flex-row justify-between items-center no-print shadow-md gap-4 rounded-2xl mb-6">
-                <div className="flex flex-wrap items-center gap-4 w-full md:w-auto">
-                    <div className="flex bg-gray-100/80 p-1 rounded-xl border border-gray-200 shadow-inner">
-                        <button
-                            onClick={() => { setShowQuestions(false); setShowReports(false); }}
-                            className={`flex items-center justify-center gap-1 md:gap-2 px-2 md:px-6 py-2.5 rounded-lg font-black text-[10px] md:text-xs uppercase tracking-widest transition-all duration-300 ${activeMode === 'Matrix' ? 'bg-white text-blue-700 shadow-md ring-1 ring-blue-50' : 'text-gray-500 hover:text-gray-700 hover:bg-white/50'}`}
-                        >
-                            <List size={14} className="flex-shrink-0" /> <span className="hidden sm:inline">1. </span>Matrix
-                        </button>
-                        {(blueprint.isConfirmed || isAdmin) && (
-                            <button
-                                onClick={() => { setShowQuestions(true); setShowReports(false); }}
-                                className={`flex items-center justify-center gap-1 md:gap-2 px-2 md:px-6 py-2.5 rounded-lg font-black text-[10px] md:text-xs uppercase tracking-widest transition-all duration-300 ${activeMode === 'Questions' ? 'bg-white text-blue-700 shadow-md ring-1 ring-blue-50' : 'text-gray-500 hover:text-gray-700 hover:bg-white/50'}`}
-                            >
-                                <Settings size={14} className="flex-shrink-0" /> <span className="hidden sm:inline">2. </span>Questions
-                            </button>
-                        )}
-                        {blueprint.isConfirmed && (
-                                <button
-                                    onClick={() => { setShowReports(true); setShowQuestions(false); }}
-                                    className={`flex items-center justify-center gap-1 md:gap-2 px-2 md:px-6 py-2.5 rounded-lg font-black text-[10px] md:text-xs uppercase tracking-widest transition-all duration-300 ${activeMode === 'Reports' ? 'bg-white text-blue-700 shadow-md ring-1 ring-blue-50' : 'text-gray-500 hover:text-gray-700 hover:bg-white/50'}`}
-                                >
-                                    <FileText size={14} className="flex-shrink-0" /> <span className="hidden sm:inline">3. </span>Reports
-                                </button>
-                        )}
-                    </div>
-
-                    {(blueprint.isConfirmed || isAdmin) && activeMode === 'Questions' && (
-                        <div className="flex items-center gap-3 bg-gray-100/80 p-1.5 rounded-xl border border-gray-200 shadow-inner">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-gray-500 pl-1.5">Category:</span>
-                            <div className="flex gap-2">
-                                <label className="flex items-center gap-1.5 font-bold text-xs text-gray-700 cursor-pointer select-none px-2.5 py-1.5 rounded-lg hover:bg-white/50 transition-all">
-                                    <input 
-                                        type="radio" 
-                                        name="category_selection" 
-                                        checked={activeEntryCategory === 'question'} 
-                                        onChange={() => setActiveEntryCategory('question')}
-                                        className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-gray-300 cursor-pointer"
-                                    />
-                                    <span>Question</span>
-                                </label>
-                                <label className="flex items-center gap-1.5 font-bold text-xs text-gray-700 cursor-pointer select-none px-2.5 py-1.5 rounded-lg hover:bg-white/50 transition-all">
-                                    <input 
-                                        type="radio" 
-                                        name="category_selection" 
-                                        checked={activeEntryCategory === 'answer'} 
-                                        onChange={() => setActiveEntryCategory('answer')}
-                                        className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-gray-300 cursor-pointer"
-                                    />
-                                    <span>Answer</span>
-                                </label>
-                            </div>
-                            <button
-                                type="button"
-                                role="switch"
-                                aria-checked={collapseQuestionTabs}
-                                onClick={() => setCollapseQuestionTabs(value => !value)}
-                                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${collapseQuestionTabs ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-300'}`}
-                                title={collapseQuestionTabs ? 'வினாக்களை தனித்தனி tab-களில் காட்டுகிறது' : 'குழுவின் அனைத்து வினாக்களையும் தொடர்ந்து காட்டுகிறது'}
-                            >
-                                <span className={`relative h-4 w-7 rounded-full transition-colors ${collapseQuestionTabs ? 'bg-indigo-300' : 'bg-slate-300'}`}>
-                                    <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-transform ${collapseQuestionTabs ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
-                                </span>
-                                Collapse Tabs {collapseQuestionTabs ? 'On' : 'Off'}
-                            </button>
-                        </div>
-                    )}
-                </div>
-            </div>
-
             {/* Content Area */}
-            <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 ${activeMode === 'Reports' ? 'p-0 border-none bg-transparent shadow-none' : activeMode === 'Questions' ? 'p-0' : activeMode === 'Matrix' ? 'sm:p-6 p-1 border-none sm:border-solid shadow-sm sm:shadow-md' : 'p-6'}`}>
-                {activeMode === 'Matrix' && (
+            {activeMode === 'Home' ? <main className="tm-exam-home py-2">
+                <div className="tm-exam-hero"><div className="tm-hero-icon"><Grid2X2 size={27}/></div><h1>{blueprint.questionPaperTypeName}</h1><p>{blueprint.examTerm}</p><div className="tm-hero-badges"><span>வகுப்பு {blueprint.classLevel}</span><span>{blueprint.subject}</span><span>{blueprint.totalMarks} மதிப்பெண்கள்</span><span>{blueprint.setId || 'Set A'}</span></div></div>
+                <div className="tm-section-title"><div><h2>எதைத் திறக்க வேண்டும்?</h2><p>தேர்வின் பணிப்பகுதி</p></div></div>
+                <div className="tm-feature-grid">
+                    <button className="tm-feature-card tm-weightage-feature" onClick={() => setActivePage('Weightage')}><span className="tm-feature-icon"><Scale size={23}/></span><strong>Weightage Config</strong><small>யூனிட் வெய்டேஜ் மற்றும் மதிப்பெண்</small>{isWeightageDone && <span className="tm-feature-confirmation">உறுதி</span>}<span aria-hidden="true">›</span></button>
+                    <button className="tm-feature-card tm-blueprint-feature" disabled={!canOpenBlueprint} onClick={() => canOpenBlueprint && setActivePage('Matrix')}><span className="tm-feature-icon"><Grid2X2 size={23}/></span><strong>Blue Print</strong><small>மேட்ரிக்ஸ் மற்றும் weightage</small>{!canOpenBlueprint ? <span className="tm-feature-locked"><Lock size={11}/> வெய்டேஜ் சேமிக்கவும்</span> : blueprint.isConfirmed ? <span className="tm-feature-confirmation">உறுதி</span> : null}<span aria-hidden="true">›</span></button>
+                    <button className="tm-feature-card tm-question-feature" disabled={!canOpenQuestions} onClick={() => canOpenQuestions && setActivePage('Questions')}><span className="tm-feature-icon"><PencilLine size={23}/></span><strong>Question Paper</strong><small>வினா மற்றும் விடை திருத்தம்</small>{!canOpenQuestions ? <span className="tm-feature-locked"><Lock size={11}/> Blue Print சேமிக்கவும்</span> : blueprint.isAnswerKeyConfirmed ? <span className="tm-feature-confirmation">உறுதி</span> : null}<span aria-hidden="true">›</span></button>
+                    <button className="tm-feature-card tm-report-feature" disabled={!canOpenReports} onClick={() => canOpenReports && setActivePage('Reports')}><span className="tm-feature-icon"><FileText size={23}/></span><strong>Reports View</strong><small>Report மற்றும் Answer Key</small>{!canOpenReports && <span className="tm-feature-locked"><Lock size={11}/> கொஸ்டின் சேமிக்கவும்</span>}<span aria-hidden="true">›</span></button>
+                    <button className="tm-feature-card tm-analysis-feature" onClick={() => setActivePage('Analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>மதிப்பெண் மற்றும் நிறைவு நிலை</small><span aria-hidden="true">›</span></button>
+                </div>
+            </main> : <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 ${activeMode === 'Reports' ? 'p-0 border-none bg-transparent shadow-none' : activeMode === 'Questions' ? 'p-0' : activeMode === 'Matrix' ? 'sm:p-6 p-1 border-none sm:border-solid shadow-sm sm:shadow-md' : 'p-6'}`}>
+                {activeMode === 'Weightage' && (
+                    <WeightageConfigView
+                        blueprint={blueprint}
+                        curriculum={curriculum}
+                        paperType={paperType}
+                        isSaving={isSaving}
+                        readOnly={!!blueprint.isLocked && !isAdmin}
+                        onSaveWeightages={async (weightages, shouldRegenerate) => {
+                            if (onSaveWeightages) {
+                                await onSaveWeightages(weightages, shouldRegenerate);
+                            }
+                            setActivePage('Matrix');
+                        }}
+                        onBack={() => setActivePage('home')}
+                    />
+                )}
+
+                {activeMode === 'Matrix' && canOpenBlueprint && (
                     <BlueprintMatrix
                         blueprint={blueprint}
                         curriculum={curriculum}
@@ -270,16 +234,19 @@ const UniversalBlueprintView: React.FC<UniversalBlueprintViewProps> = ({
                         readOnly={blueprint.isConfirmed && !isAdmin}
                         onRegenerate={onRegenerate}
                         onConfirm={onConfirm}
-                        onSave={onSave}
+                        onSave={onSaveBlueprint || onSave}
                         isSaving={isSaving}
+                        onBack={() => setActivePage('home')}
                     />
                 )}
 
-                {activeMode === 'Questions' && (blueprint.isConfirmed || isAdmin) && (
+                {activeMode === 'Matrix' && !canOpenBlueprint && <div className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">Blue Print பக்கத்தைத் திறக்க முதலில் Weightage Config-ஐ சேமிக்கவும்.</div>}
+
+                {activeMode === 'Questions' && canOpenQuestions && (
                     <QuestionEntryForm
                         blueprint={blueprint}
                         onUpdateItem={onUpdateItemField}
-                        onSave={onSave}
+                        onSave={onSaveQuestions || onSave}
                         isSaving={isSaving}
                         paperType={paperType}
                         isAdmin={isAdmin}
@@ -290,8 +257,9 @@ const UniversalBlueprintView: React.FC<UniversalBlueprintViewProps> = ({
                         onChangeEntryCategory={setActiveEntryCategory}
                     />
                 )}
+                {activeMode === 'Questions' && !canOpenQuestions && <div className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">வினா மற்றும் விடைப் பக்கத்தைத் திறக்க முதலில் Blue Print-ஐ சேமிக்கவும்.</div>}
 
-                {activeMode === 'Reports' && (
+                {activeMode === 'Reports' && canOpenReports && (
                     <ReportsView
                         blueprint={blueprint}
                         curriculum={curriculum}
@@ -310,9 +278,13 @@ const UniversalBlueprintView: React.FC<UniversalBlueprintViewProps> = ({
                         onConfirmAnswerKey={onConfirmAnswerKey}
                     />
                 )}
-            </div>
+                {activeMode === 'Reports' && !canOpenReports && <div className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">Reports பக்கத்தைத் திறக்க முதலில் Question Paper-ஐ சேமிக்கவும்.</div>}
+                {activeMode === 'Analysis' && <AnalysisScreen blueprint={blueprint} curriculum={curriculum} paperType={paperType} onGoQuestions={() => canOpenQuestions && setActivePage('Questions')} />}
+            </div>}
         </div>
     );
-};
+});
+
+UniversalBlueprintView.displayName = 'UniversalBlueprintView';
 
 export default UniversalBlueprintView;

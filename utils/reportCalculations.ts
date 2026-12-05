@@ -36,6 +36,7 @@ export function getTermTamilMap(): Record<string, string> {
     'First Term Formative':   'முதல் பருவ உருவாக்க மதிப்பீடு',
     'Second Term Formative':  'இரண்டாம் பருவ உருவாக்க மதிப்பீடு',
     'Annual Examination':     'ஆண்டு இறுதித் தேர்வு',
+    'SSLC Exam':              'SSLC பொதுத்தேர்வு',
   };
 }
 

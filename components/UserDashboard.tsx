@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Swal from 'sweetalert2';
 import {
     Role, ClassLevel, SubjectType, ExamTerm,
-    BlueprintItem, Blueprint, ItemFormat, KnowledgeLevel, CognitiveProcess, Unit, SubUnit, Curriculum, User, QuestionPaperType, Discourse, ExamConfiguration
+    BlueprintItem, Blueprint, ItemFormat, KnowledgeLevel, CognitiveProcess, Unit, SubUnit, Curriculum, User, QuestionPaperType, Discourse, ExamConfiguration, UnitWeightage
 } from '@/types';
 import {
     generateBlueprintTemplate, getCurriculum,
@@ -17,12 +17,14 @@ import {
 } from 'lucide-react';
 import { useExport } from '@/hooks/useExport';
 import { ensureBlueprintItemsHaveQNo } from '../utils/reportCalculations';
+import { validateUnitWeightages } from '../utils/weightageValidation';
 import BlueprintSharingModal from './BlueprintSharingModal';
 import { QuestionEntryForm } from './QuestionEntryForm';
 import { BlueprintMatrix } from './BlueprintMatrix';
 import { ReportsView } from './ReportsView';
 import { SummaryTable } from './SummaryTable';
-import UniversalBlueprintView from './UniversalBlueprintView';
+import UniversalBlueprintView, { type UniversalBlueprintViewHandle } from './UniversalBlueprintView';
+import type { TeacherWorkspaceNavState } from '../App';
 import UserProfile from './UserProfile';
 import { TableRowSkeleton, CardSkeleton } from './LoadingSkeleton';
 
@@ -58,9 +60,52 @@ const calculateAcademicYear = () => {
     return `${startYear}-${endYearStr}`;
 };
 
-const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateUser }) => {
+const getClassBadgeInfo = (classLevel: ClassLevel | string) => {
+    const raw = String(classLevel ?? '').trim();
+    if (raw === 'SSLC') {
+        return {
+            label: 'SSLC (11)',
+            bg: '#fef3c7',
+            color: '#92400e',
+            border: '#f59e0b',
+        };
+    }
+    if (raw === '10') {
+        return {
+            label: 'Class 10',
+            bg: '#ede9fe',
+            color: '#5b21b6',
+            border: '#8b5cf6',
+        };
+    }
+    if (raw === '9') {
+        return {
+            label: 'Class 9',
+            bg: '#dbeafe',
+            color: '#1e40af',
+            border: '#3b82f6',
+        };
+    }
+    if (raw === '8') {
+        return {
+            label: 'Class 8',
+            bg: '#d1fae5',
+            color: '#065f46',
+            border: '#10b981',
+        };
+    }
+    return {
+        label: `Class ${raw}`,
+        bg: '#f1f5f9',
+        color: '#334155',
+        border: '#94a3b8',
+    };
+};
+
+const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange }) => {
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
     const [view, setView] = useState<'list' | 'create' | 'edit' | 'profile'>('list');
+    const universalViewRef = useRef<UniversalBlueprintViewHandle>(null);
     const [currentBlueprint, setCurrentBlueprint] = useState<Blueprint | null>(null);
     const [selectedClass, setSelectedClass] = useState<ClassLevel>(ClassLevel._10);
     const [selectedSubject, setSelectedSubject] = useState<SubjectType>(SubjectType.TAMIL_AT);
@@ -77,6 +122,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
     const [isSaving, setIsSaving] = useState(false);
     const [animateHeader, setAnimateHeader] = useState(false);
     const [loading, setLoading] = useState(true);
+
 
     // ─── Profile Completeness Validation ──────────────────────────────────────
     const isProfileIncomplete = useMemo(() => {
@@ -110,6 +156,37 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
 
     const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
     const [paperTypes, setPaperTypes] = useState<QuestionPaperType[]>([]);
+
+    const restoredBlueprintRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!workspaceNav?.blueprintId || currentBlueprint || loading) return;
+        if (restoredBlueprintRef.current === workspaceNav.blueprintId) return;
+        restoredBlueprintRef.current = workspaceNav.blueprintId;
+        void (async () => {
+            try {
+                const fullBp = await getBlueprintById(workspaceNav.blueprintId!);
+                if (!fullBp) return;
+                const db = getDB() || await initDB();
+                const paperType = paperTypes.find(p => p.id === fullBp.questionPaperTypeId);
+                const cur = db.curriculums.find(c => c.classLevel === fullBp.classLevel && c.subject === fullBp.subject);
+                const filteredCur = filterCurriculumByTerm(db, cur, fullBp.examTerm);
+                const bpWithQNo = {
+                    ...fullBp,
+                    items: ensureBlueprintItemsHaveQNo(fullBp.items, filteredCur || null, paperType)
+                };
+                setCurrentBlueprint(bpWithQNo);
+                setCurriculum(filteredCur || cur || null);
+                setSelectedClass(fullBp.classLevel);
+                setSelectedSubject(fullBp.subject);
+                setSelectedTerm(fullBp.examTerm);
+                setSelectedSet(fullBp.setId || 'Set A');
+                setSelectedPaperType(fullBp.questionPaperTypeId || '');
+                setView('edit');
+            } catch (err) {
+                console.warn('Could not restore desktop blueprint across viewport change:', err);
+            }
+        })();
+    }, [workspaceNav?.blueprintId, currentBlueprint, loading, paperTypes]);
     const [examConfigs, setExamConfigs] = useState<ExamConfiguration[]>([]);
     const [allCurriculums, setAllCurriculums] = useState<Curriculum[]>([]);
     const [allUsers, setAllUsers] = useState<User[]>([]);
@@ -450,7 +527,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                 try {
                     const db = getDB();
                     if (!db) await initDB();
-                    const newItems = generateBlueprintTemplate(getDB()!, curriculum, latestBlueprint.examTerm, latestBlueprint.questionPaperTypeId);
+                    const newItems = generateBlueprintTemplate(getDB()!, curriculum, latestBlueprint.examTerm, latestBlueprint.questionPaperTypeId, latestBlueprint.weightages);
                     const regenerated = { ...latestBlueprint, items: newItems, isConfirmed: false };
                     blueprintRef.current = regenerated;
                     setCurrentBlueprint(regenerated);
@@ -464,7 +541,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
 
     const handleConfirmPattern = async () => {
         if (!currentBlueprint) return;
-        const confirmed = { ...currentBlueprint, isConfirmed: true };
+        const confirmed = { ...currentBlueprint, isConfirmed: true, isBlueprintSaved: true, isWeightageConfigured: true };
+        blueprintRef.current = confirmed;
         setCurrentBlueprint(confirmed);
         await saveBlueprint(confirmed);
         Swal.fire("Confirmed", "Blueprint pattern confirmed successfully!", "success");
@@ -472,7 +550,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
 
     const handleConfirmQuestions = async () => {
         if (!currentBlueprint) return;
-        const confirmed = { ...currentBlueprint, isQuestionConfirmed: true };
+        const confirmed = { ...currentBlueprint, isQuestionConfirmed: true, isQuestionsSaved: true };
+        blueprintRef.current = confirmed;
         setCurrentBlueprint(confirmed);
         await saveBlueprint(confirmed);
         Swal.fire("Confirmed", "Question Paper confirmed successfully!", "success");
@@ -480,7 +559,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
 
     const handleConfirmAnswerKey = async () => {
         if (!currentBlueprint) return;
-        const confirmed = { ...currentBlueprint, isAnswerKeyConfirmed: true };
+        const confirmed = { ...currentBlueprint, isAnswerKeyConfirmed: true, isQuestionsSaved: true };
+        blueprintRef.current = confirmed;
         setCurrentBlueprint(confirmed);
         await saveBlueprint(confirmed);
         Swal.fire("Confirmed", "Answer Key confirmed successfully!", "success");
@@ -510,21 +590,71 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         Swal.fire("Saved", "Report settings saved successfully!", "success");
     };
 
-    const handleSaveToDB = async () => {
+    const saveWithPatch = async (patch: Partial<Blueprint>, successMsg: string) => {
         const latestBlueprint = blueprintRef.current;
         if (!latestBlueprint) return;
+        const updatedBp = { ...latestBlueprint, ...patch, updatedAt: new Date().toISOString() };
         setIsSaving(true);
         try {
-            await saveBlueprint(latestBlueprint);
+            await saveBlueprint(updatedBp);
+            blueprintRef.current = updatedBp;
+            setCurrentBlueprint(updatedBp);
             const updated = await getAllAccessibleBlueprints(user.id);
             setBlueprints(updated.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-            Swal.fire("Saved", "Blueprint saved successfully!", "success");
+            Swal.fire("Saved", successMsg, "success");
         } catch (error) {
             console.error("Save failed:", error);
-            Swal.fire("Error", "Failed to save blueprint.", "error");
+            Swal.fire("Error", error instanceof Error ? error.message : "Failed to save blueprint.", "error");
         } finally {
             setIsSaving(false);
         }
+    };
+
+    const handleSaveToDB = () => saveWithPatch({}, "Blueprint saved successfully!");
+    const handleSaveBlueprint = () => saveWithPatch({ isBlueprintSaved: true }, "Blueprint saved successfully!");
+    const handleSaveQuestions = () => saveWithPatch({ isQuestionsSaved: true }, "Question Paper saved successfully!");
+
+    const handleSaveWeightages = async (weightages: UnitWeightage[], shouldRegenerate: boolean) => {
+        const latestBlueprint = blueprintRef.current;
+        if (!latestBlueprint) return;
+        if (curriculum) {
+            const check = validateUnitWeightages({
+                classLevel: latestBlueprint.classLevel,
+                subject: curriculum.subject,
+                examTerm: latestBlueprint.examTerm,
+                units: curriculum.units,
+                weightages,
+            });
+            if (!check.ok) {
+                await Swal.fire({
+                    title: 'வெய்டேஜ் பிழை',
+                    text: check.reasons.join(' '),
+                    icon: 'error',
+                    confirmButtonText: 'சரி',
+                });
+                return;
+            }
+        }
+        const db = getDB() || await initDB();
+        let nextItems = latestBlueprint.items;
+        let nextConfirmed = latestBlueprint.isConfirmed;
+        let nextBlueprintSaved = latestBlueprint.isBlueprintSaved;
+
+        if (shouldRegenerate && curriculum) {
+            const rawItems = generateBlueprintTemplate(db, curriculum, latestBlueprint.examTerm, latestBlueprint.questionPaperTypeId, weightages);
+            const pt = paperTypes.find(p => p.id === latestBlueprint.questionPaperTypeId);
+            nextItems = ensureBlueprintItemsHaveQNo(rawItems, curriculum, pt);
+            nextConfirmed = false;
+            nextBlueprintSaved = false;
+        }
+
+        await saveWithPatch({
+            weightages,
+            isWeightageConfigured: true,
+            items: nextItems,
+            isConfirmed: nextConfirmed,
+            isBlueprintSaved: nextBlueprintSaved,
+        }, "Weightage configuration saved successfully!");
     };
 
     const handleDownloadPDF = (type: string = 'all') => exportPDF(currentBlueprint, curriculum, type);
@@ -924,7 +1054,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                     margin-top: 1rem;
                     animation: fadeUp 0.6s 0.2s ease both;
                 }
-                @media (min-width: 960px) { .ud-table-wrap { display: block; } }
+                @media (min-width: 1024px) { .ud-table-wrap { display: block; } }
 
                 .ud-table { 
                     width: 100%; 
@@ -1068,7 +1198,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                     animation: fadeUp 0.5s 0.15s ease both;
                 }
                 @media (min-width: 560px) { .ud-cards { grid-template-columns: repeat(2, 1fr); } }
-                @media (min-width: 960px) { .ud-cards { display: none; } }
+                @media (min-width: 1024px) { .ud-cards { display: none; } }
 
                 .ud-card {
                     background: var(--ap-surface);
@@ -1274,6 +1404,10 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                     });
                                     return;
                                 }
+                                if (universalViewRef.current) {
+                                    universalViewRef.current.goBack();
+                                    return;
+                                }
                                 setView('list');
                                 setCurrentBlueprint(null);
                             }} title="Back">
@@ -1412,6 +1546,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                     {filteredBlueprints.map((bp) => {
                                                         const isOwner = bp.ownerId === user.id;
                                                         const ownerUser = !isOwner ? allUsers.find(u => u.id === bp.ownerId) : null;
+                                                        const classBadge = getClassBadgeInfo(bp.classLevel);
+                                                        const classNumber = bp.classLevel === 'SSLC' ? '11' : String(bp.classLevel);
                                                         return (
                                                             <tr key={bp.id} className="ud-tr">
                                                                 <td className="ud-td">
@@ -1433,21 +1569,62 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                     <div className="ud-td-secondary">{new Date(bp.createdAt).getFullYear()}</div>
                                                                 </td>
                                                                 <td className="ud-td" style={{ textAlign: 'left' }}>
-                                                                    <div
-                                                                        className="ud-td-primary"
-                                                                        style={{ color: 'var(--ap-accent)', cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
-                                                                        onClick={() => handleShowPaperTypeDetails(bp.questionPaperTypeId)}
-                                                                        title="Click for Details"
-                                                                    >
-                                                                        {bp.questionPaperTypeName || 'N/A'}
+                                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                                                                        <div style={{ minWidth: 0 }}>
+                                                                            <div
+                                                                                className="ud-td-primary"
+                                                                                style={{ color: 'var(--ap-accent)', cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                                                                                onClick={() => handleShowPaperTypeDetails(bp.questionPaperTypeId)}
+                                                                                title="Click for Details"
+                                                                            >
+                                                                                {bp.questionPaperTypeName || 'N/A'}
+                                                                            </div>
+                                                                            {!isOwner && ownerUser && (
+                                                                                <div className="ud-td-secondary">by {ownerUser.name}</div>
+                                                                            )}
+                                                                        </div>
+                                                                        <span
+                                                                            style={{
+                                                                                display: 'inline-flex',
+                                                                                alignItems: 'center',
+                                                                                justifyContent: 'center',
+                                                                                minWidth: '2.4rem',
+                                                                                padding: '0.2rem 0.6rem',
+                                                                                borderRadius: '0.65rem',
+                                                                                fontSize: '1.25rem',
+                                                                                fontWeight: 900,
+                                                                                lineHeight: 1.1,
+                                                                                background: classBadge.bg,
+                                                                                color: classBadge.color,
+                                                                                border: `1.5px solid ${classBadge.border}`,
+                                                                                flexShrink: 0,
+                                                                            }}
+                                                                            title={classBadge.label}
+                                                                        >
+                                                                            {classNumber}
+                                                                        </span>
                                                                     </div>
-                                                                    {!isOwner && ownerUser && (
-                                                                        <div className="ud-td-secondary">by {ownerUser.name}</div>
-                                                                    )}
                                                                 </td>
                                                                 <td className="ud-td">
-                                                                    <div className="ud-td-primary">Class {bp.classLevel === 'SSLC' ? '11' : bp.classLevel}</div>
-                                                                    {bp.classLevel === 'SSLC' && <div className="ud-td-secondary">SSLC</div>}
+                                                                    <div
+                                                                        style={{
+                                                                            display: 'inline-flex',
+                                                                            flexDirection: 'column',
+                                                                            alignItems: 'center',
+                                                                            justifyContent: 'center',
+                                                                            minWidth: '2.75rem',
+                                                                            padding: '0.25rem 0.7rem',
+                                                                            borderRadius: '0.75rem',
+                                                                            background: classBadge.bg,
+                                                                            color: classBadge.color,
+                                                                            border: `1.5px solid ${classBadge.border}`,
+                                                                        }}
+                                                                    >
+                                                                        <span style={{ fontSize: '1.35rem', fontWeight: 900, lineHeight: 1.1 }}>{classNumber}</span>
+                                                                        {bp.classLevel === 'SSLC' && (
+                                                                            <span style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.05em' }}>SSLC</span>
+                                                                        )}
+                                                                    </div>
                                                                 </td>
                                                                 <td className="ud-td">
                                                                     <div className="ud-td-primary" style={{ fontSize: '0.75rem', maxWidth: '140px', margin: '0 auto', overflow: 'hidden', textOverflow: 'ellipsis' }}>{bp.subject}</div>
@@ -1498,6 +1675,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                 const isOwner = bp.ownerId === user.id;
                                                 const ownerUser = !isOwner ? allUsers.find(u => u.id === bp.ownerId) : null;
                                                 const grad = CARD_GRADIENTS[index % CARD_GRADIENTS.length];
+                                                const classBadge = getClassBadgeInfo(bp.classLevel);
+                                                const classNumber = bp.classLevel === 'SSLC' ? '11' : String(bp.classLevel);
 
                                                 return (
                                                     <div key={bp.id} className="ud-card" style={{ animationDelay: `${index * 80}ms` }}>
@@ -1542,10 +1721,42 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                 </div>
                                                             </div>
 
-                                                            {/* Marks bubble */}
-                                                            <div className="ud-card-marks">
-                                                                <div className="ud-card-marks-label">Marks</div>
-                                                                <div className="ud-card-marks-val">{bp.totalMarks}</div>
+                                                            {/* Class Number (Large Bold on Right) + Marks bubble */}
+                                                            <div
+                                                                style={{
+                                                                    position: 'absolute',
+                                                                    top: '1.1rem',
+                                                                    right: '1.1rem',
+                                                                    zIndex: 10,
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    gap: '0.5rem',
+                                                                }}
+                                                            >
+                                                                <div
+                                                                    style={{
+                                                                        background: classBadge.bg,
+                                                                        color: classBadge.color,
+                                                                        border: `2px solid ${classBadge.border}`,
+                                                                        borderRadius: '16px',
+                                                                        padding: '0.4rem 0.85rem',
+                                                                        textAlign: 'center',
+                                                                        boxShadow: '0 10px 15px -3px rgba(0,0,0,0.18)',
+                                                                        minWidth: '3.1rem',
+                                                                    }}
+                                                                    title={classBadge.label}
+                                                                >
+                                                                    <div style={{ fontFamily: 'var(--ap-display)', fontSize: '1.85rem', fontWeight: 900, lineHeight: 1 }}>
+                                                                        {classNumber}
+                                                                    </div>
+                                                                    {bp.classLevel === 'SSLC' && (
+                                                                        <div style={{ fontSize: '0.55rem', fontWeight: 900, letterSpacing: '0.06em', marginTop: '0.1rem' }}>SSLC</div>
+                                                                    )}
+                                                                </div>
+                                                                <div className="ud-card-marks" style={{ position: 'static' }}>
+                                                                    <div className="ud-card-marks-label">Marks</div>
+                                                                    <div className="ud-card-marks-val">{bp.totalMarks}</div>
+                                                                </div>
                                                             </div>
                                                         </div>
 
@@ -1606,27 +1817,28 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                     {(view === 'create' || view === 'edit') && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
 
-                            {/* Section title */}
-                            <div className="ud-section-hdr no-print" style={{ marginBottom: 0 }}>
-                                <h2 className="ud-section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                    {view === 'create' ? <><Sparkles size={20} style={{ color: 'var(--dash-accent)' }} /> New Blueprint</> : <><Edit2 size={20} style={{ color: 'var(--dash-accent2)' }} /> Edit Blueprint</>}
-                                </h2>
-                            </div>
+                            {view === 'create' && (
+                                <div className="ud-section-hdr no-print" style={{ marginBottom: 0 }}>
+                                    <h2 className="ud-section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                        <Sparkles size={20} style={{ color: 'var(--dash-accent)' }} /> New Blueprint
+                                    </h2>
+                                </div>
+                            )}
 
                             {/* Config Panel */}
-                            <div className="ud-config-panel no-print">
-                                <div className="ud-config-hdr" onClick={() => setIsConfigExpanded(!isConfigExpanded)}>
-                                    <div className="ud-config-title">
-                                        <Settings size={17} style={{ color: 'var(--dash-accent)' }} />
-                                        {view === 'create' ? 'Configuration' : 'Edit Configuration'}
-                                        {currentBlueprint?.isConfirmed && (
-                                            <span className="ud-badge confirmed" style={{ marginLeft: '0.5rem' }}><CheckCircle size={10} />Confirmed</span>
-                                        )}
-                                    </div>
-                                    <div style={{ color: 'var(--dash-muted)' }}>
-                                        {isConfigExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                                    </div>
-                                </div>
+                            {view === 'create' && (
+                                <div id="blueprint-config-panel" className="ud-config-panel no-print">
+                                    {view === 'create' && (
+                                        <div className="ud-config-hdr" onClick={() => setIsConfigExpanded(!isConfigExpanded)}>
+                                            <div className="ud-config-title">
+                                                <Settings size={17} style={{ color: 'var(--dash-accent)' }} />
+                                                Configuration
+                                            </div>
+                                            <div className="shrink-0" style={{ color: 'var(--dash-muted)' }}>
+                                                {isConfigExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                                            </div>
+                                        </div>
+                                    )}
 
                                 {isConfigExpanded && (
                                     <div className="ud-config-body">
@@ -1825,20 +2037,47 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                         )}
                                     </div>
                                 )}
-                            </div>
+                                </div>
+                            )}
 
                             {currentBlueprint && curriculum && (
                                 <UniversalBlueprintView
+                                    ref={universalViewRef}
                                     blueprint={currentBlueprint}
                                     curriculum={curriculum}
                                     paperType={paperTypes.find(p => p.id === currentBlueprint.questionPaperTypeId)}
                                     discourses={discourses}
                                     isAdmin={user.role === Role.ADMIN || user.role === Role.WEBMASTER}
                                     isWebmaster={user.role === Role.WEBMASTER}
-                                    onBack={() => { setView('list'); setCurrentBlueprint(null); }}
+                                    initialPage={
+                                        workspaceNav?.screen === 'weightage' ? 'Weightage' :
+                                        workspaceNav?.screen === 'blueprint' ? 'Matrix' :
+                                        workspaceNav?.screen === 'questions' ? 'Questions' :
+                                        workspaceNav?.screen === 'reports' ? 'Reports' :
+                                        workspaceNav?.screen === 'analysis' ? 'Analysis' : 'home'
+                                    }
+                                    onPageChange={(page) => {
+                                        const mapped =
+                                            page === 'Weightage' ? 'weightage' :
+                                            page === 'Matrix' ? 'blueprint' :
+                                            page === 'Questions' ? 'questions' :
+                                            page === 'Reports' ? 'reports' :
+                                            page === 'Analysis' ? 'analysis' : 'exam-home';
+                                        if (workspaceNav?.blueprintId !== currentBlueprint.id || workspaceNav?.screen !== mapped) {
+                                            onWorkspaceNavChange?.({ blueprintId: currentBlueprint.id, screen: mapped });
+                                        }
+                                    }}
+                                    onBack={() => {
+                                        setView('list');
+                                        setCurrentBlueprint(null);
+                                        onWorkspaceNavChange?.({ blueprintId: null, screen: 'exams' });
+                                    }}
                                     onUpdateItemField={updateItem}
                                     onMoveItem={moveItem}
                                     onSave={handleSaveToDB}
+                                    onSaveWeightages={handleSaveWeightages}
+                                    onSaveBlueprint={handleSaveBlueprint}
+                                    onSaveQuestions={handleSaveQuestions}
                                     onRegenerate={handleRegeneratePattern}
                                     onConfirm={handleConfirmPattern}
                                     onConfirmQuestions={handleConfirmQuestions}

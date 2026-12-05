@@ -1,0 +1,249 @@
+import { BlueprintItem, Curriculum, QuestionPaperType as PaperType, QuestionPatternSection as PaperSection } from '../types';
+
+export interface StrategyGuideEntry {
+  code: string;
+  title: string;
+  severity: 'error' | 'warning' | 'tip';
+  whyItHappens: string;
+  howToFix: string;
+  strategy: string;
+}
+
+/**
+ * Structured Tamil knowledge base for Blueprint Matrix errors, over-weightage,
+ * section mismatches, internal choice (OR), and redistribution strategies.
+ */
+export const MATRIX_STRATEGY_DATASET: Record<string, StrategyGuideEntry> = {
+  SECTION_MARK_MISMATCH: {
+    code: 'SECTION_MARK_MISMATCH',
+    title: 'மதிப்பெண் பிரிவு பொருந்தவில்லை (Wrong Mark Section)',
+    severity: 'error',
+    whyItHappens: 'ஒரு மதிப்பெண் பிரிவிலிருந்து (எ.கா. 1M அல்லது 2M) வினாவை வேறொரு மதிப்பெண் பிரிவிற்கு (எ.கா. 3M) இழுத்துப் போடும்போது மதிப்பெண் மதிப்பு பொருந்தாது.',
+    howToFix: 'ஒவ்வொரு வினாவையும் அதன் சொந்த மதிப்பெண் நெடுவரிசையில் (1M -> 1M, 3M -> 3M) உள்ள வேறு அலகு/துணைப்பாடத்திற்கு மட்டுமே நகர்த்தவும்.',
+    strategy: 'அலகின் மதிப்பெண்ணை மாற்ற வேண்டுமானால், இரு அலகுகளுக்கு இடையே சம மதிப்பெண் வினாக்களைப் பரிமாற்றம் (Swap) செய்யவும்.',
+  },
+  SECTION_CAPACITY_EXCEEDED: {
+    code: 'SECTION_CAPACITY_EXCEEDED',
+    title: 'பிரிவின் அதிகபட்ச மதிப்பெண் / வினா எண்ணிக்கை நிரம்பியது',
+    severity: 'error',
+    whyItHappens: 'குறிப்பிட்ட மதிப்பெண் பிரிவிற்கு (எ.கா. 3M பிரிவு) அனுமதிக்கப்பட்ட அதிகபட்ச வினாக்கள் மற்றும் மதிப்பெண் ஏற்கனவே முழுமையாக உள்ளன.',
+    howToFix: 'கூடுதலாக உள்ள வினாவை நீக்கவும் அல்லது அந்தப் பிரிவின் அனுமதிக்கப்பட்ட எண்ணிக்கைக்குள் இருக்குமாறு அமைக்கவும்.',
+    strategy: 'புதிய வினாவைச் சேர்ப்பதற்கு முன், அதே மதிப்பெண் பிரிவில் உள்ள வேறொரு அலகின் வினாவை நீக்கவும் அல்லது நகர்த்தவும்.',
+  },
+  SECTION_COUNT_SHORTAGE: {
+    code: 'SECTION_COUNT_SHORTAGE',
+    title: 'மதிப்பெண் பிரிவில் வினாக்கள் குறைவு',
+    severity: 'error',
+    whyItHappens: 'Paper Type விதிப்படி இந்த மதிப்பெண் பிரிவில் இருக்க வேண்டிய அனைத்து வினாக்களும் இன்னும் சேர்க்கப்படவில்லை.',
+    howToFix: 'குறைவாக உள்ள மதிப்பெண் பிரிவில் "+" பொத்தானை அழுத்தி மீதமுள்ள வினாக்களைச் சேர்க்கவும்.',
+    strategy: 'குறைந்த வெய்டேஜ் கொண்ட துணைப்பாடங்களில் புதிய வினாக்களைச் சேர்ப்பது பாடத்திட்ட சமநிலையை மேம்படுத்தும்.',
+  },
+  OR_MISSING: {
+    code: 'OR_MISSING',
+    title: 'Internal Choice (OR) வினா இல்லை / குறைவு',
+    severity: 'warning',
+    whyItHappens: 'இந்த மதிப்பெண் பிரிவிற்கு Paper Type-இல் கட்டாய Internal Choice (OR) வினாக்கள் அமைக்கப்பட்டுள்ளன, ஆனால் Blueprint-இல் போதுமான OR இல்லை.',
+    howToFix: 'அந்தப் பிரிவில் உள்ள ஒரு வினாவின் கார்டைத் தட்டி OR (ஆப்ஷன்) தேர்வை இயக்கவும்; மாற்று வினா (Option B) அதே அலகின் வேறு துணைப்பாடத்தில் இருக்குமாறு அமைக்கவும்.',
+    strategy: 'குறைவான வெய்டேஜ் கொண்ட அலகுகளில் OR வினாக்களை அமைத்தால் துணைப்பாடப் பரவல் சிறப்பாக இருக்கும்.',
+  },
+  OR_EXCESS: {
+    code: 'OR_EXCESS',
+    title: 'Internal Choice (OR) வரம்பை மீறியுள்ளது',
+    severity: 'error',
+    whyItHappens: 'ஒரு மதிப்பெண் பிரிவிற்கு அனுமதிக்கப்பட்ட OR எண்ணிக்கையை விட அதிக வினாக்களுக்கு OR இயக்கப்பட்டுள்ளது.',
+    howToFix: 'கூடுதலாக உள்ள வினாக்களில் OR தேர்வை அணைக்கவும் (Disable).',
+    strategy: 'ஒவ்வொரு பிரிவின் தலைப்பிலும் காட்டப்படும் (OR: X) வரம்பிற்குள் மட்டும் OR அமைக்கவும்.',
+  },
+  UNIT_OVERWEIGHT: {
+    code: 'UNIT_OVERWEIGHT',
+    title: 'அலகில் அதிக வெய்டேஜ் (Over-weightage)',
+    severity: 'error',
+    whyItHappens: 'ஒரு அலகிற்கு Weightage Config-இல் ஒதுக்கப்பட்ட மதிப்பெண்ணை விட அதிக மதிப்பெண் வினாக்கள் அந்த அலகில் வைக்கப்பட்டுள்ளன.',
+    howToFix: 'இந்த அலகிலிருந்து அதிகப்படியான மதிப்பெண்ணுக்குச் சமமான வினாவை, குறைந்த வெய்டேஜ் உள்ள வேறொரு அலகிற்கு அதே மதிப்பெண் பிரிவில் நகர்த்தவும்.',
+    strategy: 'எடுத்துக்காட்டாக +3M அதிகம் இருந்தால், இந்த அலகின் 3M வினாவை -3M குறைவாக உள்ள அலகிற்கு Drag & Drop செய்யவும்.',
+  },
+  UNIT_UNDERWEIGHT: {
+    code: 'UNIT_UNDERWEIGHT',
+    title: 'அலகில் குறைந்த வெய்டேஜ் (Under-weightage)',
+    severity: 'error',
+    whyItHappens: 'இந்த அலகிற்கு Weightage Config-இல் நிர்ணயிக்கப்பட்ட இலக்கு மதிப்பெண்ணை விடக் குறைவான மதிப்பெண்களே ஒதுக்கப்பட்டுள்ளன.',
+    howToFix: 'அதிக வெய்டேஜ் உள்ள அலகிலிருந்து அதே மதிப்பெண் பிரிவு வினாவை இங்கே நகர்த்தவும் அல்லது புதிய வினா சேர்க்கவும்.',
+    strategy: 'அலகின் இலக்கு மதிப்பெண்ணை அடைய அனுமதிக்கப்பட்ட வினா Combo-வைப் பார்த்து பகிரவும்.',
+  },
+  SUBUNIT_EMPTY: {
+    code: 'SUBUNIT_EMPTY',
+    title: 'துணைப்பாடத்திற்கு மதிப்பெண் இல்லை (0M)',
+    severity: 'warning',
+    whyItHappens: 'ஒரு அலகின் அனைத்து வினாக்களும் மற்ற துணைப்பாடங்களில் மட்டும் குவிக்கப்பட்டுள்ளன; இந்தத் துணைப்பாடத்தில் ஒரு வினா கூட இல்லை.',
+    howToFix: 'அதே அலகின் அதிக மதிப்பெண் கொண்ட துணைப்பாடத்திலிருந்து ஒரு வினாவை இந்தத் துணைப்பாடத்திற்கு Drag & Drop செய்யவும்.',
+    strategy: 'அலகு மொத்த மதிப்பெண் மாறாமல் துணைப்பாடங்களுக்கிடையே சமநிலையைப் பாதுகாக்க ஒரே அலகிற்குள் நகர்த்துவதே சிறந்த வழி.',
+  },
+  SUBUNIT_OVERCONCENTRATED: {
+    code: 'SUBUNIT_OVERCONCENTRATED',
+    title: 'ஒரே துணைப்பாடத்தில் அதிக வெய்டேஜ் குவிப்பு',
+    severity: 'warning',
+    whyItHappens: 'ஒரு அலகில் உள்ள பெரும்பாலான மதிப்பெண்கள் ஒரே துணைப்பாடத்தில் மட்டும் குவிந்துள்ளன.',
+    howToFix: 'அதே அலகில் உள்ள மற்ற துணைப்பாடங்களுக்கும் வினாக்களைப் பிரித்து நகர்த்தவும்.',
+    strategy: 'ஒரு அலகின் மதிப்பெண்ணை அதன் துணைப்பாடங்களுக்கிடையே 40%-60% வரம்பிற்குள் பரவலாகப் பகிர்வது சிறந்த வினாத்தாள் தரத்தைத் தரும்.',
+  },
+  KL_DEVIATION: {
+    code: 'KL_DEVIATION',
+    title: "Bloom's அறிவு நிலை (30% / 50% / 20%) வேறுபாடு",
+    severity: 'error',
+    whyItHappens: 'Basic (30%), Average (50%), Profound (20%) ஆகியவற்றின் மொத்த மதிப்பெண் இலக்கிலிருந்து மாறுபட்டுள்ளது.',
+    howToFix: 'வினா கார்டில் உள்ள B / A / P நிலைகளை மாற்றவும் அல்லது "Auto-Fill / Reset" பயன்படுத்தித் துல்லியமான 30/50/20 பகிர்வைப் பெறவும்.',
+    strategy: '1M/2M வினாக்களில் Basic-ஐயும், 3M-இல் Average-ஐயும், 4M-6M வினாக்களில் Profound-ஐயும் சமநிலைப்படுத்துவது எளிது.',
+  },
+  SR_FORMAT_WEIGHTAGE_10: {
+    code: 'SR_FORMAT_WEIGHTAGE_10',
+    title: 'SR1 + SR2 வடிவமைப்பு 10% விதி',
+    severity: 'error',
+    whyItHappens: 'SR1 (MCI) மற்றும் SR2 (MI) வகை வினாக்களின் மொத்த மதிப்பெண், மொத்த வினாத்தாள் மதிப்பெண்ணில் 10% ஆக இல்லை.',
+    howToFix: '1M வினாக்களில் தேவையான எண்ணிக்கையை மட்டும் SR1/SR2 ஆகவும், மீதியை மற்ற வடிவங்களாகவும் அமைக்கவும்.',
+    strategy: '40M தேர்வில் சரியாக 4M-க்கு, 80M தேர்வில் 8M-க்கு SR1/SR2 இருக்க வேண்டும்.',
+  },
+};
+
+export interface DropValidationResult {
+  allowed: boolean;
+  title?: string;
+  message?: string;
+  strategyTip?: string;
+}
+
+/**
+ * Validates whether dragging an item into a target (unitId, subUnitId, sectionId) is permitted.
+ * Blocks cross-mark-section drops and OR cross-unit drops with explicit Tamil alerts.
+ */
+export function validateMatrixDrop(params: {
+  item: BlueprintItem;
+  isOptionB: boolean;
+  targetUnitId: string;
+  targetSectionId: string;
+  sections: PaperSection[];
+  allItems: BlueprintItem[];
+}): DropValidationResult {
+  const { item, isOptionB, targetUnitId, targetSectionId, sections, allItems } = params;
+
+  const isInternalChoice = Boolean(item.hasInternalChoice || isOptionB);
+  if (isInternalChoice && item.unitId !== targetUnitId) {
+    return {
+      allowed: false,
+      title: 'யூனிட் மாற்ற முடியாது!',
+      message:
+        'கண்டிப்பாக ஆப்ஷன் வினாக்கள் (A & B) ஒரே யூனிட்டில் அமைக்கப்பட வேண்டும். சப்யூனிட்டுகள் மாறலாம், ஆனால் யூனிட் மாறக்கூடாது.',
+      strategyTip: MATRIX_STRATEGY_DATASET.OR_MISSING.strategy,
+    };
+  }
+
+  if (!isOptionB && item.sectionId && item.sectionId !== targetSectionId) {
+    const sourceSection = sections.find(s => s.id === item.sectionId);
+    const targetSection = sections.find(s => s.id === targetSectionId);
+    const targetMarks = targetSection?.marks ?? '?';
+    const sourceMarks = sourceSection?.marks ?? item.marksPerQuestion;
+
+    if (targetSection) {
+      const targetCurrentCount = allItems
+        .filter(i => i.sectionId === targetSection.id)
+        .reduce((sum, i) => sum + (i.questionCount || 1), 0);
+      const targetCurrentMarks = allItems
+        .filter(i => i.sectionId === targetSection.id)
+        .reduce((sum, i) => sum + (i.totalMarks || 0), 0);
+      const targetMaxMarks = targetSection.marks * targetSection.count;
+
+      if (targetCurrentCount >= targetSection.count || targetCurrentMarks >= targetMaxMarks) {
+        return {
+          allowed: false,
+          title: `${targetMarks} மதிப்பெண் பிரிவு நிரம்பி உள்ளது!`,
+          message: `${sourceMarks} மதிப்பெண் வினாவை ${targetMarks} மதிப்பெண் பிரிவில் அமைக்க முடியாது. ${targetMarks} மதிப்பெண் பிரிவிற்கான அதிகபட்ச மதிப்பெண் (${targetMaxMarks}M / ${targetSection.count} வினாக்கள்) ஏற்கனவே உள்ளது.`,
+          strategyTip: MATRIX_STRATEGY_DATASET.SECTION_CAPACITY_EXCEEDED.strategy,
+        };
+      }
+    }
+
+    return {
+      allowed: false,
+      title: 'மதிப்பெண் பிரிவை மாற்ற முடியாது!',
+      message: `${sourceMarks} மதிப்பெண் வினாவை ${targetMarks} மதிப்பெண் பிரிவில் டிராக் & டிராப் செய்ய முடியாது. அதே ${sourceMarks} மதிப்பெண் பிரிவிற்குள் வேறு யூனிட் அல்லது சப்யூனிட்டிற்கு மட்டும் நகர்த்தவும்.`,
+      strategyTip: MATRIX_STRATEGY_DATASET.SECTION_MARK_MISMATCH.strategy,
+    };
+  }
+
+  return { allowed: true };
+}
+
+export interface SubUnitConcentrationAlert {
+  unitId: string;
+  unitNumber: number;
+  unitName: string;
+  subUnitId: string;
+  subUnitName: string;
+  marks: number;
+  unitTotal: number;
+  sharePct: number;
+  idealPerSubUnit: number;
+  lowSiblingNames: string[];
+  politeMessage: string;
+}
+
+export function detectSubUnitOverConcentration(
+  curriculum: Curriculum,
+  items: BlueprintItem[],
+  paperTotalMarks?: number
+): SubUnitConcentrationAlert[] {
+  const alerts: SubUnitConcentrationAlert[] = [];
+  const totalPaperMarks = paperTotalMarks && paperTotalMarks > 0
+    ? paperTotalMarks
+    : items.reduce((s, i) => s + i.totalMarks, 0);
+
+  for (const unit of curriculum.units) {
+    if (unit.subUnits.length < 2) continue;
+    const unitItems = items.filter(i => i.unitId === unit.id);
+    const unitTotal = unitItems.reduce((s, i) => s + i.totalMarks, 0);
+    if (unitTotal <= 0) continue;
+
+    // Exempt low-weightage units (<= 12% of total paper, <= 4M, or only 1 question)
+    const unitPaperPct = totalPaperMarks > 0 ? (unitTotal / totalPaperMarks) * 100 : 100;
+    if (unitItems.length <= 1 || unitTotal <= 4 || unitPaperPct <= 12) continue;
+
+    const subCount = unit.subUnits.length;
+    const idealSharePct = 100 / subCount;
+    // Allow a modest variance (+22% above equal share, capped at 70% for 2 sub-units)
+    const maxAllowedSharePct = Math.min(70, Math.round(idealSharePct + 22));
+    const idealPerSubUnit = Math.round((unitTotal / subCount) * 10) / 10;
+
+    const subMarksList = unit.subUnits.map(su => ({
+      su,
+      marks: unitItems.filter(i => i.subUnitId === su.id).reduce((s, i) => s + i.totalMarks, 0),
+    }));
+
+    const lowSiblings = subMarksList.filter(entry => entry.marks === 0 || entry.marks < idealPerSubUnit * 0.4);
+
+    for (const { su, marks } of subMarksList) {
+      const sharePct = Math.round((marks / unitTotal) * 100);
+      const hasEmptySibling = subMarksList.some(other => other.su.id !== su.id && other.marks === 0);
+      if (marks > 0 && (sharePct > maxAllowedSharePct || (hasEmptySibling && sharePct >= 60))) {
+        const lowSiblingNames = lowSiblings
+          .filter(entry => entry.su.id !== su.id)
+          .map(entry => entry.su.name);
+        const siblingHint = lowSiblingNames.length > 0
+          ? ` (${lowSiblingNames.join(', ')})`
+          : '';
+        alerts.push({
+          unitId: unit.id,
+          unitNumber: unit.unitNumber,
+          unitName: unit.name,
+          subUnitId: su.id,
+          subUnitName: su.name,
+          marks,
+          unitTotal,
+          sharePct,
+          idealPerSubUnit,
+          lowSiblingNames,
+          politeMessage: `தயவுசெய்து கவனிக்கவும் — அலகு ${unit.unitNumber}-இல் "${su.name}" துணைப்பாடத்தில் மட்டும் ${marks}M (${sharePct}%) குவிந்துள்ளது. மற்ற துணைப்பாடங்களுக்கும்${siblingHint} ஏறக்குறைய ${idealPerSubUnit}M வீதம் மதிப்பெண் பகிர்ந்தால் வினாத்தாள் சமநிலையாக இருக்கும்.`,
+        });
+      }
+    }
+  }
+  return alerts;
+}

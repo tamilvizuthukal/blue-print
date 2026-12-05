@@ -6,6 +6,9 @@ import AnswerKeyView from './AnswerKeyView';
 import { Report1 } from './Report1';
 import { Report2 } from './Report2';
 import { Report3 } from './Report3';
+import { Report1 as Report1SSLC } from './sslc_report/Report1_sslc';
+import { Report2 as Report2SSLC } from './sslc_report/Report2_sslc';
+import { Report3 as Report3SSLC } from './sslc_report/Report3_sslc';
 import { useReportData } from '../hooks/useReportData';
 
 /**
@@ -97,10 +100,15 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
             <style dangerouslySetInnerHTML={{ __html: `
                 @page {
                     size: ${paperSize === 'Legal' ? 'Legal' : 'A4'} ${orientation === 'l' ? 'landscape' : 'portrait'};
-                    margin: ${orientation === 'l' ? '15mm 15mm 20mm 15mm' : '20mm 15mm 20mm 15mm'};
+                    margin: ${orientation === 'l' ? '15mm 15mm 20mm 15mm' : '15mm 15mm 20mm 15mm'};
                 }
                 
-                body { margin: 0; padding: 0; background: white; }
+                body {
+                    margin: 0;
+                    padding: 0;
+                    background: white;
+                    font-family: 'Times New Roman', 'TAU-Paalai', serif;
+                }
 
                 .draft-watermark {
                     position: fixed;
@@ -127,6 +135,21 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
                         overflow: visible !important;
                         display: block !important;
                     }
+
+                    .print-content, .report2-container {
+                        display: block !important;
+                        width: 100% !important;
+                    }
+
+                    .page-break-before {
+                        break-before: page !important;
+                        page-break-before: always !important;
+                    }
+
+                    .page-break-after {
+                        break-after: page !important;
+                        page-break-after: always !important;
+                    }
                     
                     /* Universal reset for natural document flow */
                     html, body, #root {
@@ -147,7 +170,17 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
                         line-break: strict !important;
                     }
 
+                    body, html, p, span, div, td, th {
+                        font-family: 'Times New Roman', 'TAU-Paalai', serif !important;
+                    }
+
+                    h1, h2, h3, h4, .tamil-heading {
+                        font-family: 'Times New Roman', 'TAU-Urai', 'TAU-Paalai', serif !important;
+                        font-weight: bold !important;
+                    }
+
                     .tamil-font, [lang="ta"] {
+                        font-family: 'Times New Roman', 'TAU-Paalai', serif !important;
                         word-break: keep-all !important;
                         line-break: strict !important;
                         white-space: normal !important;
@@ -163,9 +196,14 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
                         display: table-header-group !important;
                     }
 
-                    tr {
+                    tr.avoid-break, tbody.avoid-break, .avoid-break {
                         page-break-inside: avoid !important;
-                        page-break-after: auto !important;
+                        break-inside: avoid !important;
+                    }
+
+                    tbody.allow-break, tr.allow-break, .allow-break {
+                        page-break-inside: auto !important;
+                        break-inside: auto !important;
                     }
 
                     tbody {
@@ -179,17 +217,28 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
             )}
 
             <div className="print-content flex flex-col items-center">
-                {(currentTab === 'report1' || currentTab === 'all') && (
-                    <Report1 blueprint={blueprint} data={reportData} />
-                )}
+                {(() => {
+                    const isSSLCExam = blueprint.examTerm === 'SSLC Exam';
+                    const ActiveReport1 = isSSLCExam ? Report1SSLC : Report1;
+                    const ActiveReport2 = isSSLCExam ? Report2SSLC : Report2;
+                    const ActiveReport3 = isSSLCExam ? Report3SSLC : Report3;
+                    return (
+                        <>
+                            {(currentTab === 'report1' || currentTab === 'all') && (
+                                <ActiveReport1 blueprint={blueprint} data={reportData} />
+                            )}
 
-                {(currentTab === 'report2' || currentTab === 'all') && (
-                    <Report2 blueprint={blueprint} data={reportData} />
-                )}
+                            {(currentTab === 'report2' || currentTab === 'all') && (
+                                <ActiveReport2 blueprint={blueprint} data={reportData} />
+                            )}
 
-                {(currentTab === 'report3' || currentTab === 'all') && (
-                    <Report3 blueprint={blueprint} data={reportData} />
-                )}
+                            {(currentTab === 'report3' || currentTab === 'all') && (
+                                <ActiveReport3 blueprint={blueprint} data={reportData} />
+                            )}
+                        </>
+                    );
+                })()}
+
 
                 {(currentTab === 'answerkey' || currentTab === 'all') && (
                     <AnswerKeyView 
