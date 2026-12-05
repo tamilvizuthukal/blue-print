@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
 import {
-    Trash2, Plus, Save, Settings2, Target, Percent, CheckCircle
+    Trash2, Plus, Save, Settings2, Percent, CheckCircle, Sparkles
 } from 'lucide-react';
 import {
     ClassLevel, SubjectType, ExamTerm, ExamConfiguration, Curriculum, UnitWeightage
 } from '../types';
 import {
-    getExamConfigs, saveExamConfigs, getCurriculum, getDB
+    getExamConfigs, saveExamConfigs, getCurriculum
 } from '../services/db';
 
 import { LoadingSkeleton } from './LoadingSkeleton';
@@ -21,6 +21,14 @@ const isSameExamConfigScope = (config: ExamConfiguration, cls: ClassLevel, subje
     String(config.subject).trim() === String(subject).trim() &&
     String(config.term).trim() === String(term).trim();
 
+const CARD_ACCENTS = [
+    { bar: 'from-blue-500 to-indigo-500', badge: 'bg-blue-600 text-white shadow-blue-200', fill: 'bg-blue-500', glow: 'hover:border-blue-300 hover:shadow-blue-100/60' },
+    { bar: 'from-violet-500 to-purple-500', badge: 'bg-violet-600 text-white shadow-violet-200', fill: 'bg-violet-500', glow: 'hover:border-violet-300 hover:shadow-violet-100/60' },
+    { bar: 'from-emerald-500 to-teal-500', badge: 'bg-emerald-600 text-white shadow-emerald-200', fill: 'bg-emerald-500', glow: 'hover:border-emerald-300 hover:shadow-emerald-100/60' },
+    { bar: 'from-amber-500 to-orange-500', badge: 'bg-amber-500 text-white shadow-amber-200', fill: 'bg-amber-500', glow: 'hover:border-amber-300 hover:shadow-amber-100/60' },
+    { bar: 'from-cyan-500 to-sky-500', badge: 'bg-cyan-600 text-white shadow-cyan-200', fill: 'bg-cyan-500', glow: 'hover:border-cyan-300 hover:shadow-cyan-100/60' },
+];
+
 const AdminExamConfigManager = () => {
     const [configs, setConfigs] = useState<ExamConfiguration[]>([]);
     const [selectedClass, setSelectedClass] = useState<ClassLevel>(ClassLevel._10);
@@ -29,7 +37,6 @@ const AdminExamConfigManager = () => {
     const [currentConfig, setCurrentConfig] = useState<ExamConfiguration | null>(null);
     const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
     const [loading, setLoading] = useState(true);
-
 
     useEffect(() => {
         const load = async () => {
@@ -105,49 +112,57 @@ const AdminExamConfigManager = () => {
     };
 
     const totalPercent = currentConfig?.weightages.reduce((sum, w) => sum + w.percentage, 0) || 0;
+    const isBalanced = totalPercent === 100;
 
     return (
-        <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 pb-20">
-            {/* Header */}
-            <div className="border-b border-gray-100 pb-4">
-                <h2 className="text-3xl font-bold text-gray-900 font-display tracking-tight">Exam Weightage</h2>
-                <p className="text-gray-500 mt-1 font-medium italic">Define how marks are distributed across units for each term.</p>
+        <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-12">
+            {/* Compact Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
+                <div>
+                    <h2 className="text-xl sm:text-2xl font-black text-gray-900 font-display tracking-tight flex items-center gap-2">
+                        Exam Weightage
+                        <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100">
+                            Blueprint
+                        </span>
+                    </h2>
+                    <p className="text-xs text-gray-400 font-medium">Define unit mark distribution per term</p>
+                </div>
+                <div className={`px-3 py-1.5 rounded-xl font-black text-xs border flex items-center gap-1.5 transition-all font-['Times_New_Roman'] ${isBalanced ? 'bg-emerald-50 text-emerald-700 border-emerald-200 shadow-sm' : 'bg-red-50 text-red-600 border-red-200'}`}>
+                    <Percent size={13} />
+                    Total: {totalPercent}%
+                </div>
             </div>
 
-            {/* Selection Controls - Combined into Single Row */}
-            <div className="ap-card p-5 group hover:border-blue-300 transition-all duration-300 flex flex-col md:flex-row gap-6">
-                <div className="flex-1">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] block mb-2 group-hover:text-blue-500 transition-colors">Class Level</label>
+            {/* Compact Single-Row Selection Controls (Class, Subject, Exam in one row on all screens) */}
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-2 sm:p-2.5 grid grid-cols-3 gap-1.5 sm:gap-2.5 items-center">
+                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-xl px-2 sm:px-3 py-1.5 transition-colors border border-transparent hover:border-blue-100 min-w-0">
+                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-1">Class</label>
                     <select 
                         value={selectedClass} 
                         onChange={(e) => setSelectedClass(parseInt(e.target.value, 10) as ClassLevel)} 
-                        className="w-full border-none bg-gray-50/50 rounded-xl p-2.5 font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer font-['Times_New_Roman']"
+                        className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate font-['Times_New_Roman']"
                     >
                         {Object.values(ClassLevel).filter(v => typeof v === 'number').map(v => <option key={v} value={v}>Class {v}</option>)}
                     </select>
                 </div>
-                
-                <div className="w-px h-10 bg-gray-100 hidden md:block self-center"></div>
-                
-                <div className="flex-1">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] block mb-2 group-hover:text-blue-500 transition-colors">Subject Area</label>
+
+                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-xl px-2 sm:px-3 py-1.5 transition-colors border border-transparent hover:border-blue-100 min-w-0">
+                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-1">Subject</label>
                     <select 
                         value={selectedSubject} 
                         onChange={(e) => setSelectedSubject(e.target.value as SubjectType)} 
-                        className="w-full border-none bg-gray-50/50 rounded-xl p-2.5 font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer font-['TAU-Paalai']"
+                        className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate font-['TAU-Paalai']"
                     >
                         {Object.values(SubjectType).map(v => <option key={v} value={v}>{v}</option>)}
                     </select>
                 </div>
 
-                <div className="w-px h-10 bg-gray-100 hidden md:block self-center"></div>
-
-                <div className="flex-1">
-                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] block mb-2 group-hover:text-blue-500 transition-colors">Exam Term</label>
+                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-xl px-2 sm:px-3 py-1.5 transition-colors border border-transparent hover:border-blue-100 min-w-0">
+                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-1">Exam</label>
                     <select 
                         value={selectedTerm} 
                         onChange={(e) => setSelectedTerm(e.target.value as ExamTerm)} 
-                        className="w-full border-none bg-gray-50/50 rounded-xl p-2.5 font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer"
+                        className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate"
                     >
                         {Object.values(ExamTerm).map(v => <option key={v} value={v}>{v}</option>)}
                     </select>
@@ -155,131 +170,161 @@ const AdminExamConfigManager = () => {
             </div>
 
             {/* Main Configuration Card */}
-            <div className="ap-card overflow-hidden">
+            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
                 {loading ? (
-                    <div className="p-8">
-                        <LoadingSkeleton count={4} height="80px" />
+                    <div className="p-5">
+                        <LoadingSkeleton count={4} height="64px" />
                     </div>
                 ) : (
                     <>
-                        <div className="p-6 border-b border-gray-50 flex justify-between items-center bg-gray-50/30">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2.5 rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-200">
-                                    <Settings2 size={20} />
+                        {/* Compact Sub-header with Progress Meter */}
+                        <div className="px-4 sm:px-5 py-3.5 border-b border-gray-100 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/40">
+                            <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="p-2 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-200/70">
+                                        <Settings2 size={16} />
+                                    </div>
+                                    <div>
+                                        <h3 className="font-bold text-sm text-gray-800 font-display leading-tight">Unit Weightage Allocation</h3>
+                                        <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                                            {currentConfig?.weightages.length || 0} Units Configured
+                                        </p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h3 className="font-bold text-gray-800 font-display">Unit Weightage Allocation</h3>
-                                    <p className="text-[11px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">Distribution Logic</p>
-                                </div>
+                                <button
+                                    onClick={addWeightage}
+                                    className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white border border-blue-100 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all active:scale-95"
+                                >
+                                    <Plus size={14} /> Add Unit
+                                </button>
                             </div>
-                            <div className="flex items-center gap-3">
-                                <div className={`px-4 py-2 rounded-xl font-black text-sm border flex items-center gap-2 transition-all ${totalPercent === 100 ? 'bg-green-50 text-green-600 border-green-100 shadow-sm' : 'bg-red-50 text-red-500 border-red-100'} font-['Times_New_Roman']`}>
-                                    <Percent size={14} />
-                                    Total: {totalPercent}%
-                                </div>
+                            {/* Overall 100% Allocation Bar */}
+                            <div className="mt-3 h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
+                                <div 
+                                    className={`h-full transition-all duration-500 rounded-full ${isBalanced ? 'bg-gradient-to-r from-emerald-500 to-teal-500' : totalPercent > 100 ? 'bg-red-500' : 'bg-gradient-to-r from-blue-500 to-indigo-500'}`}
+                                    style={{ width: `${Math.min(totalPercent, 100)}%` }}
+                                />
                             </div>
                         </div>
 
-                        <div className="p-8">
-                            <div className="space-y-4">
-                                {currentConfig?.weightages.length === 0 ? (
-                                    <div className="text-center py-16 bg-gray-50/50 border-2 border-dashed border-gray-100 rounded-[2rem] flex flex-col items-center gap-4 group">
-                                        <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-gray-300 group-hover:scale-110 group-hover:text-blue-400 transition-all shadow-sm">
-                                            <Plus size={32} />
-                                        </div>
-                                        <div>
-                                            <p className="font-bold text-gray-500">No unit rules defined</p>
-                                            <p className="text-xs text-gray-400 mt-1">Start by adding a unit weightage rule below.</p>
-                                        </div>
+                        <div className="p-3.5 sm:p-5">
+                            {currentConfig?.weightages.length === 0 ? (
+                                <div className="text-center py-10 bg-gray-50/60 border-2 border-dashed border-gray-200 rounded-2xl flex flex-col items-center gap-3 group">
+                                    <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-gray-300 group-hover:scale-110 group-hover:text-blue-500 transition-all shadow-sm">
+                                        <Sparkles size={22} />
                                     </div>
-                                ) : (
-                                    <div className="grid grid-cols-1 gap-4">
-                                        {currentConfig?.weightages.map((w, idx) => {
-                                            const unitInfo = curriculum?.units.find(u => u.unitNumber === w.unitNumber);
-                                            return (
-                                                <div key={idx} className="flex flex-col sm:flex-row sm:items-center gap-6 p-5 bg-white rounded-2xl border border-gray-100 hover:border-blue-200 hover:shadow-lg hover:shadow-blue-50/50 transition-all group">
-                                                    <div className="flex items-center gap-4 flex-1">
-                                                        <div className="w-14 h-14 rounded-2xl bg-blue-50 flex flex-col items-center justify-center border border-blue-100 group-hover:bg-blue-600 group-hover:text-white transition-all shadow-sm">
-                                                            <span className="text-[10px] font-bold uppercase tracking-widest opacity-60">Unit</span>
-                                                            <input
-                                                                type="number"
-                                                                value={isNaN(w.unitNumber) ? '' : w.unitNumber}
-                                                                onChange={(e) => updateWeightage(idx, 'unitNumber', parseInt(e.target.value) || 0)}
-                                                                className="bg-transparent w-full text-center outline-none font-bold text-lg font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                                            />
-                                                        </div>
+                                    <div>
+                                        <p className="font-bold text-sm text-gray-600">No unit rules defined</p>
+                                        <p className="text-[11px] text-gray-400 mt-0.5">Tap "Add Unit" to allocate weightage.</p>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                                    {currentConfig?.weightages.map((w, idx) => {
+                                        const unitInfo = curriculum?.units.find(u => u.unitNumber === w.unitNumber);
+                                        const accent = CARD_ACCENTS[idx % CARD_ACCENTS.length];
+                                        const pct = Math.max(0, Math.min(100, Number(w.percentage) || 0));
 
-                                                        <div className="flex-1">
-                                                            <p className="font-bold text-gray-800 text-lg font-['TAU-Paalai']">{unitInfo?.name || `Custom Unit ${w.unitNumber}`}</p>
-                                                            <div className="flex items-center gap-2 mt-1">
-                                                                <Target size={12} className="text-blue-500" />
-                                                                <p className="text-[11px] text-gray-400 font-bold uppercase tracking-widest">Weightage Target</p>
+                                        return (
+                                            <div 
+                                                key={idx} 
+                                                className={`relative overflow-hidden rounded-2xl border border-gray-100 bg-white p-3 sm:p-3.5 shadow-sm hover:shadow-md transition-all duration-300 group ${accent.glow}`}
+                                            >
+                                                {/* Subtle Decorative Dot-Grid & Radial Glow Pattern */}
+                                                <div 
+                                                    className="pointer-events-none absolute inset-0 opacity-[0.35]"
+                                                    style={{
+                                                        backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
+                                                        backgroundSize: '14px 14px'
+                                                    }}
+                                                />
+                                                <div className={`pointer-events-none absolute -right-8 -top-8 w-24 h-24 rounded-full bg-gradient-to-br ${accent.bar} opacity-[0.08] blur-xl`} />
+
+                                                {/* Left Accent Strip */}
+                                                <div className={`absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b ${accent.bar}`} />
+
+                                                <div className="relative flex items-center gap-2.5 sm:gap-3 pl-1.5">
+                                                    {/* Compact Unit Number Pill */}
+                                                    <div className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 shadow-sm ${accent.badge}`}>
+                                                        <span className="text-[7px] font-black uppercase tracking-wider opacity-80 leading-none">Unit</span>
+                                                        <input
+                                                            type="number"
+                                                            value={isNaN(w.unitNumber) ? '' : w.unitNumber}
+                                                            onChange={(e) => updateWeightage(idx, 'unitNumber', parseInt(e.target.value) || 0)}
+                                                            className="bg-transparent w-full text-center outline-none font-black text-sm leading-tight font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        />
+                                                    </div>
+
+                                                    {/* Unit Title & Progress */}
+                                                    <div className="flex-1 min-w-0">
+                                                        <p className="font-bold text-gray-800 text-xs sm:text-sm truncate font-['TAU-Paalai']">
+                                                            {unitInfo?.name || `Custom Unit ${w.unitNumber}`}
+                                                        </p>
+                                                        <div className="mt-1.5 flex items-center gap-2">
+                                                            <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                                                <div 
+                                                                    className={`h-full rounded-full transition-all duration-300 ${accent.fill}`}
+                                                                    style={{ width: `${pct}%` }}
+                                                                />
                                                             </div>
+                                                            <span className="text-[10px] font-bold text-gray-400 font-['Times_New_Roman'] shrink-0">
+                                                                {pct}%
+                                                            </span>
                                                         </div>
                                                     </div>
 
-                                                    <div className="flex items-center gap-4">
-                                                        <div className="relative group/input">
+                                                    {/* Right Side: Compact % Input + Red Delete Button */}
+                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                        <div className="relative">
                                                             <input
                                                                 type="number"
                                                                 min="0"
                                                                 max="100"
-                                                                className="bg-gray-50 border border-gray-100 rounded-xl p-4 w-28 text-center font-black text-xl text-gray-800 focus:bg-white focus:border-blue-500 focus:shadow-xl focus:shadow-blue-50 outline-none transition-all font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                className="bg-white/90 border border-gray-200 rounded-xl py-1.5 pl-2 pr-5 w-16 text-center font-black text-sm text-gray-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                                 value={isNaN(w.percentage) ? '' : w.percentage}
                                                                 onChange={(e) => updateWeightage(idx, 'percentage', parseInt(e.target.value) || 0)}
                                                             />
-                                                            <span className="absolute right-4 top-1/2 -translate-y-1/2 font-black text-gray-300 text-sm group-focus-within/input:text-blue-500">%</span>
+                                                            <span className="absolute right-2 top-1/2 -translate-y-1/2 font-black text-gray-400 text-[11px] pointer-events-none">%</span>
                                                         </div>
+
                                                         <button
                                                             onClick={() => removeWeightage(idx)}
-                                                            className="w-12 h-12 flex items-center justify-center text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
-                                                            title="Remove Rule"
+                                                            className="w-8 h-8 flex items-center justify-center rounded-xl bg-red-50 text-red-500 border border-red-100 hover:bg-red-500 hover:text-white hover:border-red-500 active:scale-95 transition-all shrink-0"
+                                                            title="Delete Rule"
+                                                            aria-label="Delete Rule"
                                                         >
-                                                            <Trash2 size={20} />
+                                                            <Trash2 size={15} />
                                                         </button>
                                                     </div>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
-                                <button
-                                    onClick={addWeightage}
-                                    className="w-full py-5 border-2 border-dashed border-gray-200 rounded-2xl font-bold text-gray-400 hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50/30 transition-all flex items-center justify-center gap-3 mt-4 group"
-                                >
-                                    <div className="p-1.5 rounded-lg bg-gray-100 group-hover:bg-blue-100 transition-colors">
-                                        <Plus size={18} />
-                                    </div>
-                                    Add Unit Weightage Rule
-                                </button>
-                            </div>
+                            {/* Compact Footer Save Bar */}
+                            <div className="mt-5 pt-4 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                                <div className="flex items-center gap-2">
+                                    {isBalanced ? (
+                                        <span className="inline-flex items-center gap-1.5 text-emerald-600 text-[11px] font-bold uppercase tracking-wider bg-emerald-50 px-3 py-1 rounded-full">
+                                            <CheckCircle size={13} /> Ready to Save (100%)
+                                        </span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1.5 text-red-500 text-[11px] font-bold uppercase tracking-wider bg-red-50 px-3 py-1 rounded-full">
+                                            Total must equal 100% ({100 - totalPercent > 0 ? `${100 - totalPercent}% left` : `${totalPercent - 100}% over`})
+                                        </span>
+                                    )}
+                                </div>
 
-                            <div className="mt-12 flex flex-col items-center">
                                 <button
                                     onClick={handleSave}
-                                    className="w-full max-w-lg bg-blue-600 text-white font-bold text-lg py-5 rounded-2xl shadow-xl shadow-blue-100 hover:bg-blue-700 hover:-translate-y-1 active:translate-y-0 transition-all flex items-center justify-center gap-3 disabled:opacity-30 disabled:grayscale disabled:pointer-events-none"
-                                    disabled={totalPercent !== 100}
+                                    className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-sm rounded-xl shadow-lg shadow-blue-100 hover:from-blue-700 hover:to-indigo-700 active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-35 disabled:grayscale disabled:pointer-events-none"
+                                    disabled={!isBalanced}
                                 >
-                                    <Save size={24} />
+                                    <Save size={16} />
                                     Save Configuration
                                 </button>
-                                
-                                {totalPercent !== 100 && (
-                                    <div className="mt-6 flex flex-col items-center gap-1.5 animate-pulse">
-                                        <p className="text-red-500 text-xs font-black uppercase tracking-[0.2em]">Validation Error</p>
-                                        <p className="text-gray-400 text-[11px] font-medium italic">
-                                            Total allocation must be exactly 100% to proceed.
-                                        </p>
-                                    </div>
-                                )}
-                                
-                                {totalPercent === 100 && (
-                                    <div className="mt-6 flex items-center gap-2 text-green-600">
-                                        <CheckCircle size={14} />
-                                        <p className="text-[11px] font-bold uppercase tracking-widest">Ready to Save</p>
-                                    </div>
-                                )}
                             </div>
                         </div>
                     </>

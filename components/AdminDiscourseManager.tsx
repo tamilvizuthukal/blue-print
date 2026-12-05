@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Swal from 'sweetalert2';
 import { Discourse, SubjectType, CognitiveProcess, DiscourseScores } from '@/types';
-import { getDiscourses, saveDiscourses } from '@/services/db';
-import { Plus, Trash2, Edit2, X, Search, FileText, Printer, Download } from 'lucide-react';
+import { getDiscourses, saveDiscourses, deleteDiscourse } from '@/services/db';
+import { Plus, Trash2, Edit2, X, Search, FileText, Printer, Download, Loader2, Sparkles } from 'lucide-react';
 
 import { TableRowSkeleton, CardSkeleton } from './LoadingSkeleton';
 
@@ -15,6 +15,11 @@ const AdminDiscourseManager: React.FC = () => {
     const [filterSubject, setFilterSubject] = useState<string>(SubjectType.TAMIL_AT);
     const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
     const [pdfSubjectFilter, setPdfSubjectFilter] = useState<'ALL' | SubjectType>('ALL');
+    const [isDiscoursesOnlyPdfOpen, setIsDiscoursesOnlyPdfOpen] = useState(false);
+    const [discoursesOnlyPdfFilter, setDiscoursesOnlyPdfFilter] = useState<'ALL' | SubjectType>('ALL');
+    const [isDownloadingPdf, setIsDownloadingPdf] = useState<'spec' | 'list' | null>(null);
+    const specPdfRef = useRef<HTMLDivElement>(null);
+    const listPdfRef = useRef<HTMLDivElement>(null);
 
     const formatMarkString = (m: number) => {
         const s = m.toString();
@@ -96,12 +101,12 @@ const AdminDiscourseManager: React.FC = () => {
         }).then(async (result) => {
             if (result.isConfirmed) {
                 try {
-                    const all = await getDiscourses();
-                    await saveDiscourses(all.filter(d => d.id !== id));
+                    await deleteDiscourse(id);
+                    setDiscourses(prev => prev.filter(d => d.id !== id));
                     Swal.fire("Deleted", "Discourse has been removed", "success");
                     loadData();
                 } catch (error) {
-                    Swal.fire("Error", "Failed to delete discourse", "error");
+                    Swal.fire("Error", `Failed to delete discourse: ${error instanceof Error ? error.message : 'Unknown error'}`, "error");
                 }
             }
         });
@@ -164,6 +169,240 @@ const AdminDiscourseManager: React.FC = () => {
         groupedDiscourses[key].sort((a, b) => a.name.localeCompare(b.name, 'ta'));
     });
 
+    const waitForFonts = async () => {
+        try {
+            // @ts-ignore
+            if (document.fonts?.ready) await (document.fonts as any).ready;
+        } catch {
+            // ignore
+        }
+    };
+
+    const downloadPdfFromElement = async (
+        element: HTMLElement,
+        filename: string,
+        format: 'a4' | 'a6',
+        kind: 'spec' | 'list'
+    ) => {
+        setIsDownloadingPdf(kind);
+        try {
+            await waitForFonts();
+            // Let loading UI render before heavy capture work (reduces "frozen" feel).
+            await new Promise((resolve) => setTimeout(resolve, 100));
+
+            // html2canvas-pro supports modern CSS colors (oklch) used by Tailwind/shadcn tokens.
+            // @ts-ignore
+            const html2canvasModule: any = await import('html2canvas-pro');
+            const html2canvas = html2canvasModule?.default || html2canvasModule;
+            // @ts-ignore
+            const jspdfModule: any = await import('jspdf');
+            const JsPDFCtor = jspdfModule?.jsPDF || jspdfModule?.default?.jsPDF || jspdfModule?.default;
+            if (!html2canvas || !JsPDFCtor) throw new Error('PDF libraries failed to load');
+
+            const mm = { a4: { w: 210, h: 297, margin: 10 }, a6: { w: 105, h: 148, margin: 0 } }[format];
+            const contentWmm = mm.w - mm.margin * 2;
+            const contentHmm = mm.h - mm.margin * 2;
+
+            const pdf = new JsPDFCtor({ orientation: 'portrait', unit: 'mm', format, compress: true });
+
+            if (kind === 'list') {
+                const subjectNodes = Array.from(element.querySelectorAll('[data-subject-page]')) as HTMLElement[];
+                const targets = subjectNodes.length > 0 ? subjectNodes : [element];
+
+                for (let i = 0; i < targets.length; i++) {
+                    const targetNode = targets[i];
+                    const canvas = await html2canvas(targetNode, {
+                        scale: 2,
+                        useCORS: true,
+                        allowTaint: true,
+                        backgroundColor: '#ffffff',
+                        logging: false,
+                        scrollX: 0,
+                        scrollY: -window.scrollY,
+                        windowWidth: Math.max(targetNode.scrollWidth, targetNode.offsetWidth, 420),
+                        onclone: (clonedDoc: Document) => {
+                            const cloned = clonedDoc.querySelector(`[data-subject-page-idx="${i}"]`) as HTMLElement | null;
+                            if (cloned) {
+                                cloned.style.width = '105mm';
+                                cloned.style.maxWidth = '105mm';
+                                cloned.style.margin = '0';
+                                cloned.style.boxShadow = 'none';
+                                cloned.style.borderRadius = '0';
+                                cloned.style.border = 'none';
+                                cloned.style.overflow = 'visible';
+
+                                // Keep vertical single-column list compact to fit full-width 105mm x 148mm
+                                const maxAllowedHeight = cloned.offsetWidth * (contentHmm / contentWmm);
+                                if (cloned.scrollHeight > maxAllowedHeight) {
+                                    const bodyEl = cloned.querySelector('.discourse-page-body') as HTMLElement | null;
+                                    if (bodyEl) {
+                                        bodyEl.style.padding = '5px 10px 5px 24px';
+                                    }
+                                    cloned.querySelectorAll('.discourse-mark-card').forEach((el) => {
+                                        (el as HTMLElement).style.padding = '3px 5px';
+                                    });
+                                    cloned.querySelectorAll('.discourse-item-row').forEach((el) => {
+                                        const row = el as HTMLElement;
+                                        row.style.fontSize = '9px';
+                                        row.style.lineHeight = '1.15';
+                                        row.style.padding = '1.5px 4px';
+                                    });
+                                }
+                            }
+                            if (clonedDoc.body) clonedDoc.body.style.background = '#ffffff';
+                        }
+                    });
+
+                    // Full-bleed edge-to-edge width (105mm), strictly 1 A6 page per subject
+                    const fitScale = Math.min(contentWmm / canvas.width, contentHmm / canvas.height);
+                    const drawW = canvas.width * fitScale;
+                    const drawH = canvas.height * fitScale;
+                    const offsetX = (contentWmm - drawW) / 2;
+
+                    if (i > 0) pdf.addPage(format, 'portrait');
+                    const imgData = canvas.toDataURL('image/jpeg', 0.98);
+                    pdf.addImage(imgData, 'JPEG', offsetX, 0, drawW, drawH, undefined, 'FAST');
+                }
+
+                pdf.save(filename);
+                return;
+            }
+
+            const captureWidth = Math.max(element.scrollWidth, element.offsetWidth, 900);
+            const canvas = await html2canvas(element, {
+                scale: 2,
+                useCORS: true,
+                allowTaint: true,
+                backgroundColor: '#ffffff',
+                logging: false,
+                scrollX: 0,
+                scrollY: -window.scrollY,
+                windowWidth: captureWidth,
+                onclone: (clonedDoc: Document) => {
+                    const cloned = clonedDoc.querySelector('[data-pdf-target="spec"]') as HTMLElement | null;
+                    if (cloned) {
+                        cloned.style.maxWidth = '210mm';
+                        cloned.style.width = '210mm';
+                        cloned.style.margin = '0 auto';
+                        cloned.style.boxShadow = 'none';
+                        cloned.style.borderRadius = '0';
+                        cloned.style.overflow = 'visible';
+                        cloned.style.position = 'relative';
+                    }
+                    const body = clonedDoc.body as HTMLElement;
+                    if (body) body.style.background = '#ffffff';
+                }
+            });
+
+            const imgWmm = contentWmm;
+            const pxPerMm = canvas.width / imgWmm;
+            const pageHeightPx = Math.floor(contentHmm * pxPerMm);
+
+            // Collect avoid-break regions and forced page breaks in canvas pixels.
+            const elRect = element.getBoundingClientRect();
+            const ratio = canvas.width / Math.max(element.offsetWidth, 1);
+            const avoidRanges = Array.from(element.querySelectorAll('.avoid-break'))
+                .map((node) => {
+                    const r = (node as HTMLElement).getBoundingClientRect();
+                    const top = Math.max(0, Math.floor((r.top - elRect.top) * ratio));
+                    const bottom = Math.min(canvas.height, Math.ceil((r.bottom - elRect.top) * ratio));
+                    return { top, bottom };
+                })
+                .filter((r) => r.bottom - r.top > 2 && r.bottom <= canvas.height);
+
+            const forcedBreaks = Array.from(element.querySelectorAll('.subject-page-break'))
+                .map((node) => {
+                    const r = (node as HTMLElement).getBoundingClientRect();
+                    return Math.max(0, Math.floor((r.top - elRect.top) * ratio));
+                })
+                .filter((y) => y > 10 && y < canvas.height - 10)
+                .sort((a, b) => a - b);
+
+            let y = 0;
+            let pageIndex = 0;
+            while (y < canvas.height - 1) {
+                let nextY = Math.min(y + pageHeightPx, canvas.height);
+                const forced = forcedBreaks.find((by) => by > y + 20 && by < nextY - 20);
+                if (forced) {
+                    nextY = forced;
+                } else if (nextY < canvas.height) {
+                    // If we cut through an avoid-break block, move break upward to block start.
+                    const hit = avoidRanges.find((r) => r.top < nextY - 6 && r.bottom > nextY + 6 && r.top > y + 20);
+                    if (hit) {
+                        nextY = hit.top;
+                    }
+                    // Guard against tiny/negative progress.
+                    if (nextY <= y + 50) nextY = Math.min(y + pageHeightPx, canvas.height);
+                }
+
+                const sliceH = Math.max(1, nextY - y);
+                const pageCanvas = document.createElement('canvas');
+                pageCanvas.width = canvas.width;
+                pageCanvas.height = sliceH;
+                const ctx = pageCanvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+                ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+
+                const imgData = pageCanvas.toDataURL('image/jpeg', 0.98);
+                const sliceHmm = sliceH / pxPerMm;
+                if (pageIndex > 0) pdf.addPage(format, 'portrait');
+                pdf.addImage(imgData, 'JPEG', mm.margin, mm.margin, imgWmm, sliceHmm, undefined, 'FAST');
+
+                y = nextY;
+                pageIndex += 1;
+                if (pageIndex > 300) break; // safety guard
+            }
+
+            pdf.save(filename);
+        } catch (error) {
+            console.error('PDF download failed:', error);
+            const message = error instanceof Error ? error.message : 'Unknown error';
+            Swal.fire('PDF Error', `PDF உருவாக்க முடியவில்லை. (${message})`, 'error');
+        } finally {
+            setIsDownloadingPdf(null);
+        }
+    };
+
+    const handleDownloadSpecPdf = async () => {
+        if (!specPdfRef.current) return;
+        const subjectLabel = pdfSubjectFilter === 'ALL' ? 'Tamil_AT_BT' : pdfSubjectFilter.replace(/\s+/g, '_');
+        const date = new Date().toISOString().slice(0, 10);
+        await downloadPdfFromElement(
+            specPdfRef.current,
+            `Discourses_ValuePoints_${subjectLabel}_${date}.pdf`,
+            'a4',
+            'spec'
+        );
+    };
+
+    const handleDownloadListPdf = async () => {
+        const subjectLabel = discoursesOnlyPdfFilter === 'ALL' ? 'Tamil_AT_BT' : discoursesOnlyPdfFilter.replace(/\s+/g, '_');
+        const date = new Date().toISOString().slice(0, 10);
+        const filename = `Discourses_List_${subjectLabel}_${date}.pdf`;
+
+        // Capture the exact same preview layout. If preview isn't mounted yet, mount hidden modal, capture, then restore.
+        if (listPdfRef.current) {
+            await downloadPdfFromElement(listPdfRef.current, filename, 'a6', 'list');
+            return;
+        }
+
+        const wasOpen = isDiscoursesOnlyPdfOpen;
+        if (!wasOpen) setIsDiscoursesOnlyPdfOpen(true);
+        try {
+            await waitForFonts();
+            for (let i = 0; i < 40; i++) {
+                if (listPdfRef.current) break;
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            if (!listPdfRef.current) throw new Error('Preview not ready');
+            await new Promise((resolve) => setTimeout(resolve, 180));
+            await downloadPdfFromElement(listPdfRef.current, filename, 'a6', 'list');
+        } finally {
+            if (!wasOpen) setIsDiscoursesOnlyPdfOpen(false);
+        }
+    };
     const formatMark = (m: number) => {
         const s = m.toString();
         let result = s;
@@ -214,7 +453,7 @@ const AdminDiscourseManager: React.FC = () => {
 
     return (
         <>
-            <div className={`p-4 lg:p-6 ${isPdfModalOpen ? 'no-print' : ''}`}>
+            <div className={`p-4 lg:p-6 ${(isPdfModalOpen || isDiscoursesOnlyPdfOpen) ? 'no-print' : ''}`}>
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
                 <h2 className="text-2xl font-bold text-gray-800">Discourse & Rubrics Manager</h2>
                 <div className="flex flex-wrap gap-2 w-full md:w-auto">
@@ -239,10 +478,27 @@ const AdminDiscourseManager: React.FC = () => {
 
                     <button
                         onClick={() => setIsPdfModalOpen(true)}
-                        className="bg-red-600 text-white px-4 py-2 rounded-lg flex items-center shadow hover:bg-red-700 font-bold transition-all gap-2 text-sm"
+                        className="group relative overflow-hidden bg-gradient-to-r from-rose-600 via-red-600 to-orange-500 text-white px-4 py-2.5 rounded-xl flex items-center shadow-lg shadow-red-200 hover:shadow-red-300 hover:-translate-y-0.5 font-bold transition-all gap-2 text-sm border border-white/20"
                         title="Export all Tamil AT and Tamil BT Discourses and Value Points to PDF"
                     >
-                        <FileText size={18} /> Export PDF
+                        <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        <span className="absolute -left-6 top-0 h-full w-10 bg-white/20 rotate-12 group-hover:translate-x-[220px] transition-transform duration-700" />
+                        <FileText size={18} className="relative" />
+                        <span className="relative">Export PDF</span>
+                        <Sparkles size={14} className="relative opacity-80" />
+                    </button>
+
+                    <button
+                        onClick={handleDownloadListPdf}
+                        disabled={isDownloadingPdf === 'list'}
+                        className="group relative overflow-hidden bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-500 text-white px-4 py-2.5 rounded-xl flex items-center shadow-lg shadow-emerald-200 hover:shadow-emerald-300 hover:-translate-y-0.5 font-bold transition-all gap-2 text-sm border border-white/20 disabled:opacity-70 disabled:cursor-not-allowed"
+                        title="Tamil AT / Tamil BT discourses மட்டும் PDF ஆக உருவாக்க"
+                    >
+                        <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        <span className="absolute -left-6 top-0 h-full w-10 bg-white/20 rotate-12 group-hover:translate-x-[260px] transition-transform duration-700" />
+                        {isDownloadingPdf === 'list' ? <Loader2 size={18} className="relative animate-spin" /> : <Printer size={18} className="relative" />}
+                        <span className="relative">{isDownloadingPdf === 'list' ? 'PDF உருவாகிறது...' : 'Discourses PDF'}</span>
+                        <Sparkles size={14} className="relative opacity-80" />
                     </button>
 
                     <button
@@ -509,6 +765,208 @@ const AdminDiscourseManager: React.FC = () => {
             </div>
             </div>
 
+            {isDiscoursesOnlyPdfOpen && (
+                <div className="fixed inset-0 z-[100] flex flex-col bg-slate-900/80 backdrop-blur-md p-2 md:p-6 overflow-hidden discourse-pdf-modal-container">
+                    <style>{`
+                        @page {
+                            size: A6 portrait;
+                            margin: 0mm;
+                        }
+                        @media print {
+                            .no-print { display: none !important; }
+                            html, body, #root, main, .discourse-pdf-modal-container, .discourse-pdf-scroll-area {
+                                position: static !important;
+                                inset: auto !important;
+                                background: white !important;
+                                padding: 0 !important;
+                                margin: 0 !important;
+                                overflow: visible !important;
+                                width: 100% !important;
+                                height: auto !important;
+                                display: block !important;
+                                box-shadow: none !important;
+                                border: none !important;
+                            }
+                            .printable-pdf-document {
+                                position: static !important;
+                                box-shadow: none !important;
+                                border: none !important;
+                                width: 100% !important;
+                                max-width: 100% !important;
+                                padding: 0 !important;
+                                margin: 0 !important;
+                                display: block !important;
+                            }
+                            .avoid-break { page-break-inside: avoid !important; break-inside: avoid !important; }
+                            .subject-page-break { page-break-before: always; break-before: page; }
+                        }
+                    `}</style>
+
+                    <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-teal-900 text-white px-6 py-4 rounded-t-2xl flex flex-wrap justify-between items-center gap-4 no-print border-b border-emerald-400/20 shadow-xl shrink-0">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 rounded-xl bg-emerald-400/15 border border-emerald-300/20 shadow-inner">
+                                <FileText className="text-emerald-300" size={24} />
+                            </div>
+                            <div>
+                                <h3 className="text-lg font-black tracking-wide">Discourses Only PDF</h3>
+                                <p className="text-xs text-emerald-100/80">Tamil AT / Tamil BT வடிவங்கள் மட்டும் • மதிப்பெண் வாரியாக • நேரடி PDF பதிவிறக்கம்</p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 flex-wrap">
+                            <div className="flex items-center gap-2 bg-white/10 backdrop-blur px-3 py-2 rounded-xl border border-white/15 shadow-sm">
+                                <span className="text-xs font-bold text-emerald-100">Subject</span>
+                                <select
+                                    className="bg-slate-900/60 text-white font-bold text-xs px-2 py-1 rounded-lg outline-none border border-emerald-300/20 cursor-pointer"
+                                    value={discoursesOnlyPdfFilter}
+                                    onChange={e => setDiscoursesOnlyPdfFilter(e.target.value as any)}
+                                >
+                                    <option value="ALL">ALL (Tamil AT & Tamil BT)</option>
+                                    <option value={SubjectType.TAMIL_AT}>Tamil AT Only</option>
+                                    <option value={SubjectType.TAMIL_BT}>Tamil BT Only</option>
+                                </select>
+                            </div>
+
+                            <button
+                                onClick={handleDownloadListPdf}
+                                disabled={isDownloadingPdf === 'list'}
+                                className="group relative overflow-hidden bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-70 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl flex items-center gap-2 font-black text-sm shadow-lg shadow-emerald-900/30 transition-all cursor-pointer border border-white/20"
+                            >
+                                <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                {isDownloadingPdf === 'list' ? <Loader2 size={18} className="animate-spin relative" /> : <Download size={18} className="relative" />}
+                                <span className="relative">{isDownloadingPdf === 'list' ? 'PDF உருவாகிறது...' : 'Download PDF'}</span>
+                            </button>
+
+                            <button
+                                onClick={() => window.print()}
+                                className="bg-white/10 hover:bg-white/15 text-emerald-50 px-4 py-2.5 rounded-xl flex items-center gap-2 font-bold text-sm border border-white/15 transition-all cursor-pointer"
+                                title="Browser print dialog (optional)"
+                            >
+                                <Printer size={16} /> Print
+                            </button>
+
+                            <button
+                                onClick={() => setIsDiscoursesOnlyPdfOpen(false)}
+                                className="p-2 text-emerald-100/80 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer border border-transparent hover:border-white/10"
+                                title="Close"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top,_#d1fae5_0%,_#e2e8f0_35%,_#cbd5e1_100%)] p-3 md:p-6 rounded-b-2xl discourse-pdf-scroll-area">
+                        <div ref={listPdfRef} data-pdf-target="list" className="printable-pdf-document max-w-[105mm] mx-auto space-y-5 text-slate-900">
+                            {[SubjectType.TAMIL_AT, SubjectType.TAMIL_BT]
+                                .filter(s => discoursesOnlyPdfFilter === 'ALL' || discoursesOnlyPdfFilter === s)
+                                .map((subj, subjIdx) => {
+                                    const subjDiscourses = discourses.filter(d => d.subject === subj);
+                                    if (subjDiscourses.length === 0) return null;
+
+                                    const grouped = subjDiscourses.reduce((groups, d) => {
+                                        const markKey = d.marks;
+                                        if (!groups[markKey]) groups[markKey] = [];
+                                        groups[markKey].push(d);
+                                        return groups;
+                                    }, {} as Record<number, Discourse[]>);
+
+                                    const sortedMarks = Object.keys(grouped).map(Number).sort((a, b) => a - b);
+                                    sortedMarks.forEach(key => {
+                                        grouped[key].sort((a, b) => a.name.localeCompare(b.name, 'ta'));
+                                    });
+
+                                    const isAT = subj === SubjectType.TAMIL_AT;
+                                    const subjLabel = isAT ? 'Tamil AT - வடிவங்கள்' : 'Tamil BT - வடிவங்கள்';
+                                    const heroGrad = isAT ? 'from-slate-900 via-emerald-900 to-teal-800' : 'from-slate-900 via-indigo-900 to-cyan-800';
+                                    const accentBar = isAT ? 'from-amber-400 via-emerald-400 to-teal-400' : 'from-amber-400 via-cyan-400 to-indigo-400';
+                                    const stripBg = isAT ? 'bg-emerald-500' : 'bg-indigo-500';
+                                    const badgeCls = isAT ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200';
+                                    const cardBorder = isAT ? 'border-emerald-100' : 'border-indigo-100';
+
+                                    let runningNo = 0;
+
+                                    return (
+                                        <div
+                                            key={subj}
+                                            data-subject-page
+                                            data-subject-page-idx={subjIdx}
+                                            className={`${subjIdx > 0 ? 'subject-page-break' : ''} bg-white rounded-2xl shadow-2xl border ${cardBorder} overflow-hidden relative`}
+                                        >
+                                            {/* Subtle Dot-Grid Pattern */}
+                                            <div
+                                                className="pointer-events-none absolute inset-0 opacity-[0.28]"
+                                                style={{
+                                                    backgroundImage: 'radial-gradient(#94a3b8 0.8px, transparent 0.8px)',
+                                                    backgroundSize: '12px 12px'
+                                                }}
+                                            />
+
+                                            {/* Edge-to-Edge Top Banner Header */}
+                                            <div className={`relative w-full overflow-hidden bg-gradient-to-r ${heroGrad} text-white px-3.5 py-2`}>
+                                                <div className="absolute -right-6 -top-8 w-24 h-24 rounded-full bg-white/10 blur-xl pointer-events-none" />
+                                                <div className={`absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r ${accentBar}`} />
+                                                <div className="relative flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <div className="w-6 h-6 rounded-lg bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
+                                                            <Sparkles size={13} className="text-amber-300" />
+                                                        </div>
+                                                        <h1
+                                                            className="font-black tracking-wide truncate text-white"
+                                                            style={{ fontFamily: "'Times New Roman', 'TAU-Paalai', 'Latha', serif", fontSize: '13.5px' }}
+                                                        >
+                                                            {subjLabel}
+                                                        </h1>
+                                                    </div>
+                                                    <span className="shrink-0 text-[9.5px] font-black px-2 py-0.5 rounded-full bg-white/15 border border-white/25" style={{ fontFamily: "'Times New Roman', serif" }}>
+                                                        {subjDiscourses.length}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            {/* Compact Single-Column Vertical List */}
+                                            <div className="relative pl-6 pr-3 py-2 space-y-1 discourse-page-body">
+                                                {sortedMarks.map(markKey => (
+                                                    <div key={markKey} className="avoid-break rounded-lg border border-slate-200/85 bg-white/95 p-1 shadow-xs discourse-mark-card">
+                                                        <div className="flex items-center gap-1.5 mb-0.5 pb-0.5 border-b border-slate-100">
+                                                            <div className={`w-1 h-3 rounded-full ${stripBg}`} />
+                                                            <h2
+                                                                className="font-black text-slate-800"
+                                                                style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', serif", fontSize: '10px' }}
+                                                            >
+                                                                {markKey} மதிப்பெண் வினா வகைகள்
+                                                            </h2>
+                                                            <span className={`ml-auto text-[8px] px-1.5 py-0 rounded-full border font-bold ${badgeCls}`} style={{ fontFamily: "'Times New Roman', serif" }}>
+                                                                {grouped[markKey].length}
+                                                            </span>
+                                                        </div>
+                                                        <div className="space-y-0.5 discourse-items-list">
+                                                            {grouped[markKey].map((d, idx) => {
+                                                                runningNo += 1;
+                                                                return (
+                                                                    <div
+                                                                        key={d.id || `${markKey}-${idx}`}
+                                                                        className="flex gap-1.5 items-center text-slate-900 bg-slate-50/70 rounded px-1.5 py-[2px] border border-slate-100/80 discourse-item-row"
+                                                                        style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', serif", fontSize: '9.8px', lineHeight: '1.22' }}
+                                                                    >
+                                                                        <span className={`shrink-0 w-3.5 h-3.5 rounded border text-[8px] font-black flex items-center justify-center ${badgeCls}`} style={{ fontFamily: "'Times New Roman', serif" }}>
+                                                                            {runningNo.toString().padStart(2, '0')}
+                                                                        </span>
+                                                                        <span className="min-w-0 font-semibold">{d.name}</span>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {isPdfModalOpen && (
                 <div className="fixed inset-0 z-[100] flex flex-col bg-slate-900/80 backdrop-blur-md p-2 md:p-6 overflow-hidden discourse-pdf-modal-container">
                     <style>{`
@@ -567,20 +1025,22 @@ const AdminDiscourseManager: React.FC = () => {
                     `}</style>
 
                     {/* Toolbar Header (no-print) */}
-                    <div className="bg-slate-800 text-white px-6 py-4 rounded-t-2xl flex flex-wrap justify-between items-center gap-4 no-print border-b border-slate-700 shadow-lg shrink-0">
+                    <div className="bg-gradient-to-r from-slate-950 via-rose-950 to-orange-900 text-white px-6 py-4 rounded-t-2xl flex flex-wrap justify-between items-center gap-4 no-print border-b border-rose-300/20 shadow-xl shrink-0">
                         <div className="flex items-center gap-3">
-                            <FileText className="text-red-400" size={24} />
+                            <div className="p-2.5 rounded-xl bg-rose-400/15 border border-rose-200/20 shadow-inner">
+                                <FileText className="text-rose-200" size={24} />
+                            </div>
                             <div>
-                                <h3 className="text-lg font-bold">Discourses & Value Points Specification PDF Export</h3>
-                                <p className="text-xs text-slate-400">Tamil AT & Tamil BT Master Discourses with Rubrics & Value Points</p>
+                                <h3 className="text-lg font-black tracking-wide">Discourses & Value Points Specification PDF</h3>
+                                <p className="text-xs text-rose-100/80">Tamil AT & Tamil BT Master Discourses with Rubrics & Value Points • நேரடி பதிவிறக்கம்</p>
                             </div>
                         </div>
 
                         <div className="flex items-center gap-3 flex-wrap">
-                            <div className="flex items-center gap-2 bg-slate-900/70 px-3 py-1.5 rounded-lg border border-slate-700">
-                                <span className="text-xs font-bold text-slate-300">Filter Subject:</span>
+                            <div className="flex items-center gap-2 bg-white/10 backdrop-blur px-3 py-2 rounded-xl border border-white/15 shadow-sm">
+                                <span className="text-xs font-bold text-rose-100">Filter Subject</span>
                                 <select
-                                    className="bg-slate-800 text-white font-bold text-xs p-1 rounded outline-none border border-slate-600 cursor-pointer"
+                                    className="bg-slate-900/60 text-white font-bold text-xs px-2 py-1 rounded-lg outline-none border border-rose-200/20 cursor-pointer"
                                     value={pdfSubjectFilter}
                                     onChange={e => setPdfSubjectFilter(e.target.value as any)}
                                 >
@@ -591,15 +1051,26 @@ const AdminDiscourseManager: React.FC = () => {
                             </div>
 
                             <button
-                                onClick={() => window.print()}
-                                className="bg-red-600 hover:bg-red-500 text-white px-5 py-2 rounded-xl flex items-center gap-2 font-bold text-sm shadow-md transition-all cursor-pointer"
+                                onClick={handleDownloadSpecPdf}
+                                disabled={isDownloadingPdf === 'spec'}
+                                className="group relative overflow-hidden bg-gradient-to-r from-rose-500 via-red-500 to-orange-500 hover:from-rose-400 hover:via-red-400 hover:to-orange-400 disabled:opacity-70 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl flex items-center gap-2 font-black text-sm shadow-lg shadow-rose-950/30 transition-all cursor-pointer border border-white/20"
                             >
-                                <Printer size={18} /> Print / Save as PDF
+                                <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                {isDownloadingPdf === 'spec' ? <Loader2 size={18} className="animate-spin relative" /> : <Download size={18} className="relative" />}
+                                <span className="relative">{isDownloadingPdf === 'spec' ? 'PDF உருவாகிறது...' : 'Download PDF (A4)'}</span>
+                            </button>
+
+                            <button
+                                onClick={() => window.print()}
+                                className="bg-white/10 hover:bg-white/15 text-rose-50 px-4 py-2.5 rounded-xl flex items-center gap-2 font-bold text-sm border border-white/15 transition-all cursor-pointer"
+                                title="Browser print dialog (optional)"
+                            >
+                                <Printer size={16} /> Print
                             </button>
 
                             <button
                                 onClick={() => setIsPdfModalOpen(false)}
-                                className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-colors cursor-pointer"
+                                className="p-2 text-rose-100/80 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer border border-transparent hover:border-white/10"
                                 title="Close"
                             >
                                 <X size={20} />
@@ -608,11 +1079,19 @@ const AdminDiscourseManager: React.FC = () => {
                     </div>
 
                     {/* Scrollable Document Container */}
-                    <div className="flex-1 overflow-y-auto bg-slate-200/80 p-3 md:p-6 rounded-b-2xl discourse-pdf-scroll-area">
-                        <div className="printable-pdf-document bg-white p-6 md:p-8 max-w-[210mm] mx-auto shadow-2xl rounded-xl text-slate-900 border border-slate-200">
+                    <div className="flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top,_#ffe4e6_0%,_#fde68a_18%,_#e2e8f0_45%,_#cbd5e1_100%)] p-3 md:p-6 rounded-b-2xl discourse-pdf-scroll-area">
+                        <div ref={specPdfRef} data-pdf-target="spec" className="printable-pdf-document bg-white p-6 md:p-8 max-w-[210mm] mx-auto shadow-2xl rounded-2xl text-slate-900 border border-rose-100 relative overflow-hidden">
+                            <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-rose-500 via-orange-400 to-amber-400" />
+                            <div className="absolute -top-16 -right-16 w-40 h-40 rounded-full bg-rose-100 blur-3xl opacity-70 pointer-events-none" />
+                            <div className="absolute top-24 -left-10 w-28 h-28 rounded-full bg-amber-100 blur-2xl opacity-70 pointer-events-none" />
                             
                             {/* Document Header */}
-                            <div className="text-center border-b-2 border-slate-900 pb-3 mb-5 avoid-break-after">
+                            <div className="text-center border-b-2 border-slate-800 pb-4 mb-5 avoid-break-after relative">
+                                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 border border-rose-100 text-rose-700 text-[10px] font-black uppercase tracking-[0.2em] mb-3" style={{ fontFamily: "'Times New Roman', serif" }}>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                    Tamil Vizuthukal • Specification
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                </div>
                                 <h1
                                     className="text-xl md:text-2xl font-black mb-1 text-slate-900 leading-snug"
                                     style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', 'Tamil Sangam MN', serif", fontSize: '16pt' }}
@@ -626,12 +1105,12 @@ const AdminDiscourseManager: React.FC = () => {
                                     Master Discourses & Evaluation Rubrics (Value Points) Specification
                                 </h2>
                                 <div
-                                    className="flex justify-between items-center text-[11px] font-semibold text-slate-500 mt-2 pt-2 border-t border-slate-200"
+                                    className="flex flex-wrap justify-between items-center gap-2 text-[11px] font-semibold text-slate-600 mt-3 pt-2 border-t border-slate-200"
                                     style={{ fontFamily: "'Times New Roman', serif" }}
                                 >
-                                    <span>Date Generated: {new Date().toLocaleDateString('en-GB')}</span>
-                                    <span>Subject: {pdfSubjectFilter === 'ALL' ? 'Tamil AT & Tamil BT' : pdfSubjectFilter}</span>
-                                    <span>Tamil Vizuthukal Assessment Engine</span>
+                                    <span className="px-2 py-1 rounded-md bg-slate-50 border border-slate-200">Date Generated: {new Date().toLocaleDateString('en-GB')}</span>
+                                    <span className="px-2 py-1 rounded-md bg-rose-50 border border-rose-100 text-rose-700">Subject: {pdfSubjectFilter === 'ALL' ? 'Tamil AT & Tamil BT' : pdfSubjectFilter}</span>
+                                    <span className="px-2 py-1 rounded-md bg-amber-50 border border-amber-100 text-amber-700">Tamil Vizuthukal Assessment Engine</span>
                                 </div>
                             </div>
 
@@ -657,11 +1136,12 @@ const AdminDiscourseManager: React.FC = () => {
                                     return (
                                         <div key={subj} className="mb-6">
                                             {/* Subject Banner */}
-                                            <div className="bg-slate-900 text-white px-3.5 py-1.5 rounded-lg font-bold text-sm mb-4 flex justify-between items-center border border-slate-800 avoid-break-after subject-banner">
-                                                <span style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', serif", fontSize: '14pt' }}>
+                                            <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-rose-800 to-amber-700 text-white px-4 py-2.5 rounded-xl font-bold text-sm mb-4 flex justify-between items-center border border-rose-200/30 shadow-md avoid-break-after subject-banner">
+                                                <div className="absolute inset-0 opacity-20 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.5)_45%,transparent_60%)]" />
+                                                <span className="relative" style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', serif", fontSize: '14pt' }}>
                                                     பாடப்பிரிவு: {subj === SubjectType.TAMIL_AT ? 'தமிழ் AT (Tamil AT)' : 'தமிழ் BT (Tamil BT)'}
                                                 </span>
-                                                <span className="text-[11px] uppercase tracking-widest bg-slate-800 border border-slate-700 px-2 py-0.5 rounded" style={{ fontFamily: "'Times New Roman', serif" }}>
+                                                <span className="relative text-[11px] uppercase tracking-widest bg-white/15 border border-white/20 px-2.5 py-1 rounded-lg backdrop-blur-sm" style={{ fontFamily: "'Times New Roman', serif" }}>
                                                     {subjDiscourses.length} Discourses
                                                 </span>
                                             </div>
@@ -669,10 +1149,13 @@ const AdminDiscourseManager: React.FC = () => {
                                             {/* Marks Categories */}
                                             {sortedMarks.map(markKey => (
                                                 <div key={markKey} className="mb-5 space-y-3">
-                                                    <div className="flex items-center gap-2 border-b-2 border-blue-200 pb-1 avoid-break-after mark-category-header">
-                                                        <h3 className="text-sm font-black text-blue-900 flex items-center gap-1.5">
-                                                            <span className="english-font" style={{ fontFamily: "'Times New Roman', serif", fontSize: '14pt' }}>{markKey}</span>
-                                                            <span style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', serif", fontSize: '13pt' }}>மதிப்பெண் வினா வகைகள் ({markKey} Marks Category)</span>
+                                                    <div className="flex items-center gap-2 border-b border-rose-200 pb-1.5 avoid-break-after mark-category-header">
+                                                        <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-rose-500 to-amber-500 text-white flex items-center justify-center text-xs font-black shadow-sm" style={{ fontFamily: "'Times New Roman', serif" }}>
+                                                            {markKey}
+                                                        </div>
+                                                        <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                                                            <span style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Latha', serif", fontSize: '13pt' }}>மதிப்பெண் வினா வகைகள்</span>
+                                                            <span className="text-[11px] text-rose-700 font-bold px-2 py-0.5 rounded-full bg-rose-50 border border-rose-100" style={{ fontFamily: "'Times New Roman', serif" }}>({markKey} Marks Category)</span>
                                                         </h3>
                                                     </div>
 
@@ -764,3 +1247,4 @@ const AdminDiscourseManager: React.FC = () => {
 };
 
 export default AdminDiscourseManager;
+

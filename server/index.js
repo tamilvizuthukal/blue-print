@@ -1181,9 +1181,23 @@ app.get('/discourses', auth, async (req, res, next) => {
 app.post('/discourses', auth, adminAuth, async (req, res, next) => {
   try {
     const { discourses } = req.body;
-    for (const d of discourses) {
+    const list = Array.isArray(discourses) ? discourses : [];
+    const ids = list.map(d => d.id).filter(Boolean);
+    await Discourse.deleteMany({ id: { $nin: ids } });
+    for (const d of list) {
       await Discourse.findOneAndUpdate({ id: d.id }, d, { upsert: true });
     }
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+app.delete('/discourses/:id', auth, adminAuth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { $or: [{ id }, { _id: id }] }
+      : { id };
+    await Discourse.deleteOne(query);
     res.json({ success: true });
   } catch (err) { next(err); }
 });

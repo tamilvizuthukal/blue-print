@@ -616,6 +616,23 @@ export const saveDiscourses = async (discourses: Discourse[]): Promise<void> => 
     headers: getAuthHeaders(),
     body: JSON.stringify({ discourses })
   }).then(handleResponse);
+  if (cachedDB) cachedDB = { ...cachedDB, discourses };
+};
+
+export const deleteDiscourse = async (id: string): Promise<void> => {
+  const res = await fetch(`${API_URL}/discourses/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  if (res.status === 404 || res.status === 405) {
+    const all = await getDiscourses();
+    await saveDiscourses(all.filter(d => d.id !== id));
+    return;
+  }
+  await handleResponse(res);
+  if (cachedDB) {
+    cachedDB = { ...cachedDB, discourses: (cachedDB.discourses || []).filter(d => d.id !== id) };
+  }
 };
 
 export const shareBlueprint = async (blueprintId: string, fromUserId: string, toUserId: string): Promise<boolean> => {
