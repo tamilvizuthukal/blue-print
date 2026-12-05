@@ -52,7 +52,9 @@ interface UniversalBlueprintViewProps {
 }
 
 export interface UniversalBlueprintViewHandle {
-    goBack: () => void;
+    /** Returns true if back was handled inside the exam view (navigated to menu). Returns false if already on menu so caller should exit to dashboard. */
+    goBack: () => boolean;
+    getActivePage: () => 'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis';
 }
 
 const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, UniversalBlueprintViewProps>(({
@@ -182,15 +184,15 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
     const canOpenQuestions = !!isAdmin || isBlueprintDone;
     const canOpenReports = !!isAdmin || isQuestionsDone;
 
-    const goBack = useCallback(() => {
+    const goBack = useCallback((): boolean => {
         if (activePage !== 'home') {
             setActivePage('home');
-            return;
+            return true;
         }
-        onBack();
-    }, [activePage, onBack]);
+        return false;
+    }, [activePage]);
 
-    useImperativeHandle(ref, () => ({ goBack }), [goBack]);
+    useImperativeHandle(ref, () => ({ goBack, getActivePage: () => activePage }), [goBack, activePage]);
 
     return (
         <div className="space-y-6">

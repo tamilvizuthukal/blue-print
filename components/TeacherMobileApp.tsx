@@ -251,7 +251,7 @@ function MarkInput({ value, onChange, disabled, placeholder, ariaLabel }: { valu
 
 function RubricsPreview({ discourse }: { discourse?: Discourse }) {
   if (!discourse?.rubrics?.length) return null;
-  return <div className="tm-rubric-preview"><strong>மதிப்பீட்டுக் குறிப்புகள் · {discourse.name}</strong>{discourse.rubrics.map((rubric, index) => <div key={`${rubric.point}-${index}`}><span>{rubric.point}</span><b>{formatMobileMark(rubric.marks)}{[1, 2].includes(Number(rubric.marks)) ? '' : ' மதிப்பெண்'}</b></div>)}</div>;
+  return <div className="tm-rubric-preview"><strong>மதிப்பீட்டுக் குறிப்புகள் · {discourse.name}</strong>{discourse.rubrics.map((rubric, index) => <div key={`${rubric.point}-${index}`}><span>{rubric.point}</span><b>{formatMobileMark(rubric.marks)}{[1, 2].includes(Number(rubric.marks)) ? '' : ' Mark'}</b></div>)}</div>;
 }
 
 function normalizeCognitiveProcess(value?: CognitiveProcess): CognitiveProcess {
@@ -272,7 +272,7 @@ function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextC
   if (mode === 'paragraph') return <div className="tm-paragraph-block">
     {onTextChange && <div className="tm-paragraph-editor-row">
       <div className="tm-field-label" style={{ flex: '1 1 0%', minWidth: 0, margin: 0 }} role="group" aria-label="விடை உரை"><RichTextEditor pasteTarget={pasteTarget} value={value || ''} disabled={disabled} placeholder="விடையை இங்கே எழுதவும்…" onChange={onTextChange} onCheck={onCheck} checkBusy={checkBusy} onCopy={onCopy} onPaste={onPaste}/></div>
-      <label className="tm-row-mark tm-row-mark-stacked"><span>மதிப்பெண்</span><MarkInput disabled={disabled} value={block?.marks ?? ''} onChange={marks => onChange({ ...block, marks, content: value ?? block?.content })}/></label>
+      <label className="tm-row-mark tm-row-mark-stacked"><span>Mark</span><MarkInput disabled={disabled} value={block?.marks ?? ''} onChange={marks => onChange({ ...block, marks, content: value ?? block?.content })}/></label>
     </div>}
   </div>;
   if (mode === 'table') {
@@ -284,17 +284,17 @@ function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextC
     {items.map((item: any, index: number) => <div className="tm-structured-item" key={item.id || index}>
       <span className="tm-option-letter" aria-hidden="true">{listMarker(listStyle, index)}</span>
       <input className="tm-plain-list-input" value={item.text || ''} disabled={disabled} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, text: e.target.value } : entry) })}/>
-      <label className="tm-row-mark"><span>மதிப்பெண்</span><MarkInput disabled={disabled} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></label>
+      <label className="tm-row-mark"><span>Mark</span><MarkInput disabled={disabled} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></label>
       <button className="tm-remove-item" aria-label="லிஸ்ட் உருப்படியை நீக்கு" title="லிஸ்ட் உருப்படியை நீக்கு" disabled={disabled || items.length <= 1} onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })}><Trash2 size={14}/></button>
     </div>)}
     <button className="tm-add-item" disabled={disabled} onClick={() => onChange({ ...block, items: [...items, { id: idOf(), text: '', marks: '' }] })}><Plus size={15}/> லிஸ்ட் உருப்படி சேர்</button>
   </div>;
   return <div className="tm-structured-list">
     {listStyleControl}
-    <div className="tm-split-list-heading"><span>ஸ்பிளிட் லிஸ்ட்</span><span>ஒவ்வொரு வரிக்கும் மதிப்பெண்</span></div>
+    <div className="tm-split-list-heading"><span>ஸ்பிளிட் லிஸ்ட்</span><span>ஒவ்வொரு வரிக்கும் Mark</span></div>
     {items.map((item: any, index: number) => <div className="tm-split-entry" key={item.id || index}>
       <div className="tm-split-entry-heading"><span className="tm-option-letter" aria-hidden="true">{listMarker(listStyle, index)}</span><button className="tm-remove-item" aria-label="ஸ்பிளிட் லிஸ்ட் உருப்படியை நீக்கு" title="ஸ்பிளிட் லிஸ்ட் உருப்படியை நீக்கு" disabled={disabled || items.length <= 1} onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })}><Trash2 size={14}/></button></div>
-      <div className="tm-split-item"><input className="tm-plain-list-input" value={item.left || ''} disabled={disabled} placeholder="இடது உரை" onChange={e => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, left: e.target.value } : entry) })}/><input className="tm-plain-list-input" value={item.right || ''} disabled={disabled} placeholder="வலது உரை" onChange={e => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, right: e.target.value } : entry) })}/><MarkInput ariaLabel={`வரிசை ${index + 1} மதிப்பெண்`} disabled={disabled} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></div>
+      <div className="tm-split-item"><input className="tm-plain-list-input" value={item.left || ''} disabled={disabled} placeholder="இடது உரை" onChange={e => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, left: e.target.value } : entry) })}/><input className="tm-plain-list-input" value={item.right || ''} disabled={disabled} placeholder="வலது உரை" onChange={e => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, right: e.target.value } : entry) })}/><MarkInput ariaLabel={`வரிசை ${index + 1} Mark`} disabled={disabled} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></div>
     </div>)}
     <button className="tm-add-item" disabled={disabled} onClick={() => onChange({ ...block, items: [...items, { id: idOf(), left: '', right: '', marks: '' }] })}><Plus size={15}/> ஸ்பிளிட் லிஸ்ட் உருப்படி சேர்</button>
   </div>;
@@ -504,7 +504,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         if (item.cognitiveProcessB) normalized.cognitiveProcessB = normalizeCognitiveProcess(item.cognitiveProcessB);
         if (Number(normalized.marksPerQuestion) <= 2 || Number(normalized.marksPerQuestionB ?? normalized.marksPerQuestion) <= 2) normalized.hasInternalChoice = false;
         const oldDiscourseA = discourses.find(d => d.id === normalized.discourseId);
-        const oldRubricsA = oldDiscourseA?.rubrics?.map(r => `${r.point} — ${r.marks} மதிப்பெண்`).join('\n');
+        const oldRubricsA = oldDiscourseA?.rubrics?.map(r => `${r.point} — ${r.marks} Mark`).join('\n');
         if (oldRubricsA && normalized.answerText === oldRubricsA) { normalized.answerText = ''; normalized.answerBlocks = undefined; }
         if (oldDiscourseA && normalized.answerPrompt === oldDiscourseA.name) normalized.answerPrompt = '';
         if (!discourseRequired(normalized.marksPerQuestion) || !discourses.some(d => d.id === normalized.discourseId && d.subject === full.subject && Number(d.marks) === Number(normalized.marksPerQuestion))) {
@@ -513,7 +513,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         }
         const marksB = normalized.marksPerQuestionB ?? normalized.marksPerQuestion;
         const oldDiscourseB = discourses.find(d => d.id === normalized.discourseIdB);
-        const oldRubricsB = oldDiscourseB?.rubrics?.map(r => `${r.point} — ${r.marks} மதிப்பெண்`).join('\n');
+        const oldRubricsB = oldDiscourseB?.rubrics?.map(r => `${r.point} — ${r.marks} Mark`).join('\n');
         if (oldRubricsB && normalized.answerTextB === oldRubricsB) { normalized.answerTextB = ''; normalized.answerBlocksB = undefined; }
         if (oldDiscourseB && normalized.answerPromptB === oldDiscourseB.name) normalized.answerPromptB = '';
         if (normalized.hasInternalChoice && (!discourseRequired(marksB) || !discourses.some(d => d.id === normalized.discourseIdB && d.subject === full.subject && Number(d.marks) === Number(marksB)))) {
@@ -552,7 +552,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           next.totalMarks = (Number(next.marksPerQuestion) || 0) * (Number(next.questionCount) || 0);
           if (!discourseRequired(next.marksPerQuestion) || (next.discourseId && !discourses.some(d => d.id === next.discourseId && d.subject === previous.subject && Number(d.marks) === Number(next.marksPerQuestion)))) {
             const previousDiscourse = discourses.find(d => d.id === item.discourseId);
-            const previousRubrics = previousDiscourse?.rubrics?.map(r => `${r.point} — ${r.marks} மதிப்பெண்`).join('\n');
+            const previousRubrics = previousDiscourse?.rubrics?.map(r => `${r.point} — ${r.marks} Mark`).join('\n');
             if (previousRubrics && item.answerText === previousRubrics) { next.answerText = ''; next.answerBlocks = undefined; }
             if (previousDiscourse && item.answerPrompt === previousDiscourse.name) next.answerPrompt = '';
             next.discourseId = undefined;
@@ -561,7 +561,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         }
         if (patch.marksPerQuestionB !== undefined && (!discourseRequired(next.marksPerQuestionB ?? next.marksPerQuestion) || (next.discourseIdB && !discourses.some(d => d.id === next.discourseIdB && d.subject === previous.subject && Number(d.marks) === Number(next.marksPerQuestionB ?? next.marksPerQuestion))))) {
           const previousDiscourse = discourses.find(d => d.id === item.discourseIdB);
-          const previousRubrics = previousDiscourse?.rubrics?.map(r => `${r.point} — ${r.marks} மதிப்பெண்`).join('\n');
+          const previousRubrics = previousDiscourse?.rubrics?.map(r => `${r.point} — ${r.marks} Mark`).join('\n');
           if (previousRubrics && item.answerTextB === previousRubrics) { next.answerTextB = ''; next.answerBlocksB = undefined; }
           if (previousDiscourse && item.answerPromptB === previousDiscourse.name) next.answerPromptB = '';
           next.discourseIdB = undefined;
@@ -1181,7 +1181,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     return <>
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-primary">
         <label><span>Type <em>*</em></span><select value={format || ''} onChange={e => changeItemFormat(e.target.value)}><option value="">Type தேர்வு</option>{formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label><span>Mark 🔒</span><select value={String(marks)} disabled title="Blueprint-ல் அமைக்கப்பட்ட மதிப்பெண் பூட்டப்பட்டுள்ளது">{markValues.map(mark => <option key={mark} value={mark}>{formatMobileMark(mark)}</option>)}</select></label>
+        <label><span>Mark 🔒</span><select value={String(marks)} disabled title="Blueprint-ல் அமைக்கப்பட்ட Mark பூட்டப்பட்டுள்ளது">{markValues.map(mark => <option key={mark} value={mark}>{formatMobileMark(mark)}</option>)}</select></label>
         <label><span>Time (நிமி.) <em>*</em></span><input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" onChange={e => updateItem(activeItem.id, optionB ? { timeB: e.target.value ? Math.max(1, Number(e.target.value)) : undefined } : { time: e.target.value ? Math.max(1, Number(e.target.value)) : undefined })}/></label>
       </div>
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-secondary">
@@ -1189,9 +1189,21 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           <option value="">Discourse தேர்வு</option>{matchingDiscourses.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select></label>}
         <label><span>Cognitive <em>*</em></span><select value={cognitive} onChange={e => updateItem(activeItem.id, optionB ? { cognitiveProcessB: e.target.value as CognitiveProcess } : { cognitiveProcess: e.target.value as CognitiveProcess })}>{Object.values(CognitiveProcess).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-        {!isSR1(format) && !isSR2(format) && <label><span>வினா உள்ளீட்டு வடிவம் <em>*</em></span><select disabled={!ready} value={layout} onChange={event => chooseLayout(event.target.value as 'text' | 'word_sun' | 'profile_table')}><option value="text">சாதாரண வினா</option><option value="word_sun">சொற்சூரியன்</option><option value="profile_table">தன்விவர அட்டவணை</option></select></label>}
+        {isSR2(format) && (() => {
+          const currentQuestionMode = optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode;
+          const sr2Pattern = currentQuestionMode === 'choose_statements' || (!currentQuestionMode && content.type === 'multiple_choice') ? 'choose_statements' : 'match_pairs';
+          return <label><span>வினா அமைப்பு <em>*</em></span><select disabled={!ready} value={sr2Pattern} onChange={event => {
+            const nextMode = event.target.value as 'match_pairs' | 'choose_statements';
+            if (nextMode === 'match_pairs') syncMatch(activeItem, getMatch(activeItem, optionB), optionB);
+            else {
+              const current = getMC(activeItem, optionB);
+              syncMC(activeItem, { ...current, selectionMode: 'multiple' }, 'multi', optionB);
+            }
+          }}><option value="match_pairs">பொருத்துக (Matching)</option><option value="choose_statements">சரியான கூற்று</option></select></label>;
+        })()}
+        {!isSR1(format) && !isSR2(format) && <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value={layout} onChange={event => chooseLayout(event.target.value as 'text' | 'word_sun' | 'profile_table')}><option value="text">சாதாரண வினா</option><option value="word_sun">சொற்சூரியன்</option><option value="profile_table">தன்விவர அட்டவணை</option></select></label>}
       </div>
-      {discourseRequired(marks) && matchingDiscourses.length === 0 && <p className="tm-meta-hint">{marks} மதிப்பெண்ணுக்கான Discourse / Rubrics-ஐ Admin Manager-ல் சேர்க்கவும்.</p>}
+      {discourseRequired(marks) && matchingDiscourses.length === 0 && <p className="tm-meta-hint">{marks} Markணுக்கான Discourse / Rubrics-ஐ Admin Manager-ல் சேர்க்கவும்.</p>}
     </>;
   };
 
@@ -1249,14 +1261,6 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         ? 'choose_statements'
         : 'match_pairs';
       return <div className="tm-question-pattern-content">
-        <label className="tm-question-pattern-select"><span>வினா அமைப்பு</span><select disabled={!ready} value={pattern} onChange={event => {
-          const nextMode = event.target.value as 'match_pairs' | 'choose_statements';
-          if (nextMode === 'match_pairs') syncMatch(activeItem, getMatch(activeItem, optionB), optionB);
-          else {
-            const current = getMC(activeItem, optionB);
-            syncMC(activeItem, { ...current, selectionMode: 'multiple' }, 'multi', optionB);
-          }
-        }}><option value="match_pairs">பொருத்துக (Matching)</option><option value="choose_statements">சரியான கூற்றுகளைத் தேர்வுசெய்க (2 அல்லது அதற்கு மேல்)</option></select></label>
         {pattern === 'match_pairs'
           ? <MatchEditor item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)}/>
           : <MCQEditor item={activeItem} optionB={optionB} kind="multi" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'multi', optionB)}/>}
@@ -1334,7 +1338,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                   <RichTextEditor pasteTarget="answer" value={pBlock.content || ''} disabled={!answerInputReady} placeholder={`விடை ${pIdx + 1} இங்கே எழுதவும்…`} onChange={value => saveMultiParagraph(paragraphBlocks.map((entry: any, i: number) => i === pIdx ? { ...entry, content: value } : entry))} onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste}/>
                 </div>
                 <label className="tm-row-mark tm-row-mark-stacked">
-                  <span>மதிப்பெண் ({pIdx + 1})</span>
+                  <span>Mark ({pIdx + 1})</span>
                   <MarkInput disabled={!answerInputReady} value={pBlock.marksInput ?? (pBlock.marks !== undefined ? String(pBlock.marks) : '')} onChange={raw => saveMultiParagraph(paragraphBlocks.map((entry: any, i: number) => i === pIdx ? { ...entry, marksInput: raw, marks: parseDisplayMark(raw) } : entry))}/>
                 </label>
               </div>
@@ -1379,21 +1383,26 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                     <div className={`tm-exam-symbol tm-symbol-${idx % 5}`}><NotebookTabs size={23}/></div>
                     <div className="tm-exam-card-main">
                       <div className="tm-exam-card-line">
-                        <strong className="tm-exam-subject-title">{bp.subject} · வகுப்பு {classNum}</strong>
-                        {bp.isAnswerKeyConfirmed && <span className="tm-status tm-status-done"><CheckCircle2 size={12}/> வினாத்தாள் உறுதி</span>}
+                        <strong className="tm-exam-subject-title" title={`${bp.subject} · வகுப்பு ${classNum} · ${bp.questionPaperTypeName || bp.examTerm}`}>
+                          {bp.subject} · வகுப்பு {classNum}<span className="tm-exam-type-inline"> · {bp.questionPaperTypeName || bp.examTerm}</span>
+                        </strong>
                       </div>
-                      <p className="tm-exam-type-sub">{bp.questionPaperTypeName || bp.examTerm}</p>
-                      <div className="tm-exam-meta">
-                        <span>{bp.examTerm}</span>
-                        <span>{bp.academicYear || getCurrentAcademicYear()}</span>
-                        <span>{bp.setId || 'Set A'}</span>
-                        <span>{bp.totalMarks} மதிப்பெண்கள்</span>
+                      <div className="tm-exam-card-body">
+                        <div className="tm-exam-card-details">
+                          <div className="tm-exam-meta">
+                            <span className="tm-meta-chip tm-meta-term">{bp.examTerm}</span>
+                            <span className="tm-meta-chip tm-meta-year">{bp.academicYear || getCurrentAcademicYear()}</span>
+                            <span className="tm-meta-chip tm-meta-set">{bp.setId || 'Set A'}</span>
+                            <span className="tm-meta-chip tm-meta-marks">{bp.totalMarks} Mark</span>
+                            {bp.isAnswerKeyConfirmed && <span className="tm-status tm-status-done"><CheckCircle2 size={12}/> உறுதி</span>}
+                          </div>
+                          <div className="tm-progress-track"><span style={{ width: `${Math.min(100, bp.items.filter(i => isNonEmpty(i.questionText)).length / Math.max(1, bp.items.length) * 100)}%` }}/></div>
+                        </div>
+                        <div className={`tm-exam-card-side ${classTheme}`} aria-label={`வகுப்பு ${rawClass}`}>
+                          <span className="tm-exam-class-num">{classNum}</span>
+                          {rawClass === 'SSLC' && <span className="tm-exam-class-tag">SSLC</span>}
+                        </div>
                       </div>
-                      <div className="tm-progress-track"><span style={{ width: `${Math.min(100, bp.items.filter(i => isNonEmpty(i.questionText)).length / Math.max(1, bp.items.length) * 100)}%` }}/></div>
-                    </div>
-                    <div className={`tm-exam-class-badge ${classTheme}`} aria-label={`வகுப்பு ${rawClass}`}>
-                      <span className="tm-exam-class-num">{classNum}</span>
-                      {rawClass === 'SSLC' && <span className="tm-exam-class-tag">SSLC</span>}
                     </div>
                     <ChevronRight size={18} className="tm-chevron"/>
                   </button>
@@ -1408,7 +1417,22 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
         {screen === 'exam-home' && blueprint && (
           <main className="tm-screen-content tm-exam-home">
-            <div className="tm-exam-hero"><div className="tm-hero-icon"><GraduationCap size={27}/></div><h1>{blueprint.questionPaperTypeName}</h1><p>{blueprint.examTerm}</p><div className="tm-hero-badges"><span>வகுப்பு {blueprint.classLevel}</span><span>{blueprint.subject}</span><span>{formatMobileMark(blueprint.totalMarks)} மதிப்பெண்கள்</span><span>{blueprint.setId || 'Set A'}</span></div></div>
+            {(() => {
+              const rawClass = String(blueprint.classLevel ?? '').trim();
+              const classNum = rawClass === 'SSLC' ? '11' : rawClass;
+              return (
+                <div className="tm-exam-hero">
+                  <div className="tm-hero-class-bg" aria-hidden="true">{classNum}</div>
+                  <div className="tm-hero-icon"><GraduationCap size={27}/></div>
+                  <h1 className="tm-hero-subject">{blueprint.subject} · {blueprint.setId || 'Set A'}</h1>
+                  <div className="tm-hero-meta-line">
+                    <span className="tm-hero-type">{blueprint.questionPaperTypeName}</span>
+                    <span className="tm-hero-badge">{blueprint.examTerm}</span>
+                    <span className="tm-hero-badge">{formatMobileMark(blueprint.totalMarks)} Mark</span>
+                  </div>
+                </div>
+              );
+            })()}
             <div className="tm-section-title"><div><h2>எதைத் திறக்க வேண்டும்?</h2><p>தேர்வின் பணிப்பகுதி</p></div></div>
             {(() => {
               const isWeightageDone = !!(blueprint.isWeightageConfigured || blueprint.isConfirmed);
@@ -1416,15 +1440,15 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
               const isQuestionsDone = !!(blueprint.isQuestionsSaved || blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed);
               return (
                 <div className="tm-feature-grid">
-                  <button className="tm-feature-card tm-weightage-feature" onClick={() => setScreen('weightage')}><span className="tm-feature-icon"><Scale size={23}/></span><strong>Weightage Config</strong><small>யூனிட் வெய்டேஜ் மற்றும் மதிப்பெண்</small>{isWeightageDone && <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span>}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-weightage-feature" onClick={() => setScreen('weightage')}><span className="tm-feature-icon"><Scale size={23}/></span><strong>Weightage Config</strong><small>யூனிட் வெய்டேஜ் மற்றும் Mark</small>{isWeightageDone && <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span>}<ChevronRight size={17}/></button>
                   <button className="tm-feature-card tm-blueprint-feature" disabled={!isWeightageDone} onClick={() => isWeightageDone && setScreen('blueprint')}><span className="tm-feature-icon"><Grid2X2 size={23}/></span><strong>Blue Print</strong><small>மேட்ரிக்ஸ் மற்றும் weightage</small>{!isWeightageDone ? <span className="tm-feature-locked"><Lock size={11}/> வெய்டேஜ் சேமிக்கவும்</span> : blueprint.isConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span> : null}<ChevronRight size={17}/></button>
                   <button className="tm-feature-card tm-question-feature" disabled={!isBlueprintDone} onClick={() => isBlueprintDone && setScreen('questions')}><span className="tm-feature-icon"><PencilLine size={23}/></span><strong>Question Paper</strong><small>வினா மற்றும் விடை திருத்தம்</small>{!isBlueprintDone ? <span className="tm-feature-locked"><Lock size={11}/> Blue Print சேமிக்கவும்</span> : blueprint.isAnswerKeyConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span> : null}<ChevronRight size={17}/></button>
                   <button className="tm-feature-card tm-report-feature" disabled={!isQuestionsDone} onClick={() => isQuestionsDone && setScreen('reports')}><span className="tm-feature-icon"><FileText size={23}/></span><strong>Reports View</strong><small>Report மற்றும் Answer Key</small>{!isQuestionsDone && <span className="tm-feature-locked"><Lock size={11}/> கொஸ்டின் சேமிக்கவும்</span>}<ChevronRight size={17}/></button>
-                  <button className="tm-feature-card tm-analysis-feature" onClick={() => setScreen('analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>மதிப்பெண் மற்றும் நிறைவு நிலை</small><ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-analysis-feature" onClick={() => setScreen('analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>Mark மற்றும் நிறைவு நிலை</small><ChevronRight size={17}/></button>
                 </div>
               );
             })()}
-            <div className="tm-quick-summary"><div><span>வினா உரைகள்</span><strong>{blueprint.items.filter(i => isNonEmpty(i.questionText)).length}/{blueprint.items.length}</strong></div><div><span>விடை / Discourse</span><strong>{blueprint.items.filter(i => isNonEmpty(i.answerText) || !!i.discourseId).length}/{blueprint.items.length}</strong></div><div><span>மொத்த மதிப்பெண்</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong></div></div>
+            <div className="tm-quick-summary"><div><span>வினா உரைகள்</span><strong>{blueprint.items.filter(i => isNonEmpty(i.questionText)).length}/{blueprint.items.length}</strong></div><div><span>விடை / Discourse</span><strong>{blueprint.items.filter(i => isNonEmpty(i.answerText) || !!i.discourseId).length}/{blueprint.items.length}</strong></div><div><span>மொத்த Mark</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong></div></div>
             {blueprint.isLocked && <p className="tm-lock-note"><LockKeyhole size={15}/> இந்தத் தேர்வு பூட்டப்பட்டுள்ளது. திருத்த அனுமதி இல்லை.</p>}
           </main>
         )}
@@ -1571,7 +1595,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
         {screen === 'analysis' && blueprint && curriculum && <AnalysisScreen blueprint={blueprint} curriculum={curriculum} paperType={currentPaperType} onGoQuestions={() => setScreen('questions')} />}
 
-        {showInfo && activeItem && blueprint && <div className="tm-drawer-backdrop" role="presentation" onClick={() => setShowInfo(false)}><aside className="tm-info-drawer" role="dialog" aria-modal="true" aria-label="வினா தகவல்" onClick={e => e.stopPropagation()}><div className="tm-drawer-head"><div><span>QUESTION DETAILS</span><h2>வினா விவரங்கள்</h2></div><button className="tm-icon-button" onClick={() => setShowInfo(false)} aria-label="மூடு"><X size={21}/></button></div><div className="tm-drawer-scroll"><div className="tm-info-qno"><span>{activeItem.qNo || 'வினா'}</span><b>{formatMobileMark(activeItem.marksPerQuestion)} மதிப்பெண்கள்</b></div><InfoRow label="தேர்வு" value={blueprint.questionPaperTypeName}/><InfoRow label="பாடம்" value={blueprint.subject}/><InfoRow label="வகுப்பு" value={String(blueprint.classLevel)}/><InfoRow label="Term" value={blueprint.examTerm}/><InfoRow label="Unit" value={curriculum.units.find(u => u.id === activeItem.unitId)?.name || '—'}/><InfoRow label="பாடப்பகுதி" value={curriculum.units.flatMap(u => u.subUnits).find(s => s.id === activeItem.subUnitId)?.name || '—'}/><InfoRow label="Knowledge Level" value={activeItem.knowledgeLevel}/><InfoRow label="Cognitive Process" value={activeItem.cognitiveProcess}/><InfoRow label="வினா Type" value={activeItem.itemFormat}/><InfoRow label="Question count" value={String(activeItem.questionCount)}/><InfoRow label="மொத்த மதிப்பெண்" value={formatMobileMark(activeItem.totalMarks)}/><InfoRow label="Section" value={currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.instruction || currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.id || '—'}/><InfoRow label="Learning outcome" value={curriculum.units.find(u => u.id === activeItem.unitId)?.subUnits.find(s => s.id === activeItem.subUnitId)?.learningOutcomes || curriculum.units.find(u => u.id === activeItem.unitId)?.learningOutcomes || '—'}/><InfoRow label="Discourse" value={discourses.find(d => d.id === activeItem.discourseId)?.name || 'தேர்வு செய்யப்படவில்லை'}/><InfoRow label="உறுதி நிலை" value={activeQuestionComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்'}/></div><button className="tm-primary-action tm-drawer-done" onClick={() => setShowInfo(false)}>முடிந்தது</button></aside></div>}
+        {showInfo && activeItem && blueprint && <div className="tm-drawer-backdrop" role="presentation" onClick={() => setShowInfo(false)}><aside className="tm-info-drawer" role="dialog" aria-modal="true" aria-label="வினா தகவல்" onClick={e => e.stopPropagation()}><div className="tm-drawer-head"><div><span>QUESTION DETAILS</span><h2>வினா விவரங்கள்</h2></div><button className="tm-icon-button" onClick={() => setShowInfo(false)} aria-label="மூடு"><X size={21}/></button></div><div className="tm-drawer-scroll"><div className="tm-info-qno"><span>{activeItem.qNo || 'வினா'}</span><b>{formatMobileMark(activeItem.marksPerQuestion)} Markகள்</b></div><InfoRow label="தேர்வு" value={blueprint.questionPaperTypeName}/><InfoRow label="பாடம்" value={blueprint.subject}/><InfoRow label="வகுப்பு" value={String(blueprint.classLevel)}/><InfoRow label="Term" value={blueprint.examTerm}/><InfoRow label="Unit" value={curriculum.units.find(u => u.id === activeItem.unitId)?.name || '—'}/><InfoRow label="பாடப்பகுதி" value={curriculum.units.flatMap(u => u.subUnits).find(s => s.id === activeItem.subUnitId)?.name || '—'}/><InfoRow label="Knowledge Level" value={activeItem.knowledgeLevel}/><InfoRow label="Cognitive Process" value={activeItem.cognitiveProcess}/><InfoRow label="வினா Type" value={activeItem.itemFormat}/><InfoRow label="Question count" value={String(activeItem.questionCount)}/><InfoRow label="மொத்த Mark" value={formatMobileMark(activeItem.totalMarks)}/><InfoRow label="Section" value={currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.instruction || currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.id || '—'}/><InfoRow label="Learning outcome" value={curriculum.units.find(u => u.id === activeItem.unitId)?.subUnits.find(s => s.id === activeItem.subUnitId)?.learningOutcomes || curriculum.units.find(u => u.id === activeItem.unitId)?.learningOutcomes || '—'}/><InfoRow label="Discourse" value={discourses.find(d => d.id === activeItem.discourseId)?.name || 'தேர்வு செய்யப்படவில்லை'}/><InfoRow label="உறுதி நிலை" value={activeQuestionComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்'}/></div><button className="tm-primary-action tm-drawer-done" onClick={() => setShowInfo(false)}>முடிந்தது</button></aside></div>}
 
       </div>
     </div>
@@ -1633,7 +1657,7 @@ function AnswerTableEditor({ rows: sourceRows, rowMarks = [], disabled = false, 
   const columns = Math.max(2, ...rows.map(row => row.length));
   const normalizedRows = rows.map(row => Array.from({ length: columns }, (_, i) => row[i] || ''));
   const updateCell = (r: number, c: number, value: string) => onChange(normalizedRows.map((row, ri) => row.map((cell, ci) => ri === r && ci === c ? value : cell)));
-  return <div className="tm-answer-table-editor"><label className="tm-table-border-toggle"><input type="checkbox" disabled={disabled} checked={bordered} onChange={e => onBorderChange?.(e.target.checked)}/> எல்லை கோடுகளைக் காட்டு</label><div className={`tm-table-scroll ${bordered ? 'has-borders' : 'no-borders'}`}><table><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea disabled={disabled} rows={2} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => updateCell(ri, ci, e.target.value)}/></td>)}<td className="tm-table-score-cell"><MarkInput disabled={disabled} value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={mark => { const marks = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); marks[ri] = mark; onRowMarksChange?.(marks); }}/></td></tr>)}</tbody></table></div><div className="tm-column-widths">{Array.from({ length: columns }, (_, i) => <label key={i}><span>காலம் {i + 1} (%)</span><input disabled={disabled} type="number" min={5} max={95} value={widths[i] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, j) => widths[j] || Math.floor(100 / columns)); next[i] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onWidthChange?.(next); }}/></label>)}</div><div className="tm-table-actions"><button disabled={disabled} onClick={() => onChange([...normalizedRows, Array.from({ length: columns }, () => '')])}><Plus size={14}/> வரிசை</button><button disabled={disabled} onClick={() => { onChange(normalizedRows.map(row => [...row, ''])); onWidthChange?.([...widths, Math.floor(100 / (columns + 1))]); }}><Plus size={14}/> நெடுவரிசை</button><button disabled={disabled} onClick={() => onChange(normalizedRows.length > 1 ? normalizedRows.slice(0, -1) : normalizedRows)}><Trash2 size={14}/> கடைசி வரிசை</button></div></div>;
+  return <div className="tm-answer-table-editor"><label className="tm-table-border-toggle"><input type="checkbox" disabled={disabled} checked={bordered} onChange={e => onBorderChange?.(e.target.checked)}/> எல்லை கோடுகளைக் காட்டு</label><div className={`tm-table-scroll ${bordered ? 'has-borders' : 'no-borders'}`}><table><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea disabled={disabled} rows={2} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => updateCell(ri, ci, e.target.value)}/></td>)}<td className="tm-table-score-cell"><MarkInput disabled={disabled} value={rowMarks[ri] ?? ''} placeholder="Mark" aria-label={`வரிசை ${ri + 1} Mark`} onChange={mark => { const marks = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); marks[ri] = mark; onRowMarksChange?.(marks); }}/></td></tr>)}</tbody></table></div><div className="tm-column-widths">{Array.from({ length: columns }, (_, i) => <label key={i}><span>காலம் {i + 1} (%)</span><input disabled={disabled} type="number" min={5} max={95} value={widths[i] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, j) => widths[j] || Math.floor(100 / columns)); next[i] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onWidthChange?.(next); }}/></label>)}</div><div className="tm-table-actions"><button disabled={disabled} onClick={() => onChange([...normalizedRows, Array.from({ length: columns }, () => '')])}><Plus size={14}/> வரிசை</button><button disabled={disabled} onClick={() => { onChange(normalizedRows.map(row => [...row, ''])); onWidthChange?.([...widths, Math.floor(100 / (columns + 1))]); }}><Plus size={14}/> நெடுவரிசை</button><button disabled={disabled} onClick={() => onChange(normalizedRows.length > 1 ? normalizedRows.slice(0, -1) : normalizedRows)}><Trash2 size={14}/> கடைசி வரிசை</button></div></div>;
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
@@ -1780,5 +1804,5 @@ export function AnalysisScreen({ blueprint, curriculum, paperType, onGoQuestions
     };
   }).filter(r => r.marks > 0);
   const readiness = Math.round(((questionsWritten + answersWritten) / Math.max(1, blueprint.items.length * 2)) * 100);
-  return <main className="tm-screen-content tm-analysis-screen"><div className="tm-section-title"><div><h2>Analysis</h2><p>தேர்வு அமைப்பு மற்றும் உள்ளீட்டு நிலை</p></div><button className="tm-refresh-button" onClick={onGoQuestions}><PencilLine size={15}/> திருத்தவும்</button></div><div className="tm-analysis-hero"><span>மொத்த மதிப்பெண்கள்</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong><div className="tm-progress-track"><span style={{ width: `${readiness}%` }}/></div><p>{readiness}% உள்ளீடு நிறைவு — {blueprint.items.length} blueprint item-கள்</p></div><div className="tm-analysis-kpis"><div><strong>{questionsWritten}/{blueprint.items.length}</strong><span>வினா உரைகள்</span></div><div><strong>{answersWritten}/{blueprint.items.length}</strong><span>விடை / Discourse</span></div><div><strong>{blueprint.items.filter(i => i.hasInternalChoice).length}</strong><span>Internal choices</span></div></div><section className="tm-analysis-section"><h3><Layers3 size={17}/> பிரிவு வாரியான நிலை</h3>{formatSections.map(({ section, actual, count }) => <div className="tm-analysis-row" key={section.id}><div><strong>{formatMobileMark(section.marks)} மதிப்பெண்</strong><small>{count}/{section.count} வினாக்கள்</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, section.count ? count / section.count * 100 : 0)}%` }}/></div><b>{formatMobileMark(actual)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BookOpen size={17}/> Unit மதிப்பெண் பகிர்வு</h3>{unitRows.map(({ unit, marks, count }) => <div className="tm-analysis-row" key={unit.id}><div><strong>{unit.unitNumber}. {unit.name}</strong><small>{Math.round(marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(marks)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BarChart3 size={17}/> Cognitive செயல்முறை</h3>{cognitiveRows.map(row => <div className="tm-analysis-row" key={row.name}><div><strong>{row.name}</strong><small>{Math.round(row.marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, row.marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(row.marks)}M <span>({row.count})</span></b></div>)}</section><button className="tm-primary-action tm-analysis-cta" onClick={onGoQuestions}><PencilLine size={17}/> வினா / விடையைத் தொடரவும்</button></main>;
+  return <main className="tm-screen-content tm-analysis-screen"><div className="tm-section-title"><div><h2>Analysis</h2><p>தேர்வு அமைப்பு மற்றும் உள்ளீட்டு நிலை</p></div><button className="tm-refresh-button" onClick={onGoQuestions}><PencilLine size={15}/> திருத்தவும்</button></div><div className="tm-analysis-hero"><span>மொத்த Markகள்</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong><div className="tm-progress-track"><span style={{ width: `${readiness}%` }}/></div><p>{readiness}% உள்ளீடு நிறைவு — {blueprint.items.length} blueprint item-கள்</p></div><div className="tm-analysis-kpis"><div><strong>{questionsWritten}/{blueprint.items.length}</strong><span>வினா உரைகள்</span></div><div><strong>{answersWritten}/{blueprint.items.length}</strong><span>விடை / Discourse</span></div><div><strong>{blueprint.items.filter(i => i.hasInternalChoice).length}</strong><span>Internal choices</span></div></div><section className="tm-analysis-section"><h3><Layers3 size={17}/> பிரிவு வாரியான நிலை</h3>{formatSections.map(({ section, actual, count }) => <div className="tm-analysis-row" key={section.id}><div><strong>{formatMobileMark(section.marks)} Mark</strong><small>{count}/{section.count} வினாக்கள்</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, section.count ? count / section.count * 100 : 0)}%` }}/></div><b>{formatMobileMark(actual)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BookOpen size={17}/> Unit Mark பகிர்வு</h3>{unitRows.map(({ unit, marks, count }) => <div className="tm-analysis-row" key={unit.id}><div><strong>{unit.unitNumber}. {unit.name}</strong><small>{Math.round(marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(marks)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BarChart3 size={17}/> Cognitive செயல்முறை</h3>{cognitiveRows.map(row => <div className="tm-analysis-row" key={row.name}><div><strong>{row.name}</strong><small>{Math.round(row.marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, row.marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(row.marks)}M <span>({row.count})</span></b></div>)}</section><button className="tm-primary-action tm-analysis-cta" onClick={onGoQuestions}><PencilLine size={17}/> வினா / விடையைத் தொடரவும்</button></main>;
 }

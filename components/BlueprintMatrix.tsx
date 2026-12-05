@@ -827,10 +827,10 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
   let uncoveredSubUnits = 0;
   detectSubUnitOverConcentration(curriculum, items, blueprint.totalMarks).forEach(alert => {
     pushError({
-      type: 'warning',
+      type: 'info',
       code: `SUBUNIT_OVERCONCENTRATED_${alert.subUnitId}`,
-      message: `அலகு ${alert.unitNumber}: "${alert.subUnitName}" — ${alert.sharePct}% அதிக வெய்டேஜ் குவிப்பு (${alert.marks}/${alert.unitTotal}M)`,
-      detail: alert.politeMessage,
+      message: `அலகு ${alert.unitNumber}: "${alert.subUnitName}" — ${alert.sharePct}% குவிப்பு (${alert.marks}/${alert.unitTotal}M) (பரிந்துரை)`,
+      detail: 'துணை அலகுகளுக்கு சம சதவீதம் கட்டாயமில்லை. ஒரே அலகின் எந்த துணை அலகிலும் வினாக்கள் இருக்கலாம்; சமநிலை விரும்பினால் மற்ற துணை அலகுகளிலும் பகிரலாம்.',
     });
   });
   const totalSubUnitCount = curriculum.units.reduce((sum, unit) => sum + unit.subUnits.length, 0);
@@ -915,16 +915,16 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
       if (suMarks === 0 && items.length > 0) {
         uncoveredSubUnits++;
         pushError({
-          type: isATTerm ? 'info' : 'warning', code: `SUBUNIT_EMPTY_${su.id}`,
-          message: `"${su.name}" — வினாக்கள் ஒதுக்கப்படவில்லை`,
-          detail: 'இந்த பாடப்பகுதியிலிருந்து குறைந்தது ஒரு வினா சேர்க்கவும்.'
+          type: 'info', code: `SUBUNIT_EMPTY_${su.id}`,
+          message: `"${su.name}" — வினாக்கள் ஒதுக்கப்படவில்லை (விருப்பம்)`,
+          detail: 'ஒரே அலகின் எந்த துணை அலகிலும் வினாக்கள் இருக்கலாம். தேவைப்பட்டால் இந்த துணை அலகிலும் வினா சேர்க்கலாம்.'
         });
       } else if (items.length > 0 && Math.abs(subDeviation) > balancingTolerance) {
         pushError({
           type: 'info',
           code: `SUBUNIT_BALANCE_${su.id}`,
-          message: `"${su.name}" — ideal ${Math.round(idealSubUnitMarks)}M-இல் இருந்து ${subDeviation > 0 ? '+' : ''}${subDeviation}M வேறுபாடு`,
-          detail: 'Sub-unit சமநிலைக்கு இது ஒரு deviation signal ஆக கருதப்படுகிறது.',
+          message: `"${su.name}" — ideal ${Math.round(idealSubUnitMarks)}M-இல் இருந்து ${subDeviation > 0 ? '+' : ''}${subDeviation}M வேறுபாடு (பரிந்துரை)`,
+          detail: 'துணை அலகுகளுக்கு சம சதவீதம் கட்டாயமில்லை. ஒரே அலகின் எந்த துணை அலகிலும் வினாக்களை அமைக்கலாம்; சமநிலை விரும்பினால் இதை கருத்தில் கொள்ளலாம்.',
         });
       }
     });

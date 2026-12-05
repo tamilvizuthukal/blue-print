@@ -1404,12 +1404,20 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                     });
                                     return;
                                 }
-                                if (universalViewRef.current) {
-                                    universalViewRef.current.goBack();
+                                // When inside an exam: go back one level at a time (page -> exam menu -> dashboard)
+                                if ((view === 'create' || view === 'edit') && currentBlueprint && universalViewRef.current) {
+                                    const handledInsideExam = universalViewRef.current.goBack();
+                                    if (handledInsideExam) return; // moved to exam menu; stay on this screen
+                                    // already on exam menu -> exit to dashboard list
+                                    setView('list');
+                                    setCurrentBlueprint(null);
+                                    onWorkspaceNavChange?.({ blueprintId: null, screen: 'exams' });
                                     return;
                                 }
+                                // Profile or other non-exam views -> back to dashboard
                                 setView('list');
                                 setCurrentBlueprint(null);
+                                onWorkspaceNavChange?.({ blueprintId: null, screen: 'exams' });
                             }} title="Back">
                                 <ChevronLeft size={18} />
                             </button>

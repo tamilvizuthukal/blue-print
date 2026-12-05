@@ -1,11 +1,11 @@
-
 {
-  "name": "Exam Blueprint Generator",
-  "short_name": "BlueprintPro",
+  "name": "Blueprint Generator",
+  "short_name": "Blueprint",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#4f46e5",
+  "orientation": "portrait",
+  "theme_color": "#2563eb",
+  "background_color": "#ffffff",
   "icons": [
     {
       "src": "/img/logo.png",

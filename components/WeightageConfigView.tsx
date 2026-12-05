@@ -199,31 +199,17 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                 <div>
                     Admin வழங்கிய இயல்புநிலை யூனிட் வெய்டேஜ் கீழே காட்டப்பட்டுள்ளது. தேவைப்பட்டால் அனுமதிக்கப்பட்ட வரம்பிற்குள் சதவீதத்தை மாற்றி அமைத்து <strong>சேமிக்கவும்</strong>. சேமித்த பிறகு <strong>Blue Print</strong> பக்கத்திற்குச் செல்லும்.
                 </div>
-                <div className="font-bold text-indigo-800 bg-white/70 border border-indigo-100 rounded-xl px-3 py-2">
-                    விதிமுறை: {ruleValidation.ruleDescription}
+                <div className="font-bold text-indigo-800 bg-white/70 border border-indigo-100 rounded-xl px-3 py-2 whitespace-pre-line">
+                    {(() => {
+                        const desc = ruleValidation.ruleDescription || '';
+                        const formatted = desc
+                            .replace(/:\s*முதல் பருவம்/u, ':\nமுதல் பருவம்')
+                            .replace(/,\s*இரண்டாம் பருவம்/u, '\nஇரண்டாம் பருவம்')
+                            .replace(/,\s*மூன்றாம் பருவம்/u, '\nமூன்றாம் பருவம்');
+                        return `விதிமுறை: ${formatted}`;
+                    })()}
                 </div>
             </div>
-
-            {/* Term-wise or SSLC BT live progress summary */}
-            {ruleValidation.termSummaries.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {ruleValidation.termSummaries.map(term => (
-                        <div
-                            key={term.key}
-                            className={`rounded-xl border p-3 text-xs font-bold flex items-center justify-between ${
-                                term.isValid
-                                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
-                                    : 'border-rose-200 bg-rose-50/70 text-rose-800'
-                            }`}
-                        >
-                            <span>{term.label}</span>
-                            <span className="font-black">
-                                {term.actual}% / {term.required}%
-                            </span>
-                        </div>
-                    ))}
-                </div>
-            )}
 
             {ruleValidation.sslcBtCounts && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
