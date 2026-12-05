@@ -3,11 +3,11 @@ set /p commit_msg="Enter commit message: "
 if "%commit_msg%"=="" set commit_msg="Update code"
 
 echo Configuring git...
-git config user.email "dsavio83@gmail.com"
-git config user.name "dsavio"
+git config user.email "tamilvizuthukal@gmail.com"
+git config user.name "tamilvizuthukal"
 
 echo Configuring destination repository...
-git remote set-url origin https://github.com/dsavio83/BluePrintGenerator.git
+git remote set-url origin https://github.com/tamilvizuthukal/blue-print.git
 
 echo Staging changes...
 git add .
