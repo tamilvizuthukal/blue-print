@@ -27,20 +27,36 @@ const isTokenExpired = (token: string | null): boolean => {
  * Handles global authentication state and top-level routing between
  * Login, Admin Portal, and User Dashboard.
  */
+export interface TeacherWorkspaceNavState {
+    blueprintId: string | null;
+    screen: 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'profile';
+}
+
 const App = () => {
     const [currentUser, setCurrentUser] = useState<User | null>(null);
     const [initialized, setInitialized] = useState(false);
     const [initError, setInitError] = useState('');
     const [showSpellCheckPage, setShowSpellCheckPage] = useState(false);
-    const [isMobileViewport, setIsMobileViewport] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+    const checkCompactViewport = () =>
+        typeof window !== 'undefined' && (window.innerWidth <= 1023 || window.matchMedia('(max-width: 1023px)').matches);
+    const [isMobileViewport, setIsMobileViewport] = useState(checkCompactViewport);
+    const [workspaceNav, setWorkspaceNav] = useState<TeacherWorkspaceNavState>({ blueprintId: null, screen: 'exams' });
 
     useEffect(() => {
-        const media = window.matchMedia('(max-width: 767px)');
-        const update = () => setIsMobileViewport(media.matches);
+        const media = window.matchMedia('(max-width: 1023px)');
+        const update = () => setIsMobileViewport(checkCompactViewport());
         update();
         media.addEventListener?.('change', update);
         window.addEventListener('resize', update);
-        return () => { media.removeEventListener?.('change', update); window.removeEventListener('resize', update); };
+        window.addEventListener('orientationchange', update);
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+        ro?.observe(document.documentElement);
+        return () => {
+            media.removeEventListener?.('change', update);
+            window.removeEventListener('resize', update);
+            window.removeEventListener('orientationchange', update);
+            ro?.disconnect();
+        };
     }, []);
 
     const handleLogin = (user: User) => {
@@ -51,6 +67,7 @@ const App = () => {
     const handleLogout = () => {
         logout();
         setCurrentUser(null);
+        setWorkspaceNav({ blueprintId: null, screen: 'exams' });
         localStorage.removeItem('currentUser');
     };
 
@@ -173,7 +190,7 @@ const App = () => {
 
     // Teacher-only native mobile workspace. Desktop continues to use the untouched legacy dashboard.
     if (currentUser.role === Role.USER && isMobileViewport) {
-        return <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} />;
+        return <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />;
     }
 
     return (
@@ -181,7 +198,7 @@ const App = () => {
             {(currentUser.role === Role.ADMIN || currentUser.role === Role.WEBMASTER) ? (
                 <AdminPortal user={currentUser} onLogout={handleLogout} />
             ) : (
-                <UserDashboard user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} />
+                <UserDashboard user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />
             )}
         </div>
     );

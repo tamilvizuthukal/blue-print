@@ -101,6 +101,7 @@ ${pageBox}}
 .qp-structured-match__row { display:grid; grid-template-columns:7mm minmax(0,1fr); gap:1mm; align-items:start; padding:.7mm 0; }
 .qp-structured-match__row span { white-space:pre-wrap; overflow-wrap:anywhere; }
 .qp-structured-mcq { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:6mm; row-gap:1.5mm; text-align:left; }
+.qp-structured-mcq--single { grid-template-columns:minmax(0,1fr); }
 .qp-structured-mcq__option { display:grid; grid-template-columns:7mm minmax(0,1fr); gap:1mm; align-items:start; break-inside:avoid; }
 .qp-structured-mcq__option span { white-space:pre-wrap; overflow-wrap:anywhere; }
 .qp-structured-profile { width:100%; border-collapse:collapse; table-layout:fixed; text-align:left; }

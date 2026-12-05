@@ -34,7 +34,8 @@ export type Subject = SubjectType;
 export enum ExamTerm {
   FIRST = 'First Term Summative',
   SECOND = 'Second Term Summative',
-  THIRD = 'Third Term Summative'
+  THIRD = 'Third Term Summative',
+  SSLC = 'SSLC Exam'
 }
 
 export enum KnowledgeLevel {
@@ -109,14 +110,14 @@ export type QuestionContentType = 'text' | 'match_pairs' | 'profile_table' | 'wo
 export interface MatchPairItem { id: string; text: string; }
 export interface MatchAnswerMapping { leftId: string; rightId: string; }
 export interface ProfileRow { id: string; label: string; value: string; }
-export interface WordSunNode { id: string; text: string; position: number; }
+export interface WordSunNode { id: string; text: string; position: number; isBlank?: boolean; }
 export interface MultipleChoiceOption { id: string; text: string; }
 export interface StructuredQuestionContent {
   type: QuestionContentType;
   matchPairs?: { prompt?: string; leftTitle: string; rightTitle: string; leftItems: MatchPairItem[]; rightItems: MatchPairItem[]; answerMappings: MatchAnswerMapping[] };
   profileTable?: { prompt?: string; rows: ProfileRow[]; bordered: boolean };
   wordSun?: { prompt?: string; centerText: string; nodes: WordSunNode[] };
-  multipleChoice?: { prompt: string; options: MultipleChoiceOption[]; correctOptionId: string; correctOptionIds?: string[] };
+  multipleChoice?: { prompt: string; options: MultipleChoiceOption[]; correctOptionId: string; correctOptionIds?: string[]; selectionMode?: 'single' | 'multiple'; optionsPerLine?: 1 | 2 };
 }
 
 export enum SchoolType {
@@ -171,6 +172,8 @@ export interface BlueprintItem {
   questionType?: QuestionType; // Added new field
   /** Mobile teacher editor mode; optional so older saved blueprints remain compatible. */
   mobileQuestionMode?: 'multiple_choice' | 'match_pairs' | 'choose_statements';
+  /** Same question subtype for internal-choice option B. */
+  mobileQuestionModeB?: 'multiple_choice' | 'match_pairs' | 'choose_statements';
   mobileQuestionTextMode?: 'paragraph' | 'table' | 'list' | 'split_list';
   mobileQuestionTextModeB?: 'paragraph' | 'table' | 'list' | 'split_list';
   questionPrompt?: string;
@@ -285,8 +288,12 @@ export interface Blueprint {
   isLocked?: boolean; // Admin can lock a blueprint
   isHidden?: boolean; // Admin can hide a blueprint from the user
   isConfirmed?: boolean; // User has confirmed the pattern
+  isWeightageConfigured?: boolean; // User has saved weightage config at least once
+  isBlueprintSaved?: boolean; // User has saved the blueprint matrix
+  isQuestionsSaved?: boolean; // User has saved the question paper
   isQuestionConfirmed?: boolean; // User has confirmed the questions
   isAnswerKeyConfirmed?: boolean; // User has confirmed the answer key
+  weightages?: UnitWeightage[]; // User-customized unit weightages for this blueprint
   confirmedReports?: Record<string, boolean>; // Webmaster-confirmed report tabs (report1, report2, report3)
   reportSettings?: ReportSettings; // Global fallback
   perReportSettings?: Record<string, ReportSettings>; // Per report (report1, report2, etc.)
