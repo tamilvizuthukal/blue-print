@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Edit2, Layers, Save, RefreshCw, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
+import { Save, RefreshCw, AlertTriangle, CheckCircle2, Clock, Info, X } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { Blueprint, BlueprintItem, QuestionPaperType, SystemSettings, Discourse, Curriculum } from '../types';
 import { getSettings, getDiscourses, getCurriculum, getDB, initDB, filterCurriculumByTerm } from '../services/db';
@@ -39,6 +39,7 @@ export const QuestionEntryForm = ({
     const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
     const [hasChanges, setHasChanges] = useState(false);
     const [localSaving, setLocalSaving] = useState(false);
+    const [showQuestionInfo, setShowQuestionInfo] = useState(false);
 
     // ─── Answer Key Validation Helpers ─────────────────────────────────────
     const isAnswerOptionFilled = (item: BlueprintItem, isB: boolean) => {
@@ -243,10 +244,11 @@ export const QuestionEntryForm = ({
                 systemSettings={settings}
                 curriculum={curriculum}
                 section={section}
-                sectionItems={sortedItems.filter(sortedItem => sortedItem.sectionId === item.sectionId)}
+                sectionItems={sortedItems.filter(sortedItem => sortedItem.sectionId === item.sectionId || Number(sortedItem.marksPerQuestion) === Number(item.marksPerQuestion))}
                 isAdmin={isAdmin}
                 activeEntryCategory={activeEntryCategory}
                 onChangeEntryCategory={onChangeEntryCategory}
+                desktopCombinedFlow
             />
         );
     };
@@ -254,32 +256,15 @@ export const QuestionEntryForm = ({
     if (!settings) {
         return (
             <div className="bg-white p-6 rounded shadow mt-6">
-                <h2 className="text-xl font-bold text-gray-800 mb-4 border-b pb-2 flex items-center gap-2">
-                    <Edit2 size={24} className="text-blue-600" />
-                    Question & Answer Entry
-                </h2>
                 <p className="text-sm text-gray-500">Loading question editor...</p>
             </div>
         );
     }
 
-    // Helper to format mixed language text (Tamil in TAU-Paalai, English/Numbers in Times New Roman)
-    const formatInstruction = (text: string) => {
-        if (!text) return null;
-        
-        // Regex to identify English alphanumeric parts and punctuation commonly used with them
-        const parts = text.split(/([a-zA-Z0-9.,()\-\/:#]+)/g);
-        
-        return parts.map((part, i) => {
-            if (/^[a-zA-Z0-9.,()\-\/:#]+$/.test(part)) {
-                return <span key={i} className="english-font" style={{ fontFamily: 'Times New Roman, serif' }}>{part}</span>;
-            }
-            return <span key={i} className="tamil-font">{part}</span>;
-        });
-    };
+    const showDesktopAnswerWorkspace = collapseQuestionTabs;
 
     return (
-        <div className="bg-white p-6 rounded shadow mt-6 relative">
+        <div className="bg-white p-3 lg:p-3 rounded-xl shadow-sm mt-2 relative">
             {/* ── Time Validation Alert (Floating Top-Right) ── */}
             <div className={`fixed top-20 right-6 z-[60] transition-all duration-500 transform ${isTimeInvalid ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'}`}>
                 <div className={`flex items-center gap-3 px-4 py-2.5 rounded-2xl shadow-xl border-2 backdrop-blur-md ${totalTime > 90 ? 'bg-rose-50/90 border-rose-200 text-rose-700' : 'bg-amber-50/90 border-amber-200 text-amber-700'}`}>
@@ -309,15 +294,11 @@ export const QuestionEntryForm = ({
                  </div>
             )}
 
-            <div className="flex justify-between items-center mb-6 border-b pb-2">
-                <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-                    <Edit2 size={24} className="text-blue-600" />
-                    Question & Answer Entry
-                </h2>
+            {isReadyToSave && (
                 <button
                     onClick={handleSave}
                     disabled={isCurrentlySaving || !hasChanges}
-                    className={`fixed bottom-6 right-6 w-12 h-12 md:w-14 md:h-14 rounded-full transition-all shadow-2xl flex items-center justify-center group no-print z-[100] 
+                    className={`fixed bottom-6 right-6 w-12 h-12 md:w-14 md:h-14 ${showDesktopAnswerWorkspace ? 'lg:w-auto lg:h-12 lg:px-5 lg:rounded-xl lg:gap-2' : ''} rounded-full transition-all shadow-2xl flex items-center justify-center group no-print z-[100]
                         ${isCurrentlySaving 
                             ? 'bg-blue-600 text-white cursor-wait' 
                             : hasChanges
@@ -339,45 +320,33 @@ export const QuestionEntryForm = ({
                             )}
                         </div>
                     )}
+                    {showDesktopAnswerWorkspace && <span className="hidden lg:inline text-sm font-bold">{isCurrentlySaving ? 'சேமிக்கிறது' : 'விடைகளைச் சேமி'}</span>}
                 </button>
-            </div>
+            )}
 
             {/* Confirmation Status Banner */}
-            <div className="mb-6 p-4 rounded-2xl border transition-all no-print bg-white shadow-sm">
+            {!(activeEntryCategory === 'question' && blueprint.isQuestionConfirmed) && <div className="mb-2.5 p-1.5 rounded-xl border transition-all no-print bg-white shadow-sm">
                 {activeEntryCategory === 'question' ? (
-                    blueprint.isQuestionConfirmed ? (
-                        <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 p-4 rounded-xl text-emerald-800">
-                            <div className="flex items-center gap-3">
-                                <CheckCircle2 className="text-emerald-500 shrink-0" size={24} />
-                                <div>
-                                    <h4 className="font-bold text-sm">Question Paper Confirmed</h4>
-                                    <p className="text-xs opacity-90 mt-0.5">The question paper has been confirmed successfully.</p>
-                                </div>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-xl border ${isQuestionConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                            <div className="flex items-start gap-3">
+                    <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isQuestionConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                            <div className="flex items-start gap-2.5">
                                 {isQuestionConfirmable ? (
-                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5" size={24} />
+                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
                                 ) : (
-                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={24} />
+                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
                                 )}
                                 <div>
-                                    <h4 className="font-bold text-sm">
+                                    <h4 className="font-bold text-xs md:text-sm">
                                         {isQuestionConfirmable 
                                             ? 'Question Paper Ready to Confirm' 
                                             : 'Question Paper Pending Confirmation'
                                         }
                                     </h4>
-                                    {questionValidationErrors.length > 0 ? (
-                                        <ul className="text-xs list-disc list-inside mt-1 space-y-0.5 opacity-90">
+                                    {questionValidationErrors.length > 0 && (
+                                        <ul className="text-xs list-disc list-inside mt-0.5 space-y-0.5 opacity-90">
                                             {questionValidationErrors.map((err, idx) => (
                                                 <li key={idx}>{err}</li>
                                             ))}
                                         </ul>
-                                    ) : (
-                                        <p className="text-xs opacity-90 mt-0.5">All questions have been entered, and the total time is correctly set to 90 minutes.</p>
                                     )}
                                 </div>
                             </div>
@@ -403,42 +372,36 @@ export const QuestionEntryForm = ({
                                     <CheckCircle2 size={14} /> Confirm Question Paper
                                 </button>
                             )}
-                        </div>
-                    )
+                    </div>
                 ) : (
                     blueprint.isAnswerKeyConfirmed ? (
-                        <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 p-4 rounded-xl text-emerald-800">
-                            <div className="flex items-center gap-3">
-                                <CheckCircle2 className="text-emerald-500 shrink-0" size={24} />
-                                <div>
-                                    <h4 className="font-bold text-sm">Answer Key Confirmed</h4>
-                                    <p className="text-xs opacity-90 mt-0.5">Answer key has been confirmed successfully.</p>
-                                </div>
+                        <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 px-3 py-2 rounded-lg text-emerald-800">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle2 className="text-emerald-500 shrink-0" size={18} />
+                                <h4 className="font-bold text-xs md:text-sm">Answer Key Confirmed</h4>
                             </div>
                         </div>
                     ) : (
-                        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-xl border ${isAnswerConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                            <div className="flex items-start gap-3">
+                        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isAnswerConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                            <div className="flex items-start gap-2.5">
                                 {isAnswerConfirmable ? (
-                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5" size={24} />
+                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
                                 ) : (
-                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={24} />
+                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
                                 )}
                                 <div>
-                                    <h4 className="font-bold text-sm">
+                                    <h4 className="font-bold text-xs md:text-sm">
                                         {isAnswerConfirmable 
                                             ? 'Ready to Confirm' 
                                             : 'Pending Confirmation'
                                         }
                                     </h4>
-                                    {answerValidationErrors.length > 0 ? (
-                                        <ul className="text-xs list-disc list-inside mt-1 space-y-0.5 opacity-90">
+                                    {answerValidationErrors.length > 0 && (
+                                        <ul className="text-xs list-disc list-inside mt-0.5 space-y-0.5 opacity-90">
                                             {answerValidationErrors.map((err, idx) => (
                                                 <li key={idx}>{err}</li>
                                             ))}
                                         </ul>
-                                    ) : (
-                                        <p className="text-xs opacity-90 mt-0.5">All answers have been filled out correctly.</p>
                                     )}
                                 </div>
                             </div>
@@ -467,11 +430,11 @@ export const QuestionEntryForm = ({
                         </div>
                     )
                 )}
-            </div>
+            </div>}
 
             {/* Mark Grouping Tabs */}
             {availableMarks.length > 1 && (
-                <div className="flex flex-wrap gap-2 mb-6 border-b pb-4 no-print">
+                <div className={`flex flex-wrap gap-1.5 mb-2.5 border-b pb-2 no-print ${showDesktopAnswerWorkspace ? 'lg:hidden' : ''}`}>
                     {availableMarks.map(mark => {
                         const count = groupedByMarks[mark]?.length || 0;
                         const isActive = activeMark === mark;
@@ -509,38 +472,27 @@ export const QuestionEntryForm = ({
                 </div>
             )}
 
-            {/* Section Instruction */}
-            {activeSection?.instruction && (
-                <div className="mb-4 p-4 bg-amber-50 border-l-4 border-amber-400 rounded-r-lg shadow-sm animate-fade-in group">
-                    <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-center gap-2">
-                            <div className="bg-amber-100 text-amber-700 p-1 rounded">
-                                <Layers size={14} />
-                            </div>
-                            <div className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">SECTION INSTRUCTION</div>
-                        </div>
-                    </div>
-                    <p className="text-[14px] font-bold text-amber-900 leading-relaxed">
-                        {formatInstruction(activeSection.instruction)}
-                    </p>
-                </div>
-            )}
-
             {/* Question Number Tabs */}
             {collapseQuestionTabs && activeMark !== null && (groupedByMarks[activeMark]?.length || 0) > 0 && (
-                <div className="flex flex-wrap items-center gap-2 mb-6 bg-slate-50/80 p-3 rounded-2xl border border-slate-100 no-print">
+                <div className={`flex flex-wrap items-center gap-1.5 mb-2.5 bg-slate-50/80 p-2 rounded-xl border border-slate-100 no-print ${showDesktopAnswerWorkspace ? 'lg:hidden' : ''}`}>
                     <div className="flex flex-wrap gap-1.5">
                         {(groupedByMarks[activeMark] || []).map((item) => {
                             const qNum = questionNumbersMap.get(item.id) || `Q`;
                             const isActive = item.id === activeQuestionId;
+                            const isSaved = !isTextEmpty(item.questionText);
                             return (
                                 <button
                                     key={item.id}
-                                    onClick={() => setActiveQuestionId(item.id)}
+                                    onClick={(e) => {
+                                        setActiveQuestionId(item.id);
+                                        e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                                    }}
                                     className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all duration-150 cursor-pointer border
-                                        ${isActive 
-                                            ? 'bg-blue-600 border-blue-600 text-white shadow-sm scale-105 shadow-blue-100' 
-                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                        ${isActive
+                                            ? 'bg-blue-600 border-blue-700 text-white shadow-md scale-105 ring-2 ring-blue-200'
+                                            : isSaved
+                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                                         }`}
                                 >
                                     Q {qNum}
@@ -551,8 +503,85 @@ export const QuestionEntryForm = ({
                 </div>
             )}
 
-            {/* Question editors: one active tab or the full mark group */}
-            {collapseQuestionTabs && activeItem ? (
+            {/* Desktop answer workspace: persistent navigation beside a focused editor. */}
+            {showDesktopAnswerWorkspace && activeItem ? (
+                <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)] gap-3 items-start">
+                    <aside className="hidden lg:flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden sticky top-3 max-h-[calc(100vh-1.5rem)]">
+                        <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-900">வினாக்கள்</span>
+                            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                                <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                                {blueprint.items.filter(item => isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true))).length}/{blueprint.items.length}
+                            </span>
+                        </div>
+                        <nav className="flex-1 overflow-y-auto p-1.5 space-y-1.5" aria-label="விடை வினாக்கள்">
+                            {availableMarks.map(mark => {
+                                const questions = groupedByMarks[mark] || [];
+                                const markText = mark % 1 === 0.5 ? `${Math.floor(mark)}½` : String(mark);
+                                return (
+                                    <section key={mark}>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setActiveMark(mark);
+                                                if (!questions.some(question => question.id === activeQuestionId)) setActiveQuestionId(questions[0]?.id || null);
+                                            }}
+                                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left transition-colors ${activeMark === mark ? 'text-blue-800 bg-blue-50' : 'text-slate-600 hover:bg-slate-50'}`}
+                                        >
+                                            <span className="text-xs font-bold">{markText} மதிப்பெண்</span>
+                                            <span className="text-[10px] font-semibold text-slate-500">{questions.length} வினா</span>
+                                        </button>
+                                        <div className="mt-1 space-y-1 pl-1">
+                                            {questions.map(item => {
+                                                const isActive = item.id === activeQuestionId;
+                                                const isComplete = isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true));
+                                                const qNum = questionNumbersMap.get(item.id) || 'Q';
+                                                return (
+                                                    <button
+                                                        type="button"
+                                                        key={item.id}
+                                                        onClick={() => { setActiveMark(mark); setActiveQuestionId(item.id); }}
+                                                        aria-current={isActive ? 'page' : undefined}
+                                                        className={`w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl text-left border transition-all ${isActive ? 'border-blue-200 bg-blue-600 text-white shadow-sm' : 'border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50'}`}
+                                                    >
+                                                        <span className={`flex h-7 min-w-7 items-center justify-center rounded-lg text-[11px] font-bold ${isActive ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-700'}`}>{qNum}</span>
+                                                        <span className="min-w-0 flex-1">
+                                                            <span className="block text-xs font-bold">வினா {qNum}</span>
+                                                            <span className={`block mt-0.5 text-[10px] ${isActive ? 'text-blue-100' : 'text-slate-500'}`}>{item.hasInternalChoice ? 'அ / ஆ தேர்வு' : `${item.questionCount} பகுதி`}</span>
+                                                        </span>
+                                                        <span className={`h-2 w-2 shrink-0 rounded-full ${isComplete ? (isActive ? 'bg-emerald-300' : 'bg-emerald-500') : (isActive ? 'bg-white/60' : 'bg-amber-400')}`} title={isComplete ? 'விடை முடிந்தது' : 'விடை தேவை'} />
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </section>
+                                );
+                            })}
+                        </nav>
+                    </aside>
+                    <main className="min-w-0 space-y-2">
+                        <div className="hidden lg:flex items-center justify-between gap-3 px-0.5">
+                            <h3 className="text-base font-bold text-slate-900">வினா {questionNumbersMap.get(activeItem.id) || 'Q'}</h3>
+                            <div className="flex items-center gap-1.5">
+                                <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activeItem.marksPerQuestion} மதிப்பெண்கள்</span>
+                                <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${isAnswerOptionFilled(activeItem, false) && (!activeItem.hasInternalChoice || isAnswerOptionFilled(activeItem, true)) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                                    {isAnswerOptionFilled(activeItem, false) && (!activeItem.hasInternalChoice || isAnswerOptionFilled(activeItem, true)) ? 'விடை முடிந்தது' : 'விடை எழுத வேண்டும்'}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowQuestionInfo(true)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+                                    title="வினா விவரங்கள் (தகவல்)"
+                                >
+                                    <Info size={14} className="text-indigo-600" />
+                                    <span>தகவல்</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div className="animate-fade-in">{renderQuestionRow(activeItem)}</div>
+                    </main>
+                </div>
+            ) : collapseQuestionTabs && activeItem ? (
                 <div className="animate-fade-in">{renderQuestionRow(activeItem)}</div>
             ) : !collapseQuestionTabs && activeMark !== null && (groupedByMarks[activeMark]?.length || 0) > 0 ? (
                 <div className="space-y-5">
@@ -563,6 +592,65 @@ export const QuestionEntryForm = ({
                     No questions found.
                 </div>
             )}
+
+            {showQuestionInfo && activeItem && (() => {
+                const unit = curriculum?.units.find(u => u.id === activeItem.unitId);
+                const subUnit = unit?.subUnits.find(s => s.id === activeItem.subUnitId);
+                const sectionObj = paperType?.sections.find(s => s.id === activeItem.sectionId);
+                const discourseObj = discourses.find(d => d.id === activeItem.discourseId);
+                const isComplete = isAnswerOptionFilled(activeItem, false) && (!activeItem.hasInternalChoice || isAnswerOptionFilled(activeItem, true));
+                const infoRows: [string, string][] = [
+                    ['தேர்வு', blueprint.questionPaperTypeName || '—'],
+                    ['பாடம்', blueprint.subject || '—'],
+                    ['வகுப்பு', String(blueprint.classLevel || '—')],
+                    ['Term', blueprint.examTerm || '—'],
+                    ['Unit', unit?.name || '—'],
+                    ['பாடப்பகுதி', subUnit?.name || '—'],
+                    ['Knowledge Level', activeItem.knowledgeLevel || '—'],
+                    ['Cognitive Process', activeItem.cognitiveProcess || '—'],
+                    ['வினா Type', activeItem.itemFormat || '—'],
+                    ['Question count', String(activeItem.questionCount || 1)],
+                    ['மொத்த மதிப்பெண்', String(activeItem.totalMarks ?? activeItem.marksPerQuestion)],
+                    ['Section', sectionObj?.instruction || sectionObj?.id || '—'],
+                    ['Learning outcome', subUnit?.learningOutcomes || unit?.learningOutcomes || '—'],
+                    ['Discourse', discourseObj?.name || 'தேர்வு செய்யப்படவில்லை'],
+                    ['உறுதி நிலை', isComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்']
+                ];
+                return (
+                    <div className="fixed inset-0 z-[120] flex justify-end bg-slate-900/40 backdrop-blur-[1px] no-print" role="presentation" onClick={() => setShowQuestionInfo(false)}>
+                        <aside className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl border-l border-slate-200" role="dialog" aria-modal="true" aria-label="வினா விவரங்கள்" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 bg-slate-50/70">
+                                <div>
+                                    <span className="text-[10px] font-black uppercase tracking-[0.16em] text-indigo-600">QUESTION DETAILS</span>
+                                    <h3 className="text-lg font-extrabold text-slate-900 mt-0.5">வினா விவரங்கள்</h3>
+                                </div>
+                                <button type="button" onClick={() => setShowQuestionInfo(false)} className="rounded-xl p-2 text-slate-500 hover:bg-slate-200/70" aria-label="மூடு">
+                                    <X size={20} />
+                                </button>
+                            </div>
+                            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                                <div className="flex items-center justify-between rounded-xl bg-indigo-50 px-4 py-3 border border-indigo-100">
+                                    <span className="text-sm font-extrabold text-indigo-900">{questionNumbersMap.get(activeItem.id) || activeItem.qNo || 'வினா'}</span>
+                                    <b className="text-sm font-extrabold text-indigo-700">{activeItem.marksPerQuestion} மதிப்பெண்கள்</b>
+                                </div>
+                                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                                    {infoRows.map(([label, value]) => (
+                                        <div key={label} className="flex items-start justify-between gap-4 px-4 py-2.5 text-xs">
+                                            <span className="font-semibold text-slate-500 shrink-0">{label}</span>
+                                            <strong className="font-bold text-slate-800 text-right break-words">{value}</strong>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="border-t border-slate-100 p-4 bg-slate-50">
+                                <button type="button" onClick={() => setShowQuestionInfo(false)} className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 transition-colors">
+                                    முடிந்தது
+                                </button>
+                            </div>
+                        </aside>
+                    </div>
+                );
+            })()}
         </div>
     );
 };

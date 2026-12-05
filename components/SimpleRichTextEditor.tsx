@@ -6,7 +6,7 @@ import { runSpellCheck, SpellCheckIssue, improveAIText } from '../services/db';
 import GrammarHighlightEditor from './GrammarHighlightEditor';
 import ImageEditorOverlay from './ImageEditorOverlay';
 
-const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = false, onToggleStructured, hideAIButtons = false, hideFormatButton = false, isDarkMode = false, showAIAnalysisButton = false, onAIAnalysis }: any) => {
+const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = false, onToggleStructured, hideAIButtons = false, hideFormatButton = false, isDarkMode = false, showAIAnalysisButton = false, onAIAnalysis, autoGrow = false }: any) => {
     const ref = useRef<HTMLDivElement>(null);
     const [activeImage, setActiveImage] = useState<HTMLImageElement | null>(null);
     const [contextMenu, setContextMenu] = useState<{ x: number, y: number, visible: boolean, target: any }>({ x: 0, y: 0, visible: false, target: null });
@@ -661,7 +661,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
     };
 
     return (
-        <div className={`border rounded-2xl overflow-hidden shadow-sm transition-all duration-200 relative flex-1 min-h-0 flex flex-col h-full ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
+        <div className={`border rounded-2xl overflow-hidden shadow-sm transition-all duration-200 relative ${autoGrow ? 'flex-none h-auto' : 'flex-1 min-h-0 flex flex-col h-full'} ${isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
             <style>{`
                 @keyframes gradientMove {
                     0% { background-position: 0% 50%; }
@@ -739,7 +739,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); handleImageUpload(); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Image"><Image size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); handleInsertTable(); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Table"><TableIcon size={14} /></button>
                 
-                {showAIAnalysisButton && (
+                {showAIAnalysisButton && !hideAIButtons && (
                     <div className="ai-analysis-btn-wrapper">
                         <button
                             type="button"
@@ -757,58 +757,6 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                     </div>
                 )}
                 
-                {!hideAIButtons && (
-                    <>
-                        <div className="w-px h-5 bg-slate-200 mx-1"></div>
-
-                        <button
-                            type="button"
-                            onMouseDown={(e) => { e.preventDefault(); handleSpellCheck(); }}
-                            className="p-1.5 px-3 bg-white hover:bg-violet-50 text-violet-700 hover:text-violet-850 rounded-xl transition-all duration-200 flex items-center gap-1.5 border border-violet-100 shadow-sm active:scale-95 group cursor-pointer"
-                            title="AI Spell Check"
-                        >
-                            <Sparkles size={14} className="group-hover:animate-pulse text-violet-600" />
-                            <span className="text-[10px] font-black whitespace-nowrap uppercase tracking-tighter">AI Spell Check</span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onMouseDown={(e) => { e.preventDefault(); handleImproveText(); }}
-                            className="p-1.5 px-3 bg-white hover:bg-indigo-50 text-indigo-700 hover:text-indigo-850 rounded-xl transition-all duration-200 flex items-center gap-1.5 border border-indigo-100 shadow-sm active:scale-95 group cursor-pointer"
-                            title="AI Text Improve"
-                        >
-                            <Sparkles size={14} className="group-hover:animate-pulse text-indigo-600" />
-                            <span className="text-[10px] font-black whitespace-nowrap uppercase tracking-tighter">AI Text Improve</span>
-                        </button>
-                    </>
-                )}
-                
-                {!hideFormatButton && !hideAIButtons && (
-                    <>
-                        <div className={`w-px h-5 mx-1 ${isDarkMode ? 'bg-slate-700' : 'bg-slate-200'}`}></div>
-
-                        <button
-                            type="button"
-                            onClick={() => {
-                                const newVal = !preservePasteFormat;
-                                setPreservePasteFormat(newVal);
-                                localStorage.setItem('preservePasteFormat', String(newVal));
-                            }}
-                            className={`p-1.5 px-3 rounded-xl transition-all duration-200 flex items-center gap-1.5 border text-xs font-bold active:scale-95 cursor-pointer ${
-                                preservePasteFormat 
-                                    ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 shadow-sm shadow-indigo-100' 
-                                    : isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                            }`}
-                            title={preservePasteFormat ? "Preserve Pasted Format: ON" : "Preserve Pasted Format: OFF"}
-                        >
-                            <ClipboardPaste size={14} className={preservePasteFormat ? "text-white" : "text-slate-400"} />
-                            <span className="text-[10px] font-black whitespace-nowrap uppercase tracking-tighter">
-                                {preservePasteFormat ? 'Format ON' : 'Format OFF'}
-                            </span>
-                        </button>
-                    </>
-                )}
-
                 <div className="w-px h-5 bg-slate-200 mx-1"></div>
 
                 {isAnswerTab && (
@@ -844,12 +792,13 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 value={value}
                 onChange={onChange}
                 placeholder={placeholder}
-                className={`p-4 min-h-[150px] outline-none text-sm prose max-w-none editor-content tamil-font flex-1 h-full overflow-y-auto ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
+                className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-6' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-sm prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
                 onKeyDown={handleKeyDown}
                 onContextMenu={handleContextMenu}
                 onPaste={handlePaste}
                 onDoubleClick={handleDoubleClick}
                 isDarkMode={isDarkMode}
+                autoGrow={autoGrow}
             />
 
             {/* Table Context Menu */}

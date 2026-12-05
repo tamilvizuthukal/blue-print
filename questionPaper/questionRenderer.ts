@@ -243,6 +243,7 @@ export function buildHeaderMeta(blueprint: Partial<Blueprint>, paperCode: string
   let termHeading = `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
   if (term === 'Second Term Summative') termHeading = `இரண்டாம் பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
   if (term === 'Third Term Summative') termHeading = `இறுதிப் பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
+  if (term === 'SSLC Exam') termHeading = `SSLC பொதுத்தேர்வு ${yearStr}`;
 
   const isBT = String(blueprint.subject || '').toUpperCase().includes('BT');
   const subjectTitle = isBT
@@ -384,7 +385,8 @@ export function renderStructuredQuestion(content: any): string {
     const prompt = String(data.prompt || '').trim();
     const labels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
     const options = (data.options || []).map((option: any, index: number) => `<div class="qp-structured-mcq__option"><b>${labels[index] || index + 1})</b><span>${escapeHtml(option.text || '')}</span></div>`).join('');
-    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<div class="qp-structured-mcq">${options}</div>`;
+    const layoutClass = data.optionsPerLine === 1 ? 'qp-structured-mcq qp-structured-mcq--single' : 'qp-structured-mcq';
+    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<div class="${layoutClass}">${options}</div>`;
   }
   if (content.type === 'match_pairs') {
     const data = content.matchPairs || {};

@@ -22,16 +22,22 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
   const subjectEnglish = isAT ? "First Language Paper I" : "First Language Paper II";
   const subjectCode = isAT ? "AT" : "BT";
 
-  // Question Paper code - T prefix
+  const isSSLCExam = blueprint.examTerm === 'SSLC Exam';
+
+  // Question Paper code - S prefix for SSLC Exam, T prefix for Class 8/9/10
   const codeMap: Record<string, string> = {
     '8-AT': '802',  '8-BT': '812',
     '9-AT': '902',  '9-BT': '912',
     '10-AT': '1002', '10-BT': '1012'
   };
   const baseCode = codeMap[`${blueprint.classLevel}-${subjectCode}`] || `${blueprint.classLevel}${isAT ? '02' : '12'}`;
-  const paperCode = `T-${baseCode}`;
+  const paperCode = isSSLCExam
+    ? (isAT ? 'S 3002' : 'S 3011')
+    : `T ${baseCode}`;
   
   const setLetter = (blueprint.setId || 'A').replace(/SET\s+/i, '').trim().charAt(0).toUpperCase();
+  const typeName = (blueprint.questionPaperTypeName || '').trim();
+  const setTypeVal = typeName ? `${setLetter} / ${typeName}` : setLetter;
   
   const classVal = getRomanClass(blueprint.classLevel);
   const termName = blueprint.examTerm || 'First Term Summative';
@@ -47,7 +53,15 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
     boardName?: string; examinationName?: string; examinationYear?: string;
     paperCode?: string; maximumTime?: string; timeAllotted?: string; sections?: string;
   } }).report2Header || {};
-  const report2PaperCode = isAT ? 'S 3002' : 'S 3011';
+  const report2PaperCode = report2Header.paperCode || paperCode;
+  const report2BoardName = report2Header.boardName || '';
+  const examEndYearMatch = yearVal.match(/(\d{2,4})$/);
+  const sslcYear = examEndYearMatch
+    ? (examEndYearMatch[1].length === 2 ? `20${examEndYearMatch[1]}` : examEndYearMatch[1])
+    : '2027';
+  const report2ExamName = report2Header.examinationName || (
+    isSSLCExam ? `SSLC Examination, March ${sslcYear}` : termName
+  );
   const report2TimeAllotted = report2Header.timeAllotted || `${blueprint.items.reduce((total, item) => total + (Number(item.time) || 0), 0)} minutes`;
 
   return (
@@ -92,13 +106,13 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
         fontSize: '11pt', margin: '10px 0', fontFamily: "'Times New Roman', Times, serif"
       }}>
         {[
-          ['Name of the Board', 'Kerala Board of Public Examinations'], ['Class', classVal],
-          ['Name of the Examination', 'SSLC Examination, March 2027'], ['Subject', subjectEnglish],
+          ['Name of the Board', report2BoardName], ['Class', classVal],
+          ['Name of the Examination', report2ExamName], ['Subject', subjectEnglish],
           ['Year of Examination', report2Header.examinationYear || yearVal], ['Maximum Time', report2Header.maximumTime || timeVal],
           ['Question Paper No./Code', report2PaperCode], ['Time Allotted', report2TimeAllotted],
-          ['Sections, if any', report2Header.sections || '']
-        ].map(([label, value], index) => (
-          <div key={label} style={{ display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap', gridColumn: index === 8 ? '1' : undefined }}>
+          ['Sections, if any', report2Header.sections || ''], ['Set / Type', setTypeVal]
+        ].map(([label, value]) => (
+          <div key={label} style={{ display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap' }}>
             <span style={{ fontWeight: 'bold', width: '190px', flexShrink: 0 }}>{label}</span>
             <span style={{ width: '15px', flexShrink: 0 }}>:</span><span>{value}</span>
           </div>
@@ -112,8 +126,11 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
         fontFamily: "'Times New Roman', Times, serif"
       }}>
         {isReport1 ? <>
-        <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'baseline' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap' }}>
           <span style={{ fontWeight: 'bold', width: '100px', flexShrink: 0 }}>Class</span><span style={{ width: '15px', flexShrink: 0 }}>:</span><span>{classVal}</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap' }}>
+          <span style={{ fontWeight: 'bold', width: '100px', flexShrink: 0 }}>Set / Type</span><span style={{ width: '15px', flexShrink: 0 }}>:</span><span>{setTypeVal}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap' }}>
           <span style={{ fontWeight: 'bold', width: '100px', flexShrink: 0 }}>Subject</span><span style={{ width: '15px', flexShrink: 0 }}>:</span><span>{subjectEnglish}</span>

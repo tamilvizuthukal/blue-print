@@ -6,6 +6,9 @@ import AnswerKeyView from './AnswerKeyView';
 import { Report1 } from './Report1';
 import { Report2 } from './Report2';
 import { Report3 } from './Report3';
+import { Report1 as Report1SSLC } from './sslc_report/Report1_sslc';
+import { Report2 as Report2SSLC } from './sslc_report/Report2_sslc';
+import { Report3 as Report3SSLC } from './sslc_report/Report3_sslc';
 import { useReportData } from '../hooks/useReportData';
 
 /**
@@ -214,17 +217,28 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
             )}
 
             <div className="print-content flex flex-col items-center">
-                {(currentTab === 'report1' || currentTab === 'all') && (
-                    <Report1 blueprint={blueprint} data={reportData} />
-                )}
+                {(() => {
+                    const isSSLCExam = blueprint.examTerm === 'SSLC Exam';
+                    const ActiveReport1 = isSSLCExam ? Report1SSLC : Report1;
+                    const ActiveReport2 = isSSLCExam ? Report2SSLC : Report2;
+                    const ActiveReport3 = isSSLCExam ? Report3SSLC : Report3;
+                    return (
+                        <>
+                            {(currentTab === 'report1' || currentTab === 'all') && (
+                                <ActiveReport1 blueprint={blueprint} data={reportData} />
+                            )}
 
-                {(currentTab === 'report2' || currentTab === 'all') && (
-                    <Report2 blueprint={blueprint} data={reportData} />
-                )}
+                            {(currentTab === 'report2' || currentTab === 'all') && (
+                                <ActiveReport2 blueprint={blueprint} data={reportData} />
+                            )}
 
-                {(currentTab === 'report3' || currentTab === 'all') && (
-                    <Report3 blueprint={blueprint} data={reportData} />
-                )}
+                            {(currentTab === 'report3' || currentTab === 'all') && (
+                                <ActiveReport3 blueprint={blueprint} data={reportData} />
+                            )}
+                        </>
+                    );
+                })()}
+
 
                 {(currentTab === 'answerkey' || currentTab === 'all') && (
                     <AnswerKeyView 

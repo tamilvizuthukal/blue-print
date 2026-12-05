@@ -12,7 +12,7 @@ import GrammarHighlightEditor from './GrammarHighlightEditor';
 
 export interface AnswerBlock {
     id: string;
-    type: 'heading' | 'paragraph' | 'bullet' | 'numbered' | 'split-row' | 'multi-column' | 'table' | 'image' | 'formula' | 'quote';
+    type: 'heading' | 'paragraph' | 'bullet' | 'numbered' | 'split-row' | 'split-list' | 'multi-column' | 'table' | 'image' | 'formula' | 'quote';
     content?: string;
     textAlign?: 'left' | 'center' | 'right' | 'justify';
     level?: 1 | 2 | 3;
@@ -21,10 +21,13 @@ export interface AnswerBlock {
     splitColumns?: string[];
     splitSymbol?: string;
     customSymbol?: string;
+    // Split List
+    splitItems?: { id?: string; left: string; right: string; marks?: number }[];
     // Multi Column
     multiColumns?: string[];
     // Table
     tableRows?: string[][]; // rows x cols
+    rowMarks?: (number | string | undefined)[];
     // Image
     imageUrl?: string;
     imageAlt?: string;
@@ -182,13 +185,13 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
             if (existingSplitRow?.customSymbol) {
                 newBlock.customSymbol = existingSplitRow.customSymbol;
             }
+        } else if (type === 'split-list') {
+            newBlock.splitItems = [{ id: Math.random().toString(36).substr(2, 9), left: '', right: '' }];
         } else if (type === 'multi-column') {
             newBlock.multiColumns = ['', ''];
         } else if (type === 'table') {
-            newBlock.tableRows = [
-                ['', ''],
-                ['', '']
-            ];
+            newBlock.tableRows = [['', ''], ['', '']];
+            newBlock.rowMarks = ['', ''];
         }
 
         const newBlocks = [...activeBlocks];
@@ -253,6 +256,8 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
             if (existingSplitRow?.customSymbol) {
                 updated.customSymbol = existingSplitRow.customSymbol;
             }
+        } else if (newType === 'split-list') {
+            updated.splitItems = [{ id: Math.random().toString(36).substr(2, 9), left: block.content || '', right: '' }];
         } else if (newType === 'multi-column') {
             updated.multiColumns = [block.content || '', ''];
         } else if (newType === 'table') {
@@ -610,6 +615,26 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                     </div>
                 );
 
+            case 'split-list':
+                const splitItems = block.splitItems || [{ id: `${block.id}-row-1`, left: '', right: '' }];
+                return (
+                    <div className="w-full min-w-0 rounded-xl border border-slate-100 bg-slate-50/60 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <strong className="text-xs text-slate-600">ஸ்பிளிட் லிஸ்ட்</strong>
+                            <span className="text-[10px] text-slate-400">ஒவ்வொரு வரிக்கும் தனி மதிப்பெண்</span>
+                        </div>
+                        {splitItems.map((item, rowIndex) => (
+                            <div key={item.id || rowIndex} className="grid grid-cols-[1fr_1fr_58px_28px] gap-2 items-center">
+                                <input value={item.left || ''} onChange={e => handleBlockUpdate(index, { splitItems: splitItems.map((entry, i) => i === rowIndex ? { ...entry, left: e.target.value } : entry) })} className="min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs outline-none focus:border-blue-400" placeholder={`இடது ${rowIndex + 1}`}/>
+                                <input value={item.right || ''} onChange={e => handleBlockUpdate(index, { splitItems: splitItems.map((entry, i) => i === rowIndex ? { ...entry, right: e.target.value } : entry) })} className="min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs outline-none focus:border-blue-400" placeholder={`வலது ${rowIndex + 1}`}/>
+                                <input type="text" inputMode="decimal" value={formatDisplayMark(item.marks)} onChange={e => handleBlockUpdate(index, { splitItems: splitItems.map((entry, i) => i === rowIndex ? { ...entry, marks: parseDisplayMark(e.target.value) } : entry) })} className="w-full rounded-lg border border-slate-200 bg-white px-1 py-2 text-xs text-center outline-none focus:border-blue-400" placeholder="மதிப்பெண்" aria-label={`வரிசை ${rowIndex + 1} மதிப்பெண்`}/>
+                                <button type="button" disabled={splitItems.length <= 1} onClick={() => handleBlockUpdate(index, { splitItems: splitItems.filter((_, i) => i !== rowIndex) })} className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30" aria-label="வரிசையை நீக்கு"><Trash2 size={14}/></button>
+                            </div>
+                        ))}
+                        <button type="button" onClick={() => handleBlockUpdate(index, { splitItems: [...splitItems, { id: Math.random().toString(36).substr(2, 9), left: '', right: '' }] })} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:border-blue-300 hover:text-blue-600"><Plus size={13}/> வரிசை சேர்</button>
+                    </div>
+                );
+
             case 'multi-column':
                 const mCols = block.multiColumns || ['', ''];
                 return (
@@ -661,6 +686,7 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                 const tRows = block.tableRows || [['', ''], ['', '']];
                 const rCount = tRows.length;
                 const cCount = tRows[0]?.length || 2;
+                const tableRowMarks = block.rowMarks || tRows.map(() => '');
                 return (
                     <div className="space-y-3 w-full bg-slate-50/30 p-3 rounded-xl border border-slate-100 overflow-x-auto">
                         <div className="flex items-center gap-4 border-b border-slate-100 pb-2">
@@ -669,7 +695,7 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                                 <button
                                     onClick={() => {
                                         const newRows = [...tRows, Array(cCount).fill('')];
-                                        handleBlockUpdate(index, { tableRows: newRows });
+                                        handleBlockUpdate(index, { tableRows: newRows, rowMarks: [...tableRowMarks, ''] });
                                     }}
                                     className="px-2 py-0.5 bg-white border border-gray-200 rounded hover:bg-gray-50 text-[10px] font-bold"
                                 >
@@ -679,7 +705,7 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                                     onClick={() => {
                                         if (rCount <= 1) return;
                                         const newRows = tRows.slice(0, -1);
-                                        handleBlockUpdate(index, { tableRows: newRows });
+                                        handleBlockUpdate(index, { tableRows: newRows, rowMarks: tableRowMarks.slice(0, -1) });
                                     }}
                                     className="px-2 py-0.5 bg-white border border-gray-200 rounded hover:bg-gray-50 text-[10px] font-bold text-red-600 disabled:opacity-50"
                                     disabled={rCount <= 1}
@@ -721,13 +747,16 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                                                     onChange={(e) => {
                                                         const newRows = tRows.map(r => [...r]);
                                                         newRows[rIdx][cIdx] = e.target.value;
-                                                        handleBlockUpdate(index, { tableRows: newRows });
+                                                        handleBlockUpdate(index, { tableRows: newRows, rowMarks: tableRowMarks });
                                                     }}
                                                     className="w-full border-0 p-1.5 text-xs outline-none bg-transparent focus:bg-blue-50/50 rounded"
                                                     placeholder={`Cell...`}
                                                 />
                                             </td>
                                         ))}
+                                        <td className="border border-gray-200 p-1 w-[74px]">
+                                            <input type="text" inputMode="decimal" value={formatDisplayMark(typeof tableRowMarks[rIdx] === 'number' ? tableRowMarks[rIdx] : (parseDisplayMark(String(tableRowMarks[rIdx] ?? ''))))} onChange={e => { const next = [...tableRowMarks]; next[rIdx] = parseDisplayMark(e.target.value); handleBlockUpdate(index, { tableRows: tRows, rowMarks: next }); }} className="w-full border-0 p-1.5 text-[10px] text-center outline-none bg-transparent focus:bg-blue-50/50 rounded" placeholder="மதிப்பெண்" aria-label={`அட்டவணை வரிசை ${rIdx + 1} மதிப்பெண்`}/>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -906,7 +935,7 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                             </div>
 
                             {/* Block Marks Input */}
-                            {showMarks && (
+                            {showMarks && block.type !== 'split-list' && block.type !== 'table' && (
                                 <div className="shrink-0 pt-0.5 self-center flex items-center gap-1">
                                     <input
                                         type="text"
@@ -989,7 +1018,7 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
                                             <div className="border-t border-slate-50 my-1"></div>
                                             <div className="px-2.5 py-1 text-[9px] font-black text-slate-400 uppercase tracking-widest bg-slate-50 select-none">Convert Type</div>
                                             <div className="grid grid-cols-2 gap-0.5 p-1">
-                                                {(['paragraph', 'heading', 'bullet', 'numbered', 'split-row', 'table', 'image'] as const).map(t => (
+                                                {(['paragraph', 'heading', 'bullet', 'numbered', 'split-row', 'split-list', 'table', 'image'] as const).map(t => (
                                                     <button
                                                         key={t}
                                                         onClick={() => convertBlockType(idx, t)}
@@ -1011,7 +1040,7 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
             {/* Quick Add Bar */}
             <div className="bg-slate-50 border-t border-slate-100 px-4 py-3 flex flex-wrap gap-2 items-center justify-center rounded-b-xl">
                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest mr-2 flex items-center gap-1"><Plus size={10}/> Add Block:</span>
-                {(['paragraph', 'heading', 'bullet', 'numbered', 'split-row', 'table', 'image'] as const).map(t => (
+                {(['paragraph', 'bullet', 'numbered', 'split-list', 'table'] as const).map(t => (
                     <button
                         key={t}
                         onClick={() => addBlock(t, activeBlocks.length - 1, 'below')}
@@ -1085,6 +1114,20 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
                 `;
                 break;
 
+            case 'split-list':
+                const splitRows = block.splitItems || [];
+                blockHtml = `
+                    <table class="answer-split-list" style="width:100%; border-collapse:collapse; margin:4px 0; line-height:1.6;">
+                        <tbody>${splitRows.map((item, index) => `
+                            <tr>
+                                <td style="padding:3px 5px; width:44%; vertical-align:top;">${item.left || ''}</td>
+                                <td style="padding:3px 5px; width:44%; vertical-align:top;">${item.right || ''}</td>
+                                <td class="answer-split-list-mark" style="padding:3px 5px; width:12%; text-align:right; white-space:nowrap; vertical-align:top;">${item.marks !== undefined ? `(${fmtMarksStr(item.marks)})` : ''}</td>
+                            </tr>`).join('')}
+                        </tbody>
+                    </table>`;
+                break;
+
             case 'multi-column':
                 const mCols = block.multiColumns || [];
                 blockHtml = `
@@ -1099,13 +1142,14 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
             case 'table':
                 const rows = block.tableRows || [];
                 blockHtml = `
-                    <table style="width: 100%; border-collapse: collapse; border: 1px solid black; margin-top: 6px; margin-bottom: 6px; margin-left: 8px; line-height: 1.6;">
+                    <table class="answer-table-with-marks" style="width: 100%; border-collapse: collapse; border: 1px solid black; margin-top: 6px; margin-bottom: 6px; margin-left: 8px; line-height: 1.6;">
                         <tbody>
-                            ${rows.map(row => `
+                            ${rows.map((row, rowIndex) => `
                                 <tr>
                                     ${row.map(cell => `
                                         <td class="tamil-font" style="border: 1px solid black; padding: 6px; vertical-align: top;">${cell}</td>
                                     `).join('')}
+                                    <td class="answer-table-row-mark" style="border: 1px solid black; padding: 6px; text-align: right; white-space: nowrap; vertical-align: top;">${block.rowMarks?.[rowIndex] !== undefined && block.rowMarks?.[rowIndex] !== '' ? `(${fmtMarksStr(Number(block.rowMarks[rowIndex]))})` : ''}</td>
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -1213,6 +1257,29 @@ const parseElementToBlocks = (el: Element, inheritedMarks?: number): AnswerBlock
             content: el.textContent?.trim() || '',
             marks: inheritedMarks
         }];
+    }
+
+    if (tagName === 'table' && el.classList.contains('answer-split-list')) {
+        const splitItems = Array.from(el.querySelectorAll('tr')).map((tr, index) => {
+            const cells = Array.from(tr.querySelectorAll('td'));
+            const markText = cells[2]?.textContent?.replace(/[()]/g, '').trim() || '';
+            const marks = markText ? parseDisplayMark(markText) : undefined;
+            return { id: `${id()}-${index}`, left: cells[0]?.textContent || '', right: cells[1]?.textContent || '', marks };
+        });
+        return [{ id: id(), type: 'split-list', splitItems: splitItems.length ? splitItems : [{ left: '', right: '' }] }];
+    }
+
+    if (tagName === 'table' && el.classList.contains('answer-table-with-marks')) {
+        const rows: string[][] = [];
+        const rowMarks: (number | undefined)[] = [];
+        el.querySelectorAll('tr').forEach(tr => {
+            const cells = Array.from(tr.querySelectorAll('td, th'));
+            const markCell = cells[cells.length - 1];
+            const markText = markCell?.textContent?.replace(/[()]/g, '').trim() || '';
+            rowMarks.push(markText ? parseDisplayMark(markText) : undefined);
+            rows.push(cells.slice(0, -1).map(cell => cell.textContent || ''));
+        });
+        return [{ id: id(), type: 'table', tableRows: rows.length ? rows : [['', '']], rowMarks }];
     }
 
     if (tagName === 'table') {

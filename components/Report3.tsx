@@ -206,10 +206,12 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                                         
                                         {subIdx === 0 && (
                                             <>
-                                                <td rowSpan={rowCount} className="border border-black p-1 text-left font-bold tamil-font" style={{ fontSize: `${settings.fontSizeTamil || 7}pt`, wordBreak: 'break-word' }}>
-                                                    <span style={{ display: 'inline-block', transform: 'rotate(90deg)', whiteSpace: 'nowrap' }}>
-                                                        {unit.unitNumber}. {unit.unitName}
-                                                    </span>
+                                                <td rowSpan={rowCount} className="border border-black p-1 text-center font-bold tamil-font" style={{ fontSize: `${settings.fontSizeTamil || 7}pt`, verticalAlign: 'middle', textAlign: 'center', wordBreak: 'break-word' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%' }}>
+                                                        <span style={{ display: 'inline-block', writingMode: 'vertical-rl', transform: 'rotate(180deg)', textAlign: 'center', lineHeight: 1.2 }}>
+                                                            {unit.unitNumber}. {unit.unitName}
+                                                        </span>
+                                                    </div>
                                                 </td>
                                                 <td rowSpan={rowCount} className="border border-black" style={contentCellStyle}>
                                                     {unit.learningObjective}

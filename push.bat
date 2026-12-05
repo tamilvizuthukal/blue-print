@@ -4,10 +4,10 @@ if "%commit_msg%"=="" set commit_msg="Update code"
 
 echo Configuring git...
 git config user.email "dsavio83@gmail.com"
-git config user.name "dsavio83"
+git config user.name "dsavio"
 
 echo Configuring destination repository...
-git remote set-url origin https://github.com/dsavio83/SSLC-Blueprint.git
+git remote set-url origin https://github.com/dsavio83/BluePrintGenerator.git
 
 echo Staging changes...
 git add .

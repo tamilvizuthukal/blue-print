@@ -16,7 +16,8 @@ import {
   SystemWord,
   SystemWordsResponse,
   SystemWordsSnapshot,
-  CustomSandhiRule
+  CustomSandhiRule,
+  UnitWeightage
 } from '../types';
 
 import { sortBlueprintItems } from '../utils/reportCalculations';
@@ -663,7 +664,18 @@ export const getAllAccessibleBlueprints = async (userId: string): Promise<Bluepr
 
 // --- Logic Helpers ---
 
-export const getTermConfiguration = (db: DB, term: ExamTerm, subject: SubjectType, classLevel: ClassLevel) => {
+export const getTermConfiguration = (
+  db: DB,
+  term: ExamTerm,
+  subject: SubjectType,
+  classLevel: ClassLevel,
+  customWeightages?: UnitWeightage[]
+) => {
+  if (customWeightages && customWeightages.length > 0) {
+    return customWeightages
+      .map(w => ({ u: Number(w.unitNumber), w: Number(w.percentage) / 100 }))
+      .filter(w => Number.isFinite(w.u) && Number.isFinite(w.w) && w.w > 0);
+  }
   // Mongo may return numeric class levels as strings (the schema uses Mixed),
   // while the UI stores them as numbers. Compare their normalized values so a
   // valid saved config is not mistaken for a missing one during blueprint
@@ -758,82 +770,76 @@ const computeKlTargets = (totalMarks: number): Record<KnowledgeLevel, number> =>
 };
 
 const assignKnowledgeLevels = (items: BlueprintItem[], targets: Record<KnowledgeLevel, number>): boolean => {
+  if (items.length === 0) return true;
   const klOrder = [KnowledgeLevel.BASIC, KnowledgeLevel.AVERAGE, KnowledgeLevel.PROFOUND];
-  
-  // Refined rules: 1M must be BASIC, 3M must be AVERAGE, 6M must be PROFOUND
-  const solve = (idx: number, currentDeficits: Record<string, number>): boolean => {
-    if (idx === items.length) {
-      return Object.values(currentDeficits).every(d => d === 0);
+  const shuffledItems = shuffle(items);
+  const failedStates = new Set<string>();
+
+  const solve = (idx: number, b: number, a: number, p: number): boolean => {
+    if (idx === shuffledItems.length) {
+      return b === 0 && a === 0 && p === 0;
     }
-    
-    const item = items[idx];
-    let allowedKL: KnowledgeLevel[] = [];
-    
-    if (item.marksPerQuestion === 1) {
-      allowedKL = [KnowledgeLevel.BASIC];
-    } else if (item.marksPerQuestion === 3) {
-      allowedKL = [KnowledgeLevel.AVERAGE];
-    } else if (item.marksPerQuestion === 6) {
-      allowedKL = [KnowledgeLevel.PROFOUND];
-    } else {
-      allowedKL = [...klOrder];
-    }
-    
-    // Randomize options each time to ensure different blueprints on reset
-    const options = shuffle(allowedKL);
+    const stateKey = `${idx}|${b}|${a}|${p}`;
+    if (failedStates.has(stateKey)) return false;
+
+    const item = shuffledItems[idx];
+    const mark = item.totalMarks;
+    const options = shuffle(klOrder);
+
     for (const kl of options) {
-      if (currentDeficits[kl] >= item.totalMarks) {
-        currentDeficits[kl] -= item.totalMarks;
-        item.knowledgeLevel = kl;
-        if (item.hasInternalChoice) item.knowledgeLevelB = kl; 
-        
-        if (solve(idx + 1, currentDeficits)) return true;
-        currentDeficits[kl] += item.totalMarks;
-      }
+      const nb = b - (kl === KnowledgeLevel.BASIC ? mark : 0);
+      const na = a - (kl === KnowledgeLevel.AVERAGE ? mark : 0);
+      const np = p - (kl === KnowledgeLevel.PROFOUND ? mark : 0);
+      if (nb < 0 || na < 0 || np < 0) continue;
+
+      item.knowledgeLevel = kl;
+      if (item.hasInternalChoice) item.knowledgeLevelB = kl;
+      if (solve(idx + 1, nb, na, np)) return true;
     }
+
+    failedStates.add(stateKey);
     return false;
   };
 
-  const initialDeficits = { ...targets };
-  const shuffledItems = shuffle(items);
-  
-  const success = solve(0, initialDeficits);
-  
-  if (!success) {
-     // Fallback: Try with tolerance 1, then 2 if absolutely necessary
-     const solveWithTolerance = (idx: number, deficits: Record<string, number>, tolerance: number): boolean => {
-        if (idx === items.length) return Object.values(deficits).every(d => Math.abs(d) <= tolerance);
-        const item = items[idx];
-        let allowed = item.marksPerQuestion === 1 ? [KnowledgeLevel.BASIC] : 
-                      item.marksPerQuestion === 3 ? [KnowledgeLevel.AVERAGE] : 
-                      item.marksPerQuestion === 6 ? [KnowledgeLevel.PROFOUND] : [...klOrder];
-        
-        for (const kl of shuffle(allowed)) {
-          deficits[kl] -= item.totalMarks;
-          item.knowledgeLevel = kl;
-          if (item.hasInternalChoice) item.knowledgeLevelB = kl;
-          if (solveWithTolerance(idx + 1, deficits, tolerance)) return true;
-          deficits[kl] += item.totalMarks;
-        }
-        return false;
-     };
-
-     if (solveWithTolerance(0, { ...targets }, 1)) return true;
-     return solveWithTolerance(0, { ...targets }, 2);
+  if (
+    solve(
+      0,
+      targets[KnowledgeLevel.BASIC] || 0,
+      targets[KnowledgeLevel.AVERAGE] || 0,
+      targets[KnowledgeLevel.PROFOUND] || 0
+    )
+  ) {
+    return true;
   }
-  return true;
+
+  // Fallback only if an exact partition is mathematically impossible for the given mark tokens.
+  const running: Record<KnowledgeLevel, number> = {
+    [KnowledgeLevel.BASIC]: 0,
+    [KnowledgeLevel.AVERAGE]: 0,
+    [KnowledgeLevel.PROFOUND]: 0,
+  };
+  shuffledItems.forEach(item => {
+    const choice = klOrder
+      .slice()
+      .sort((x, y) => (targets[y] - running[y]) - (targets[x] - running[x]))[0];
+    running[choice] += item.totalMarks;
+    item.knowledgeLevel = choice;
+    if (item.hasInternalChoice) item.knowledgeLevelB = choice;
+  });
+  return false;
 };
 
 export const generateBlueprintTemplate = (
   db: DB,
   curriculum: Curriculum,
   term: ExamTerm,
-  paperTypeId: string
+  paperTypeId: string,
+  customWeightages?: UnitWeightage[]
 ): BlueprintItem[] => {
   const paperType = db.questionPaperTypes.find((p: any) => p.id === paperTypeId);
   if (!paperType) throw new Error(`Question paper type not found: ${paperTypeId}`);
 
-  const weightages = getTermConfiguration(db, term, curriculum.subject, curriculum.classLevel);
+  const weightages = getTermConfiguration(db, term, curriculum.subject, curriculum.classLevel, customWeightages);
   if (weightages.length === 0) {
     throw new Error(`Exam weightage configuration not found for class ${curriculum.classLevel}, ${curriculum.subject}, ${term}.`);
   }
@@ -869,7 +875,6 @@ export const generateBlueprintTemplate = (
   }
 
   const items: BlueprintItem[] = [];
-  const usageTracker: Record<string, number> = {};
   const cpList = getAllowedBlueprintCPs();
   let cpIdx = Math.floor(Math.random() * cpList.length);
   const applyInternalChoiceMetadata = (item: BlueprintItem) => {
@@ -883,16 +888,16 @@ export const generateBlueprintTemplate = (
   unitAllocation.forEach(alloc => {
     const shuffledTokens = shuffle(alloc.tokens);
     const subUnitMarkDeficits: Record<string, number> = {};
-    alloc.unit.subUnits.forEach(su => { subUnitMarkDeficits[su.id] = 0; });
+    const shuffledSubUnits = shuffle(alloc.unit.subUnits);
+    shuffledSubUnits.forEach(su => { subUnitMarkDeficits[su.id] = 0; });
     
     shuffledTokens.forEach(token => {
       let subUnitId = 'general';
-      if (alloc.unit.subUnits.length > 0) {
-        // Find subunit with the least marks assigned so far to ensure balanced weightage
-        subUnitId = alloc.unit.subUnits[0].id;
+      if (shuffledSubUnits.length > 0) {
+        subUnitId = shuffledSubUnits[0].id;
         let minMarks = subUnitMarkDeficits[subUnitId] || 0;
         
-        for (const su of alloc.unit.subUnits) {
+        for (const su of shuffledSubUnits) {
           const currentMarks = subUnitMarkDeficits[su.id] || 0;
           if (currentMarks < minMarks) {
             minMarks = currentMarks;
@@ -903,7 +908,6 @@ export const generateBlueprintTemplate = (
       
       subUnitMarkDeficits[subUnitId] = (subUnitMarkDeficits[subUnitId] || 0) + token.mark;
       
-      const hasInternalChoice = false;
 
       const cp = cpList[cpIdx % cpList.length];
       cpIdx++;

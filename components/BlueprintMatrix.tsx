@@ -14,11 +14,10 @@ import {
   Settings,
   Clock,
   Move,
-  Maximize2,
-  Minimize2,
   RotateCw,
-  GripVertical,
   Pencil,
+  GripVertical,
+  ArrowLeft,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import {
@@ -37,6 +36,12 @@ import {
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import { getDiscoursesForBlueprintItem, getDiscoursesForSubject } from '../utils/discourseFilters';
 import { getDB, getTermConfiguration } from '../services/db';
+import { validateUnitWeightages } from '../utils/weightageValidation';
+import {
+  MATRIX_STRATEGY_DATASET,
+  validateMatrixDrop,
+  detectSubUnitOverConcentration,
+} from '../utils/matrixAdvisorDataset';
 
 // ─── Exported Question Number Utility ────────────────────────────────────────
 /**
@@ -492,12 +497,29 @@ function getUnitQuestionCombinations(paperType: PaperType, targetMarks: number) 
 function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculum: Curriculum): ValidationResult {
   const db = getDB();
   if (!db) return failedValidation(0, 'CONFIG_NOT_LOADED', 'Exam configuration data is not loaded.', 'காரணம்: தேர்வு configuration இன்னும் load ஆகவில்லை. பக்கத்தை refresh செய்து மீண்டும் முயற்சிக்கவும்.');
-  const configuredWeightages = getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel);
+  const configuredWeightages = getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel, blueprint.weightages);
   if (configuredWeightages.length === 0) {
     return failedValidation(blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0), 'WEIGHTAGE_CONFIG_MISSING', 'இந்த தேர்வுக்கான weightage configuration கிடைக்கவில்லை.', `காரணம்: ${curriculum.classLevel} வகுப்பு, ${curriculum.subject}, ${blueprint.examTerm} பருவத்திற்கான weightage அமைக்கப்படவில்லை.`);
   }
   if (Math.abs(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) - 1) > 0.000001) {
     return failedValidation(blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0), 'WEIGHTAGE_TOTAL_INVALID', 'Weightage சதவீதங்களின் மொத்தம் 100% ஆக இல்லை.', `காரணம்: தற்போது ${Math.round(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) * 100)}% உள்ளது. Weightage Config-இல் மொத்தத்தை 100% ஆக சரிசெய்யவும்.`);
+  }
+  if (curriculum?.units && curriculum.units.length > 0) {
+    const weightageRuleCheck = validateUnitWeightages({
+      classLevel: blueprint.classLevel,
+      subject: curriculum.subject,
+      examTerm: blueprint.examTerm,
+      units: curriculum.units,
+      weightages: configuredWeightages.map(cw => ({ unitNumber: cw.u, percentage: cw.w * 100 })),
+    });
+    if (!weightageRuleCheck.ok) {
+      return failedValidation(
+        blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0),
+        'WEIGHTAGE_RULE_INVALID',
+        weightageRuleCheck.summary,
+        `காரணம்: ${weightageRuleCheck.reasons.join(' ')} Weightage Config-இல் சதவீதத்தை சரிசெய்யவும்.`
+      );
+    }
   }
   const rawErrors: ValidationError[] = [];
   const items = blueprint.items;
@@ -611,13 +633,27 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
   }
 
   const sectionSummary: ValidationResult['sectionSummary'] = paperType.sections.map(s => {
-    const filled = items.filter(i => i.sectionId === s.id).reduce((acc, i) => acc + i.questionCount, 0);
-    if (items.length > 0 && filled !== s.count) {
+    const sectionItems = items.filter(i => i.sectionId === s.id);
+    const filled = sectionItems.reduce((acc, i) => acc + i.questionCount, 0);
+    const mismatchedItems = sectionItems.filter(i => i.marksPerQuestion !== s.marks);
+    if (mismatchedItems.length > 0) {
       pushError({
-        type: filled > s.count ? 'error' : 'warning',
-        code: `SEC_COUNT_${s.id}`,
-        message: `${s.marks}M பிரிவு: ${filled}/${s.count} வினாக்கள்`,
-        detail: filled > s.count ? 'பிரிவு வரம்பை மீறியுள்ளது.' : 'பிரிவு முழுமையாக நிரப்பப்படவில்லை.',
+        type: 'error',
+        code: `SECTION_MARK_MISMATCH_${s.id}`,
+        message: `${s.marks}M பிரிவில் தவறான மதிப்பெண் வினாக்கள் (${mismatchedItems.map(m => `${m.marksPerQuestion}M`).join(', ')})`,
+        detail: `${s.marks}M பிரிவில் ${s.marks} மதிப்பெண் வினாக்கள் மட்டுமே இருக்க வேண்டும்.`,
+      });
+    }
+    if (items.length > 0 && filled !== s.count) {
+      const filledMarks = sectionItems.reduce((acc, i) => acc + i.totalMarks, 0);
+      const maxMarks = s.marks * s.count;
+      pushError({
+        type: 'error',
+        code: filled > s.count ? `SECTION_CAPACITY_EXCEEDED_${s.id}` : `SECTION_COUNT_SHORTAGE_${s.id}`,
+        message: `${s.marks}M பிரிவு: ${filled}/${s.count} வினாக்கள் (${filledMarks}/${maxMarks}M)`,
+        detail: filled > s.count
+          ? `${s.marks}M பிரிவிற்கான அதிகபட்ச மதிப்பெண் (${maxMarks}M) வரம்பை மீறியுள்ளது.`
+          : `${s.marks}M பிரிவில் இன்னும் ${s.count - filled} வினா(க்கள்) சேர்க்கப்பட வேண்டும்.`,
       });
     }
     return { sectionId: s.id, marks: s.marks, count: s.count, filled };
@@ -789,6 +825,14 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
   const unitTargets: ValidationResult['analytics']['unitTargets'] = [];
   const subUnitTargets: ValidationResult['analytics']['subUnitTargets'] = [];
   let uncoveredSubUnits = 0;
+  detectSubUnitOverConcentration(curriculum, items, blueprint.totalMarks).forEach(alert => {
+    pushError({
+      type: 'warning',
+      code: `SUBUNIT_OVERCONCENTRATED_${alert.subUnitId}`,
+      message: `அலகு ${alert.unitNumber}: "${alert.subUnitName}" — ${alert.sharePct}% அதிக வெய்டேஜ் குவிப்பு (${alert.marks}/${alert.unitTotal}M)`,
+      detail: alert.politeMessage,
+    });
+  });
   const totalSubUnitCount = curriculum.units.reduce((sum, unit) => sum + unit.subUnits.length, 0);
   const idealSubUnitMarks = totalSubUnitCount > 0 ? blueprint.totalMarks / totalSubUnitCount : 0;
   const balancingTolerance = Math.max(...paperType.sections.map(s => s.marks), 2);
@@ -1030,7 +1074,8 @@ export function autoFillBlueprint(
   curriculum: Curriculum,
   totalMarks: number,
   subject?: string,
-  examTerm?: string
+  examTerm?: string,
+  customWeightages?: Blueprint['weightages']
 ): BlueprintItem[] {
   if (!items.length || !paperType || !curriculum) return items;
 
@@ -1052,7 +1097,7 @@ export function autoFillBlueprint(
   const usedUnits = new Set<string>();
   const db = getDB();
   const orWeightages = db && examTerm
-    ? getTermConfiguration(db, examTerm as any, curriculum.subject, curriculum.classLevel)
+    ? getTermConfiguration(db, examTerm as any, curriculum.subject, curriculum.classLevel, customWeightages)
     : [];
   const weightByUnit = new Map(curriculum.units.map(unit => [
     unit.id,
@@ -1114,8 +1159,15 @@ interface ValidationPanelProps {
   onHighlightSubUnit?: (subUnitId: string) => void;
 }
 
+const getStrategyForCode = (code?: string) => {
+  if (!code) return undefined;
+  const matchedKey = Object.keys(MATRIX_STRATEGY_DATASET).find(key => code.startsWith(key));
+  return matchedKey ? MATRIX_STRATEGY_DATASET[matchedKey] : undefined;
+};
+
 const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, onHighlightSubUnit }) => {
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState(true);
+  const [showStrategyGuide, setShowStrategyGuide] = useState(false);
 
   const orIssues = result.errors.filter(e => isOrDistributionError(e) && e.type !== 'info');
   const errors = result.errors.filter(e => e.type === 'error' && !isOrDistributionError(e));
@@ -1124,9 +1176,11 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
   const errorCount = result.errors.filter(e => e.type === 'error').length;
 
   const handleWarningClick = (warning: ValidationError) => {
-    if (!warning.code?.startsWith('SUBUNIT_EMPTY_')) return;
-    const subUnitId = warning.code.replace('SUBUNIT_EMPTY_', '');
-    onHighlightSubUnit?.(subUnitId);
+    if (warning.code?.startsWith('SUBUNIT_EMPTY_')) {
+      onHighlightSubUnit?.(warning.code.replace('SUBUNIT_EMPTY_', ''));
+    } else if (warning.code?.startsWith('SUBUNIT_OVERCONCENTRATED_')) {
+      onHighlightSubUnit?.(warning.code.replace('SUBUNIT_OVERCONCENTRATED_', ''));
+    }
   };
 
   return (
@@ -1168,6 +1222,33 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
         })}
 
         <hr className="border-gray-100" />
+
+        {result.sectionSummary.length > 0 && (
+          <div>
+            <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1.5">பிரிவு & மதிப்பெண் நிலை</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {result.sectionSummary.map(sec => {
+                const secOk = sec.filled === sec.count;
+                const secOver = sec.filled > sec.count;
+                return (
+                  <div
+                    key={sec.sectionId}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between ${
+                      secOk
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : secOver
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    <span>{sec.marks}M</span>
+                    <span>{sec.filled}/{sec.count}Q ({sec.filled * sec.marks}M)</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {Object.keys(result.orStatus).length > 0 && (
           <div>
@@ -1227,6 +1308,11 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
                         <div>
                           <div className="text-xs font-bold text-red-700">{e.message}</div>
                           {e.detail && <div className="text-[10px] text-red-500 mt-0.5">{e.detail}</div>}
+                          {getStrategyForCode(e.code) && (
+                            <div className="text-[10px] text-indigo-700 bg-white/80 rounded px-1.5 py-0.5 mt-1 border border-red-100">
+                              💡 உத்தி: {getStrategyForCode(e.code)!.howToFix}
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1294,13 +1380,36 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
               </>
             )}
 
+            {(errors.length > 0 || orIssues.length > 0 || warnings.length > 0) && (
+              <button
+                onClick={() => onAutoFill?.()}
+                disabled={!onAutoFill}
+                className="w-full py-2 border-2 border-amber-400 bg-amber-50 text-amber-800 text-xs font-bold rounded-lg hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
+              >
+                <RefreshCw size={12} /> Auto-fix Blueprint
+              </button>
+            )}
+
             <button
-              onClick={() => onAutoFill?.()}
-              disabled={!onAutoFill}
-              className="w-full py-2 border-2 border-amber-400 bg-amber-50 text-amber-800 text-xs font-bold rounded-lg hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
+              type="button"
+              onClick={() => setShowStrategyGuide(v => !v)}
+              className="w-full py-1.5 border border-indigo-200 bg-indigo-50/70 text-indigo-700 text-[11px] font-bold rounded-lg hover:bg-indigo-100 transition-colors"
             >
-              <RefreshCw size={12} /> Auto-fix Blueprint
+              {showStrategyGuide ? 'வழிகாட்டி & உத்திகளை மறை' : '💡 வழிகாட்டி & மேம்படுத்தல் உத்திகள்'}
             </button>
+
+            {showStrategyGuide && (
+              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                {Object.values(MATRIX_STRATEGY_DATASET).map(entry => (
+                  <div key={entry.code} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] space-y-0.5">
+                    <div className="font-extrabold text-slate-800">{entry.title}</div>
+                    <div className="text-slate-600"><strong>காரணம்:</strong> {entry.whyItHappens}</div>
+                    <div className="text-indigo-700"><strong>சரிசெய்ய:</strong> {entry.howToFix}</div>
+                    <div className="text-emerald-700"><strong>உத்தி:</strong> {entry.strategy}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1479,6 +1588,7 @@ interface ItemCardProps {
   onTouchPointerUp: (e: React.PointerEvent, item: BlueprintItem, isOptionB?: boolean, onDoubleTap?: () => void) => void;
   mobileGestures?: boolean;
   qNumber?: string;
+  internalChoiceDisabled?: boolean;
 }
 
 const ItemCard: React.FC<ItemCardProps> = ({
@@ -1502,6 +1612,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
   discourses,
   onTouchPointerDown,
   onTouchPointerUp,
+  internalChoiceDisabled = false,
 }) => {
   const activeLevel = renderAsOptionB ? (item.knowledgeLevelB || item.knowledgeLevel) : item.knowledgeLevel;
   const activeCP = renderAsOptionB ? (item.cognitiveProcessB || item.cognitiveProcess) : item.cognitiveProcess;
@@ -1965,20 +2076,22 @@ const ItemCard: React.FC<ItemCardProps> = ({
                   </div>
                 )}
 
-                {/* Internal Choice Toggle */}
+                {/* Internal Choice Toggle (hidden for 1 & 2 marks) */}
+                {item.marksPerQuestion > 2 && (
                 <div className="min-[440px]:col-span-2 flex items-center gap-2 py-1">
                   <input
                     type="checkbox"
                     id={`or-${item.id}`}
                     checked={item.hasInternalChoice}
                     onChange={e => onUpdate(item.id, 'hasInternalChoice', e.target.checked)}
-                    disabled={item.marksPerQuestion === 1}
-                    className="rounded text-indigo-600 focus:ring-indigo-400 border-slate-300 w-4 h-4"
+                    disabled={internalChoiceDisabled}
+                    className="rounded text-indigo-600 focus:ring-indigo-400 border-slate-300 w-4 h-4 disabled:opacity-40 disabled:cursor-not-allowed"
                   />
-                  <label htmlFor={`or-${item.id}`} className="text-xs text-slate-700 font-semibold cursor-pointer">
+                  <label htmlFor={`or-${item.id}`} className={`text-xs font-semibold ${internalChoiceDisabled ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700 cursor-pointer'}`}>
                     Internal Choice (OR — அ / ஆ வினா)
                   </label>
                 </div>
+                )}
 
                 {/* Option B Settings */}
                 {item.hasInternalChoice && (
@@ -2202,7 +2315,6 @@ const ItemCard: React.FC<ItemCardProps> = ({
 
 interface SummaryBarProps {
   result: ValidationResult;
-  totalMarks: number;
   readOnly?: boolean;
   isAdmin?: boolean;
   isConfirmed?: boolean;
@@ -2214,7 +2326,6 @@ interface SummaryBarProps {
 
 const SummaryBar: React.FC<SummaryBarProps> = ({
   result,
-  totalMarks,
   readOnly,
   isAdmin = false,
   isConfirmed = false,
@@ -2223,7 +2334,6 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
   onSave,
   isSaving
 }) => {
-  const filled = result.grandTotal;
   const showActions = !readOnly && (!isConfirmed || isAdmin);
   const showResetAndConfirm = !isConfirmed;
 
@@ -2270,18 +2380,6 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
         </div>
       )}
 
-      <div className="ml-auto flex items-center gap-3 pr-1">
-        <div className="flex items-center gap-1">
-          <Clock size={12} className="text-indigo-600" />
-          <span className="font-black text-[11px] sm:text-xs text-indigo-700">{result.grandTime}m</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <span className="text-gray-500 font-bold uppercase text-[9px] hidden sm:inline">Total:</span>
-          <span className={`font-black text-xs sm:text-sm ${filled === totalMarks ? 'text-green-600' : 'text-red-600'}`}>
-            {filled}/{totalMarks}M
-          </span>
-        </div>
-      </div>
     </div>
   );
 };
@@ -2479,6 +2577,7 @@ interface BlueprintMatrixProps {
   isSaving?: boolean;
   discourses?: Discourse[];
   mobileGestures?: boolean;
+  onBack?: () => void;
 }
 
 export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
@@ -2498,6 +2597,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   isSaving = false,
   discourses = [],
   mobileGestures = false,
+  onBack,
 }) => {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editingOptionBId, setEditingOptionBId] = useState<string | null>(null);
@@ -2509,7 +2609,6 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   // Mobile & Landscape Orientation State
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [dismissedRotateBanner, setDismissedRotateBanner] = useState(false);
   const rootWrapperRef = useRef<HTMLDivElement>(null);
 
@@ -2556,18 +2655,12 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
 
     void tryAutoLockLandscape();
 
-    const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
-
     window.addEventListener('resize', checkViewport);
     window.addEventListener('orientationchange', checkViewport);
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
 
     return () => {
       window.removeEventListener('resize', checkViewport);
       window.removeEventListener('orientationchange', checkViewport);
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
       try {
         const orientationApi = screen.orientation as ScreenOrientation & { unlock?: () => void };
         orientationApi?.unlock?.();
@@ -2575,40 +2668,6 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         // Ignore unlock errors
       }
     };
-  }, []);
-
-  const handleToggleLandscapeFullscreen = useCallback(async () => {
-    try {
-      const orientationApi = screen.orientation as ScreenOrientation & {
-        lock?: (orientation: string) => Promise<void>;
-        unlock?: () => void;
-      };
-
-      if (!document.fullscreenElement) {
-        const targetEl = document.documentElement;
-        if (targetEl.requestFullscreen) {
-          await targetEl.requestFullscreen();
-        }
-        if (orientationApi?.lock) {
-          await orientationApi.lock('landscape');
-        }
-      } else {
-        orientationApi?.unlock?.();
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
-        }
-      }
-    } catch {
-      // Fallback hint if browser restricts orientation API (e.g., iOS Safari)
-      Swal.fire({
-        toast: true,
-        position: 'top',
-        icon: 'info',
-        title: 'சிறந்த பார்வைக்கு உங்கள் மொபைலை லேன்ட்ஸ்கேப் மோடில் திருப்பவும்',
-        showConfirmButton: false,
-        timer: 2600,
-      });
-    }
   }, []);
 
   // Resolve one subject-scoped discourse list at the matrix boundary. Do not
@@ -2631,13 +2690,13 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const columnWidths = useMemo(() => {
     const count = Math.max(sections.length, 1);
     if (isMobileDevice) {
-      const fixedTotal = 26.5; // # (3%) + UNIT (4.5%) + SUB UNIT (14.5%) + M (4.5%)
+      const fixedTotal = 26.5; // # (3%) + UNIT (5.5%) + SUB UNIT (14%) + M (4%)
       const perSection = (100 - fixedTotal) / count; // ~14.7% each for 5 columns
       return {
         num: '3%',
-        unit: '4.5%',
-        subUnit: '14.5%',
-        marks: '4.5%',
+        unit: '5.5%',
+        subUnit: '14%',
+        marks: '4%',
         section: `${perSection.toFixed(2)}%`,
       };
     }
@@ -2665,6 +2724,10 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       );
     }
   }, [blueprint, paperType, curriculum]);
+  const subUnitConcentrationAlerts = useMemo(
+    () => detectSubUnitOverConcentration(curriculum, blueprint.items, blueprint.totalMarks),
+    [curriculum, blueprint.items, blueprint.totalMarks]
+  );
 
   const handleValidatedSave = async () => {
     const blockers = validation.errors.filter(isStrictUnitWeightageError);
@@ -2741,11 +2804,19 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     const item = blueprint.items.find(i => i.id === itemId);
     if (!item) return;
 
-    const isInternalChoice = item.hasInternalChoice || isOptionB;
-    if (isAdmin && isInternalChoice && item.unitId !== unitId) {
+    const dropCheck = validateMatrixDrop({
+      item,
+      isOptionB,
+      targetUnitId: unitId,
+      targetSectionId: sectionId,
+      sections,
+      allItems: blueprint.items,
+    });
+
+    if (!dropCheck.allowed) {
       Swal.fire({
-        title: 'யூனிட் மாற்ற முடியாது!',
-        text: 'கண்டிப்பாக ஆப்ஷன் வினாக்கள் (A & B) ஒரே யூனிட்டில் அமைக்கப்பட வேண்டும். சப்யூனிட்டுகள் மாறலாம், ஆனால் யூனிட் மாறக்கூடாது.',
+        title: dropCheck.title || 'மாற்ற முடியாது!',
+        html: `<div style="text-align:left;font-size:13px;line-height:1.5;"><p>${dropCheck.message}</p>${dropCheck.strategyTip ? `<p style="margin-top:8px;padding:8px;border-radius:8px;background:#eef2ff;color:#3730a3;"><strong>💡 உத்தி:</strong> ${dropCheck.strategyTip}</p>` : ''}</div>`,
         icon: 'warning',
         confirmButtonColor: '#4f46e5',
         confirmButtonText: 'சரி',
@@ -2759,8 +2830,26 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       onUpdateItem(itemId, 'subUnitIdB', subUnitId);
     } else {
       onMoveItem(itemId, unitId, sectionId, subUnitId);
+      const simulatedItems = blueprint.items.map(i =>
+        i.id === itemId ? { ...i, unitId, sectionId, subUnitId } : i
+      );
+      const targetAlert = detectSubUnitOverConcentration(curriculum, simulatedItems, blueprint.totalMarks).find(
+        a => a.subUnitId === subUnitId
+      );
+      if (targetAlert) {
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'info',
+          title: `துணைப்பாட சமநிலை குறிப்பு (அலகு ${targetAlert.unitNumber})`,
+          text: targetAlert.politeMessage,
+          showConfirmButton: false,
+          timer: 5000,
+          timerProgressBar: true,
+        });
+      }
     }
-  }, [readOnly, blueprint.items, isAdmin, onUpdateItem, onMoveItem]);
+  }, [readOnly, blueprint.items, sections, curriculum, onUpdateItem, onMoveItem]);
 
   const handleDrop = useCallback((e: React.DragEvent, unitId: string, subUnitId: string, sectionId: string) => {
     if (readOnly) return;
@@ -2943,6 +3032,13 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
 
   const handleHighlightSubUnit = useCallback((subUnitId: string) => {
     setHighlightedSubUnitId(subUnitId);
+    window.requestAnimationFrame(() => {
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(subUnitId) : subUnitId;
+      const row = document.querySelector(`[data-subunit-row="${escaped}"]`);
+      if (row instanceof HTMLElement) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -2994,75 +3090,21 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         document.body
       )}
 
-      {/* Mobile Landscape Prompt Banner (shown if still in portrait on mobile) */}
-      {isMobileDevice && isPortrait && !dismissedRotateBanner && (
-        <div className="no-print flex items-center justify-between gap-2 bg-indigo-600 text-white px-3 py-2 rounded-xl shadow-md text-[11px]">
-          <div className="flex items-center gap-2 min-w-0">
-            <RotateCw size={15} className="shrink-0 animate-spin" style={{ animationDuration: '4s' }} />
-            <span className="font-semibold leading-tight">
-              ஒன்-லுக் பார்வைக்கு லேன்ட்ஸ்கேப் மோடிற்கு மாற்றவும்
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleToggleLandscapeFullscreen}
-              className="bg-white text-indigo-700 font-extrabold px-2.5 py-1 rounded-lg text-[10px] shadow-xs active:scale-95"
-            >
-              Landscape
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissedRotateBanner(true)}
-              className="p-1 text-indigo-100 hover:text-white"
-              aria-label="Dismiss"
-            >
-              <X size={14} />
-            </button>
-          </div>
+      {onBack && (
+        <div className="no-print flex justify-end mb-1">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 border border-gray-200 text-[11px] font-semibold transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={12} />
+            <span>Back</span>
+          </button>
         </div>
       )}
 
-      {/* Compact Header + Mobile Landscape Fullscreen Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <h2 className="text-sm sm:text-lg font-black uppercase tracking-wider border-b-2 border-slate-900 pb-0.5">
-            Blue Print
-          </h2>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-xs font-bold text-slate-600">
-            <span>Class: {blueprint.classLevel}</span>
-            <span>· {blueprint.subject}</span>
-            {blueprint.examTerm && <span>· {blueprint.examTerm}</span>}
-            <span>· Set {blueprint.setId || 'A'}</span>
-            <span className="text-indigo-700">· {blueprint.totalMarks}M</span>
-          </div>
-        </div>
-
-        {/* Mobile / Compact View Controls */}
-        <div className="no-print flex items-center gap-1.5">
-          {!readOnly && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-slate-500 bg-slate-100 px-2 py-1 rounded-lg font-medium">
-              <GripVertical size={11} /> Drag · <Pencil size={10} /> Edit
-            </span>
-          )}
-          {isMobileDevice && (
-            <button
-              type="button"
-              onClick={handleToggleLandscapeFullscreen}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold hover:bg-slate-800 active:scale-95 transition-all"
-              title="லேன்ட்ஸ்கேப் முழுத்திரை"
-            >
-              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-              <span>{isFullscreen ? 'Exit' : 'Landscape'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Compact Summary Bar */}
       <SummaryBar
         result={validation}
-        totalMarks={blueprint.totalMarks}
         readOnly={readOnly}
         isAdmin={isAdmin}
         isConfirmed={blueprint.isConfirmed}
@@ -3076,8 +3118,34 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       <div className="flex flex-col xl:flex-row gap-3 items-start w-full">
         {/* Left: Fit-to-Screen One-Look Matrix Table + Collapsible Summaries */}
         <div className="w-full xl:flex-1 flex flex-col gap-3 min-w-0">
+          {subUnitConcentrationAlerts.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/85 p-3 shadow-2xs space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900">
+                <AlertTriangle size={15} className="text-amber-600 shrink-0" />
+                <span>துணைப்பாட மதிப்பெண் சமநிலை அறிவுரை (தாழ்மையான வேண்டுகோள்)</span>
+              </div>
+              <div className="space-y-1.5">
+                {subUnitConcentrationAlerts.map(alert => (
+                  <div
+                    key={alert.subUnitId}
+                    className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-amber-200/80 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-950"
+                  >
+                    <span className="leading-snug">{alert.politeMessage}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleHighlightSubUnit(alert.subUnitId)}
+                      className="shrink-0 px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] border border-amber-300 transition"
+                    >
+                      பகுதியைக் காட்டு
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div
-            className="w-full overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-sm custom-scrollbar"
+            className="w-full overflow-x-auto border border-slate-200/90 rounded-2xl bg-white shadow-sm custom-scrollbar"
             id="matrix-scroll-container"
           >
             <table className="w-full text-[10px] border-collapse border border-slate-300 table-fixed">
@@ -3120,8 +3188,9 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                         return (
                           <tr
                             key={subUnit.id}
+                            data-subunit-row={subUnit.id}
                             className={`group/row transition-colors ${
-                              highlightedSubUnitId === subUnit.id ? 'bg-red-100 ring-1 ring-red-300' : 'hover:bg-slate-50/80'
+                              highlightedSubUnitId === subUnit.id ? 'bg-amber-100/90 ring-2 ring-inset ring-amber-400' : 'hover:bg-slate-50/80'
                             }`}
                           >
                             {sIdx === 0 && (
@@ -3139,11 +3208,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                 onClick={() => showFullSubUnitName(`Unit ${unit.unitNumber} (${unitPct}%)`, unit.name)}
                                 className="border border-slate-200 p-0.5 text-center bg-white align-middle cursor-pointer overflow-hidden"
                               >
-                                <div className="flex flex-col items-center justify-center gap-0.5 overflow-hidden">
-                                  <div className="font-black text-indigo-800 [writing-mode:vertical-rl] rotate-180 max-h-[68px] overflow-hidden text-ellipsis whitespace-nowrap text-[8px] sm:text-[9px] uppercase tracking-tight">
+                                <div className="flex flex-col items-center justify-center gap-0.5 w-full overflow-hidden">
+                                  <div className="font-bold sm:font-black text-indigo-800 [writing-mode:vertical-rl] rotate-180 max-h-[76px] sm:max-h-[88px] overflow-hidden text-ellipsis whitespace-nowrap text-[9px] sm:text-[10.5px] leading-none tracking-tight">
                                     {unit.name}
                                   </div>
-                                  <div className="text-[7px] font-black text-indigo-600 bg-indigo-50 px-1 rounded leading-tight">
+                                  <div className="text-[6px] sm:text-[7px] font-black text-indigo-600 bg-indigo-50 px-0.5 sm:px-1 rounded leading-tight max-w-full truncate">
                                     {unitPct}%
                                   </div>
                                 </div>
@@ -3158,7 +3227,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                             >
                               <div className="flex flex-col gap-0.5 min-w-0">
                                 <div
-                                  className="text-slate-700 font-semibold text-[8.5px] sm:text-[10px] leading-tight tamil-font overflow-hidden"
+                                  className="text-slate-700 font-semibold !text-[12px] leading-[1.2] tamil-font overflow-hidden"
                                   style={{
                                     display: '-webkit-box',
                                     WebkitLineClamp: 2,
@@ -3177,7 +3246,16 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                         style={{ width: `${Math.min(subPct, 100)}%` }}
                                       />
                                     </div>
-                                    <span className="text-[7px] font-black text-indigo-600 bg-indigo-50 px-1 rounded leading-tight shrink-0">
+                                    <span
+                                      className={`text-[7px] font-black px-1 rounded leading-tight shrink-0 ${
+                                        subUnitConcentrationAlerts.some(a => a.subUnitId === subUnit.id)
+                                          ? 'text-amber-800 bg-amber-100 border border-amber-300'
+                                          : 'text-indigo-600 bg-indigo-50'
+                                      }`}
+                                      title={
+                                        subUnitConcentrationAlerts.find(a => a.subUnitId === subUnit.id)?.politeMessage
+                                      }
+                                    >
                                       {subPct}%
                                     </span>
                                   </div>
@@ -3216,7 +3294,18 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                 >
                                   <div className="space-y-1 relative min-h-[2rem] h-full flex flex-col justify-between">
                                     <div className="space-y-1">
-                                      {cellItems.map(item => (
+                                      {cellItems.map(item => {
+                                        const usedInSection = blueprint.items
+                                          .filter(i => i.sectionId === section.id && i.hasInternalChoice)
+                                          .reduce((acc, i) => acc + (i.questionCount || 1), 0);
+                                        const isChoiceDisabled =
+                                          item.marksPerQuestion <= 2 ||
+                                          (!item.hasInternalChoice && (
+                                            section.optionCount > 0
+                                              ? usedInSection >= section.optionCount
+                                              : blueprint.items.some(i => i.marksPerQuestion === item.marksPerQuestion && i.hasInternalChoice)
+                                          ));
+                                        return (
                                         <div key={item.id} className="relative">
                                           <ItemCard
                                             item={item}
@@ -3231,6 +3320,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                             isActive={activeOptionGroupId === item.id}
                                             isDragging={draggingItemId === item.id}
                                             qNumber={questionNumbersMap.get(item.id)}
+                                            internalChoiceDisabled={isChoiceDisabled}
                                             onEdit={() => setEditingItemId(item.id)}
                                             onClose={() => setEditingItemId(null)}
                                             onToggleActive={() => setActiveOptionGroupId(prev => (prev === item.id ? null : item.id))}
@@ -3241,7 +3331,8 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                             onDragEnd={handleDragEnd}
                                           />
                                         </div>
-                                      ))}
+                                        );
+                                      })}
                                       {optionBItems.map(item => (
                                         <div key={`${item.id}-option-b`} className="relative">
                                           <ItemCard
