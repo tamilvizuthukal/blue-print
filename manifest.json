@@ -2,9 +2,9 @@
   "name": "Blueprint Generator",
   "short_name": "Blueprint",
   "start_url": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "portrait",
-  "theme_color": "#2563eb",
+  "theme_color": "#ffffff",
   "background_color": "#ffffff",
   "icons": [
     {
