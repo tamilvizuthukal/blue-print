@@ -63,8 +63,8 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
             {/* Main Login Card Form Container */}
             <div className="bg-white/95 backdrop-blur-md p-6 sm:p-8 md:p-10 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-md border border-white/80 z-10 my-auto">
                 <div className="text-center mb-6 sm:mb-8">
-                    <div className="w-20 h-20 sm:w-24 sm:h-24 bg-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md overflow-hidden border border-gray-100">
-                        <img src="/img/logo.png" alt="Logo" className="w-full h-full object-contain p-1" />
+                    <div className="w-20 h-20 sm:w-24 sm:h-24 bg-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md overflow-hidden border border-gray-100 p-1">
+                        <img src="/img/Logo_512.png" alt="Logo" className="w-full h-full object-cover rounded-xl" />
                     </div>
                     <h1 className="text-2xl sm:text-3xl font-black bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600 tracking-tight">
                         Blueprint Generator

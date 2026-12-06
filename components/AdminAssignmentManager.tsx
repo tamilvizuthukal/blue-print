@@ -117,8 +117,13 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(6);
 
+    const activeAssignedPapers = React.useMemo(
+        () => assignedPapers.filter(bp => isBlueprintExamActive(bp, managedExams)),
+        [assignedPapers, managedExams]
+    );
+
     const filteredAssignments = React.useMemo(() => {
-        let filtered = [...assignedPapers];
+        let filtered = [...activeAssignedPapers];
         
         if (selectedClass && selectedClass !== 'all') {
             filtered = filtered.filter(bp => String(bp.classLevel) === selectedClass);
@@ -506,27 +511,32 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     }, [managedExams]);
     const availableExamSelections = React.useMemo(() => {
         const selections = new Map<string, { key: string; examTerm: string; academicYear: string }>();
-        assignedPapers.forEach(bp => {
+        activeAssignedPapers.forEach(bp => {
             if (!bp.examTerm) return;
             const academicYear = normalizeAcademicYear(bp.academicYear || getCurrentAcademicYear());
             const key = getExamSelectionKey(bp.examTerm, academicYear);
             selections.set(key, { key, examTerm: bp.examTerm, academicYear });
         });
-        const defaultSelection = getDefaultExamSelection();
-        const defaultKey = getExamSelectionKey(defaultSelection.examTerm, defaultSelection.academicYear);
-        if (!selections.has(defaultKey)) {
-            selections.set(defaultKey, {
-                key: defaultKey,
-                examTerm: defaultSelection.examTerm,
-                academicYear: defaultSelection.academicYear
-            });
-        }
+        managedExams.filter(e => e.isActive).forEach(exam => {
+            const academicYear = normalizeAcademicYear(exam.academicYear || getCurrentAcademicYear());
+            const key = getExamSelectionKey(exam.examTerm, academicYear);
+            if (!selections.has(key)) {
+                selections.set(key, { key, examTerm: exam.examTerm, academicYear });
+            }
+        });
         const termOrder = new Map(termOptions.map((term, index) => [term, index]));
         return Array.from(selections.values()).sort((a, b) => {
             const yearOrder = b.academicYear.localeCompare(a.academicYear, undefined, { numeric: true });
-            return yearOrder || (termOrder.get(a.examTerm) ?? 99) - (termOrder.get(b.examTerm) ?? 99);
+            return yearOrder || (termOrder.get(a.examTerm as ExamTerm) ?? 99) - (termOrder.get(b.examTerm as ExamTerm) ?? 99);
         });
-    }, [assignedPapers, termOptions]);
+    }, [activeAssignedPapers, managedExams, termOptions]);
+
+    useEffect(() => {
+        if (selectedExam === 'all' || availableExamSelections.length === 0) return;
+        if (!availableExamSelections.some(sel => sel.key === selectedExam)) {
+            setSelectedExam(availableExamSelections[0].key);
+        }
+    }, [availableExamSelections, selectedExam]);
     // Set options stored as 'SET A', 'SET B', etc. to match the blueprint setId format
     const setOptions = [
         { value: 'SET A', label: 'SET A' },

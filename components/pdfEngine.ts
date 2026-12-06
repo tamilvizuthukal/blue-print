@@ -202,7 +202,7 @@ export const generateCoverHeader = (bp: Blueprint, paperCode?: string) => {
             <div style="background-color: #000; color: #fff; padding: 6px 14px; font-family: 'Times New Roman', serif; font-weight: bold; font-size: 1.1em; border-radius: 4px; min-width: 60px; text-align: center;">${paperCode || ''}</div>
         </div>
         <div style="display: flex; justify-content: center; align-items: center; position: relative; z-index: 10000;">
-            <h1 style="font-weight: bold; font-size: 1.7em; margin: 0; letter-spacing: 0.5px; font-family: 'TAU-Paalai', serif; white-space: nowrap;">சமக்ர சிக்ஷா கேரளம்</h1>
+            <h1 style="font-weight: bold; font-size: 1.7em; margin: 0; letter-spacing: 0.5px; font-family: 'TAU-Paalai', serif; white-space: nowrap;">சமக்ர சிக்\u200Cஷா கேரளம்</h1>
         </div>
         <div style="margin-top: 15px; position: relative; z-index: 10000;">
             <h2 style="font-size: 1.2em; font-weight: bold; margin: 0; font-family: 'TAU-Paalai', serif;">${termHeading}</h2>

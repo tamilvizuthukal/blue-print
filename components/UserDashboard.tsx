@@ -1444,8 +1444,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                             </button>
                         )}
                         <div className="ud-logo">
-                            <div className="ud-logo-icon" style={{ background: 'transparent' }}>
-                                <img src="/img/logo.png" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                            <div className="ud-logo-icon" style={{ background: '#ffffff', overflow: 'hidden', borderRadius: '10px', padding: '2px' }}>
+                                <img src="/img/Logo_512.png" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }} />
                             </div>
                             Blueprint Generator
                         </div>

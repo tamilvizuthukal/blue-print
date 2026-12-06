@@ -83,7 +83,8 @@ const blueprintSchema = new mongoose.Schema({
   isAdminAssigned: { type: Boolean, default: false },
   massViewHeader: String,
   reportSettings: mongoose.Schema.Types.Mixed,
-  perReportSettings: mongoose.Schema.Types.Mixed
+  perReportSettings: mongoose.Schema.Types.Mixed,
+  questionPaperLayout: mongoose.Schema.Types.Mixed
 }, schemaOptions);
 
 const paperTypeSchema = new mongoose.Schema({

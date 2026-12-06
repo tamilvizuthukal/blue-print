@@ -377,8 +377,8 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                 <div className="flex flex-col h-full overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
                     <div className={`p-5 sm:p-6 flex items-center justify-between transition-all duration-300 ${isDesktopCollapsed ? 'lg:flex-col lg:gap-4 lg:px-4' : ''}`}>
                         <div className={`flex items-center gap-3 ${isDesktopCollapsed ? 'lg:flex-col lg:gap-2' : ''}`}>
-                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-lg shadow-indigo-100 overflow-hidden border border-gray-50 shrink-0">
-                                <img src="/img/logo.png" alt="Logo" className="w-full h-full object-contain" />
+                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-lg shadow-indigo-100 overflow-hidden border border-gray-50 shrink-0 p-0.5">
+                                <img src="/img/Logo_512.png" alt="Logo" className="w-full h-full object-cover rounded-[10px]" />
                             </div>
                             <div className={`transition-all duration-300 ${isDesktopCollapsed ? 'lg:hidden' : 'block'}`}>
                                 <h1 className="font-black text-gray-900 tracking-tight leading-none">
@@ -413,8 +413,8 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                                         setViewingBlueprint(null);
                                     }}
                                     className={`
-                                        w-full min-h-[44px] flex items-center rounded-xl transition-all duration-200 group relative
-                                        ${isDesktopCollapsed ? 'lg:justify-center lg:px-0 lg:py-3' : 'px-3.5 py-2.5 gap-3'}
+                                        w-full min-h-[44px] flex items-center px-4 py-2.5 gap-3.5 rounded-xl transition-all duration-200 group relative
+                                        ${isDesktopCollapsed ? 'lg:justify-center lg:px-0 lg:py-3 lg:gap-0' : ''}
                                         ${isActive
                                             ? 'bg-indigo-50 text-indigo-700 shadow-xs' 
                                             : 'text-gray-600 hover:bg-slate-50 hover:text-gray-900'}
@@ -422,12 +422,12 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                                     title={isDesktopCollapsed ? item.label : undefined}
                                 >
                                     {isActive && (
-                                        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-indigo-600 rounded-r-full" />
+                                        <div className={`absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-indigo-600 rounded-r-full ${isDesktopCollapsed ? 'lg:left-0' : ''}`} />
                                     )}
                                     <Icon size={18} className={`${isActive ? 'text-indigo-600' : 'text-gray-400 group-hover:text-gray-600'} shrink-0`} />
-                                    <span className={`text-sm ${isActive ? 'font-black' : 'font-bold'} transition-all duration-300 ${isDesktopCollapsed ? 'lg:hidden' : 'block'}`}>{item.label}</span>
-                                    {isActive && !isDesktopCollapsed && (
-                                        <div className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
+                                    <span className={`text-sm ${isActive ? 'font-black' : 'font-bold'} transition-all duration-300 truncate ${isDesktopCollapsed ? 'lg:hidden' : 'block'}`}>{item.label}</span>
+                                    {isActive && (
+                                        <div className={`ml-auto w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse shrink-0 ${isDesktopCollapsed ? 'lg:hidden' : ''}`} />
                                     )}
                                 </button>
                             );
@@ -502,7 +502,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
 
                 {/* Scrollable Body */}
                 <main className="flex-1 min-w-0 overflow-y-auto custom-scrollbar bg-[#f4f5f9] lg:bg-[#f8fafc] overscroll-y-contain">
-                    <div className={`${activeTab === 'consolidated' ? 'w-full h-full' : viewingBlueprint ? 'max-w-7xl mx-auto sm:p-4 lg:p-10 p-0.5' : 'max-w-7xl mx-auto p-3 sm:p-5 lg:p-10 pb-[calc(20px+env(safe-area-inset-bottom))] lg:pb-10'}`}>
+                    <div className={`${activeTab === 'consolidated' ? 'w-full min-h-full' : viewingBlueprint ? 'max-w-7xl mx-auto sm:p-4 lg:p-10 p-0.5' : 'max-w-7xl mx-auto p-3 sm:p-5 lg:p-10 pb-[calc(20px+env(safe-area-inset-bottom))] lg:pb-10'}`}>
                         {renderContent()}
                     </div>
                 </main>

@@ -12,6 +12,7 @@ import {
 import { runBulkExportAndMerge } from '../services/pdfExportService';
 import Swal from 'sweetalert2';
 import { Blueprint, User } from '../types';
+import { getExamSelectionKey } from '../utils/examSelection';
 
 interface AdminDashboardProps {
     user: User;
@@ -151,7 +152,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                 if (blueprintsData.length > 0) {
                     const sorted = [...blueprintsData].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
                     const latest = sorted[0];
-                    setSelectedFilter(`${latest.examTerm}|${latest.academicYear || getCurrentAcademicYear()}`);
+                    setSelectedFilter(getExamSelectionKey(latest.examTerm, latest.academicYear || getCurrentAcademicYear()));
                 }
             } catch (err) {
                 console.error("Failed to load dashboard stats:", err);
@@ -189,7 +190,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
         const options = new Set<string>();
         allBlueprints.forEach(bp => {
             const year = bp.academicYear || getCurrentAcademicYear();
-            options.add(`${bp.examTerm}|${year}`);
+            options.add(getExamSelectionKey(bp.examTerm, year));
         });
         return Array.from(options).sort();
     }, [allBlueprints]);
@@ -197,8 +198,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
     const counts = React.useMemo(() => {
         let filtered = [...allBlueprints];
         if (selectedFilter && selectedFilter !== 'all') {
-            const [term, year] = selectedFilter.split('|');
-            filtered = filtered.filter(bp => bp.examTerm === term && (bp.academicYear || getCurrentAcademicYear()) === year);
+            filtered = filtered.filter(bp => getExamSelectionKey(bp.examTerm, bp.academicYear || getCurrentAcademicYear()) === selectedFilter);
         }
         if (selectedClass && selectedClass !== 'all') {
             filtered = filtered.filter(bp => String(bp.classLevel) === selectedClass);

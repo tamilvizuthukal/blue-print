@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Swal from 'sweetalert2';
-import { Check, Copy, FileText, Download, FileDown } from 'lucide-react';
-import { getBlueprints, getQuestionPaperTypes, getUsers, saveBlueprint } from '../services/db';
-import { Blueprint, QuestionPaperType, User } from '../types';
+import { Check, Copy, FileText, Download, FileDown, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { getBlueprints, getQuestionPaperTypes, getUsers, saveBlueprint, getManagedExams, isBlueprintExamActive } from '../services/db';
+import { Blueprint, ManagedExam, QuestionPaperType, User } from '../types';
 import { buildFullQuestionPaperHTML } from './pdfEngine';
 import { buildMeasuredQuestionPaperDocument } from '../questionPaper/questionPaperDocument';
 import type { QuestionPaperDocument } from '../questionPaper/questionPaperDocument';
@@ -19,6 +19,7 @@ const AdminQuestionConsolidator = () => {
     const [statusFilter, setStatusFilter] = useState<'all' | 'confirmed' | 'unconfirmed'>('all');
     const [paperTypes, setPaperTypes] = useState<QuestionPaperType[]>([]);
     const [users, setUsers] = useState<User[]>([]);
+    const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
     const [selectedExamKey, setSelectedExamKey] = useState('');
     const [selectedBlueprintId, setSelectedBlueprintId] = useState('');
     const [copied, setCopied] = useState(false);
@@ -27,11 +28,29 @@ const AdminQuestionConsolidator = () => {
     const [workingText, setWorkingText] = useState('');
     const [questionPaperLayoutDraft, setQuestionPaperLayoutDraft] = useState<Record<string, any>>({});
     const [massViewDocument, setMassViewDocument] = useState<QuestionPaperDocument | null>(null);
+    const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+    const templateMenuRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (!templateMenuOpen) return;
+        const handleOutsideClick = (event: MouseEvent) => {
+            if (templateMenuRef.current && !templateMenuRef.current.contains(event.target as Node)) {
+                setTemplateMenuOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutsideClick);
+        return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }, [templateMenuOpen]);
+
+    const activeRawBlueprints = useMemo(
+        () => rawBlueprints.filter(bp => isBlueprintExamActive(bp, managedExams)),
+        [rawBlueprints, managedExams]
+    );
 
     const blueprints = useMemo(() => {
-        // Group all raw blueprints by key first to aggregate all teachers (owners)
+        // Group all active raw blueprints by key first to aggregate all teachers (owners)
         const groups: Record<string, Blueprint[]> = {};
-        rawBlueprints.forEach(bp => {
+        activeRawBlueprints.forEach(bp => {
             const academicYear = normalizeAcademicYear(bp.academicYear || getDefaultExamSelection().academicYear);
             const key = `${bp.classLevel}-${bp.subject}-${bp.questionPaperTypeId}-${bp.setId || 'Set A'}-${bp.examTerm}-${academicYear}`;
             if (!groups[key]) groups[key] = [];
@@ -78,26 +97,28 @@ const AdminQuestionConsolidator = () => {
         });
 
         return sortedList;
-    }, [rawBlueprints, statusFilter]);
+    }, [activeRawBlueprints, statusFilter]);
 
     const examOptions = useMemo(() => {
         const latestByExam = new Map<string, { key: string; examTerm: string; academicYear: string; latestAt: number }>();
-        blueprints.forEach(bp => {
+        activeRawBlueprints.forEach(bp => {
             const academicYear = normalizeAcademicYear(bp.academicYear || getDefaultExamSelection().academicYear);
             const key = getExamSelectionKey(bp.examTerm, academicYear);
-            const latestAt = Math.max(0, ...rawBlueprints
-                .filter(raw => getExamSelectionKey(
-                    raw.examTerm,
-                    raw.academicYear || getDefaultExamSelection().academicYear
-                ) === key)
-                .map(raw => new Date(raw.createdAt || raw.updatedAt).getTime() || 0));
+            const ts = new Date(bp.createdAt || bp.updatedAt).getTime() || 0;
             const current = latestByExam.get(key);
-            if (!current || latestAt > current.latestAt) {
-                latestByExam.set(key, { key, examTerm: bp.examTerm, academicYear, latestAt });
+            if (!current || ts > current.latestAt) {
+                latestByExam.set(key, { key, examTerm: bp.examTerm, academicYear, latestAt: ts });
+            }
+        });
+        managedExams.filter(e => e.isActive).forEach(exam => {
+            const academicYear = normalizeAcademicYear(exam.academicYear || getDefaultExamSelection().academicYear);
+            const key = getExamSelectionKey(exam.examTerm, academicYear);
+            if (!latestByExam.has(key)) {
+                latestByExam.set(key, { key, examTerm: exam.examTerm, academicYear, latestAt: 0 });
             }
         });
         return Array.from(latestByExam.values()).sort((a, b) => b.latestAt - a.latestAt);
-    }, [blueprints, rawBlueprints]);
+    }, [activeRawBlueprints, managedExams]);
 
     useEffect(() => {
         if (examOptions.length === 0) {
@@ -178,14 +199,16 @@ const AdminQuestionConsolidator = () => {
     const refreshData = async () => {
         setIsRefreshing(true);
         try {
-            const [bps, pts, allUsers] = await Promise.all([
-                getBlueprints('all'), 
+            const [bps, pts, allUsers, exams] = await Promise.all([
+                getBlueprints('all'),
                 getQuestionPaperTypes(),
-                getUsers()
+                getUsers(),
+                getManagedExams().catch(() => [])
             ]);
             setRawBlueprints(bps || []);
             setPaperTypes(pts || []);
             setUsers(allUsers || []);
+            setManagedExams(exams || []);
         } finally {
             setIsRefreshing(false);
         }
@@ -481,6 +504,14 @@ const AdminQuestionConsolidator = () => {
         setIsExportingPdf(true);
         Swal.fire({ title: 'Generating A4 PDF…', text: 'Rendering question paper in portrait layout.', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
         try {
+            const savedLayout = JSON.stringify((selectedBlueprint as any).questionPaperLayout || {});
+            const currentLayout = JSON.stringify(questionPaperLayoutDraft || {});
+            if (savedLayout !== currentLayout) {
+                await saveBlueprint({ ...selectedBlueprint, questionPaperLayout: questionPaperLayoutDraft } as any);
+                setRawBlueprints(current => current.map(bp => bp.id === selectedBlueprint.id
+                    ? { ...bp, questionPaperLayout: questionPaperLayoutDraft }
+                    : bp));
+            }
             const paperDocument = await buildMeasuredQuestionPaperDocument({
                 blueprint: selectedBlueprint,
                 paperType: selectedPaperType,
@@ -520,83 +551,144 @@ const AdminQuestionConsolidator = () => {
     };
 
     return (
-        <div className="relative border-sky-100 bg-white p-4 flex flex-col h-full space-y-4">
-            <div className="flex flex-col gap-4 border-b border-gray-100 pb-4 no-print">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                        <div className="h-10 w-10 flex items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-lg">
-                            <FileText size={20} />
+        <div className="relative flex flex-col min-h-full bg-slate-50/60 p-3 sm:p-5 space-y-3 sm:space-y-4">
+            <div className="rounded-2xl sm:rounded-3xl border border-slate-200/80 bg-white/95 backdrop-blur-md p-3.5 sm:p-5 shadow-[0_8px_30px_rgb(15,23,42,0.04)] space-y-4 no-print">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+                    <div className="flex items-center gap-3.5">
+                        <div className="h-11 w-11 shrink-0 flex items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/25">
+                            <FileText size={21} />
                         </div>
-                        <h2 className="text-xl font-bold text-slate-900">Mass View</h2>
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 truncate">Mass View</h2>
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-50 text-indigo-600 border border-indigo-100">
+                                    Consolidated QP
+                                </span>
+                            </div>
+                            <p className="text-xs text-slate-500 font-medium truncate">
+                                Preview, adjust layout &amp; export question papers
+                            </p>
+                        </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                        <div className="relative" ref={templateMenuRef}>
+                            <button
+                                type="button"
+                                onClick={() => setTemplateMenuOpen(prev => !prev)}
+                                className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm transition-all shadow-sm"
+                                title="Download InDesign Templates"
+                                aria-expanded={templateMenuOpen}
+                                aria-haspopup="menu"
+                            >
+                                <Download size={16} className="text-indigo-600 shrink-0" />
+                                <span className="truncate">Templates</span>
+                                <ChevronDown size={15} className={`text-slate-400 shrink-0 transition-transform duration-200 ${templateMenuOpen ? 'rotate-180' : ''}`} />
+                            </button>
+
+                            {templateMenuOpen && (
+                                <div
+                                    role="menu"
+                                    className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-60 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-xl shadow-slate-900/10 z-50"
+                                >
+                                    <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                                        InDesign Templates
+                                    </div>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            setTemplateMenuOpen(false);
+                                            handleDownloadIndd('AT');
+                                        }}
+                                        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                                    >
+                                        <span className="flex items-center gap-2.5">
+                                            <span className="h-7 w-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-black">AT</span>
+                                            <span>Question Paper AT</span>
+                                        </span>
+                                        <Download size={14} className="text-slate-400" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            setTemplateMenuOpen(false);
+                                            handleDownloadIndd('BT');
+                                        }}
+                                        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-sm font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
+                                    >
+                                        <span className="flex items-center gap-2.5">
+                                            <span className="h-7 w-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-black">BT</span>
+                                            <span>Question Paper BT</span>
+                                        </span>
+                                        <Download size={14} className="text-slate-400" />
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
                         <button
-                            onClick={() => handleDownloadIndd('AT')}
-                            className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 transition-all shadow-md"
-                            title="Download Question Paper AT.indd"
-                        >
-                            <Download size={16} />
-                            AT
-                        </button>
-                        <button
-                            onClick={() => handleDownloadIndd('BT')}
-                            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-xl font-bold text-sm hover:bg-emerald-700 transition-all shadow-md"
-                            title="Download Question Paper BT.indd"
-                        >
-                            <Download size={16} />
-                            BT
-                        </button>
-                        <button
+                            type="button"
                             onClick={handleExportPdf}
                             disabled={!selectedBlueprint || isExportingPdf}
-                            className="flex items-center gap-1.5 px-3 py-2 bg-rose-600 text-white rounded-xl font-bold text-sm hover:bg-rose-700 transition-all shadow-md disabled:opacity-50"
+                            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-rose-600 to-pink-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-rose-700 hover:to-pink-700 transition-all shadow-md shadow-rose-500/20 disabled:opacity-45 disabled:shadow-none"
                             title="Export question paper as A4 portrait PDF"
                         >
-                            <FileDown size={16} />
-                            {isExportingPdf ? 'PDF…' : 'Export PDF'}
+                            <FileDown size={16} className="shrink-0" />
+                            <span>{isExportingPdf ? 'Exporting…' : 'Export PDF'}</span>
                         </button>
-                        
+
                         <button
-                            onClick={handleCopy}
-                            disabled={!workingText}
-                            className={`inline-flex h-9 px-4 items-center justify-center rounded-xl font-bold transition-all ${copied ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-sky-600 text-white hover:bg-sky-700 shadow-sm'} text-sm`}
-                        >
-                            {copied ? <Check size={18} className="mr-2" /> : <Copy size={18} className="mr-2" />}
-                            {copied ? 'Copied' : 'Copy Text'}
-                        </button>
-                        
-                        <button
+                            type="button"
                             onClick={() => handleDownloadWord(workingText)}
                             disabled={!selectedBlueprint || !workingText}
-                            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 transition-all disabled:opacity-50 shadow-md"
+                            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-blue-700 hover:to-indigo-700 transition-all shadow-md shadow-blue-500/20 disabled:opacity-45 disabled:shadow-none"
                         >
-                            <FileDown size={18} />
-                            Word
+                            <FileDown size={16} className="shrink-0" />
+                            <span>Word</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={handleCopy}
+                            disabled={!workingText}
+                            className={`w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm transition-all disabled:opacity-45 ${
+                                copied
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm'
+                                    : 'bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 shadow-sm'
+                            }`}
+                        >
+                            {copied ? <Check size={16} className="shrink-0" /> : <Copy size={16} className="shrink-0" />}
+                            <span>{copied ? 'Copied' : 'Copy Text'}</span>
                         </button>
                     </div>
                 </div>
 
-                <div className="flex flex-col md:flex-row md:items-center gap-4">
-                    <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Filter Status:</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-2 border-t border-slate-100">
+                    <div className="lg:col-span-3 flex flex-col gap-1.5 min-w-0">
+                        <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
+                            Filter Status
+                        </label>
                         <select
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'confirmed' | 'unconfirmed')}
-                            className="px-3 py-2 border border-sky-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400 bg-gray-50 text-sm font-bold text-slate-700 shadow-sm"
+                            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm"
                         >
-                            <option value="all">All</option>
+                            <option value="all">All Papers</option>
                             <option value="confirmed">Confirmed</option>
                             <option value="unconfirmed">Unconfirmed</option>
                         </select>
                     </div>
 
-                    <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Select Exam:</span>
+                    <div className="lg:col-span-3 flex flex-col gap-1.5 min-w-0">
+                        <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
+                            Select Exam
+                        </label>
                         <select
                             value={selectedExamKey}
                             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelectedExamKey(e.target.value)}
-                            className="min-w-0 max-w-xs px-3 py-2.5 border border-sky-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400 bg-gray-50 text-sm font-bold text-slate-700 shadow-sm"
+                            className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm truncate"
                         >
                             {examOptions.map(option => (
                                 <option key={option.key} value={option.key}>{option.examTerm} ({option.academicYear})</option>
@@ -604,12 +696,14 @@ const AdminQuestionConsolidator = () => {
                         </select>
                     </div>
 
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Select Question Paper:</span>
+                    <div className="sm:col-span-2 lg:col-span-6 flex flex-col gap-1.5 min-w-0">
+                        <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
+                            Select Question Paper
+                        </label>
                         <select
                             value={selectedBlueprintId}
                             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelectedBlueprintId(e.target.value)}
-                            className="flex-1 max-w-2xl px-4 py-2.5 border border-sky-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400 bg-gray-50 text-sm font-bold text-slate-700 shadow-sm truncate"
+                            className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm truncate"
                         >
                             <option value="">Select Exam to Load...</option>
                             {examFilteredBlueprints.map(bp => {
@@ -626,7 +720,7 @@ const AdminQuestionConsolidator = () => {
                                 })();
                                 return (
                                     <option key={bp.id} value={bp.id}>
-                                        Class {bp.classLevel} . {bp.subject} . {displaySet} . {paperTypeName} ({assignedTeachers.length}) ({teacherNames || 'Unknown'})
+                                        Class {bp.classLevel} · {bp.subject} · {displaySet} · {paperTypeName} ({assignedTeachers.length}) ({teacherNames || 'Unknown'})
                                     </option>
                                 );
                             })}
@@ -635,56 +729,62 @@ const AdminQuestionConsolidator = () => {
                 </div>
             </div>
 
-            <div className="flex-1 relative flex flex-col min-h-0 rounded-xl overflow-hidden border border-sky-50">
+            <div className="flex-1 relative flex flex-col rounded-2xl sm:rounded-3xl border border-slate-200/80 bg-white shadow-[0_8px_30px_rgb(15,23,42,0.03)]">
                 {(() => {
                     if (!selectedBlueprintId || !selectedBlueprint) {
                         return (
-                            <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-sky-100 rounded-3xl bg-sky-50/30 m-8">
-                                <div className="p-4 bg-white rounded-2xl shadow-sm mb-4">
-                                    <FileText size={40} className="text-sky-400" />
+                            <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-2xl sm:rounded-3xl bg-gradient-to-b from-slate-50/60 to-white m-3 sm:m-6 p-6 text-center">
+                                <div className="h-16 w-16 flex items-center justify-center bg-gradient-to-br from-sky-50 to-indigo-50 border border-indigo-100 rounded-2xl shadow-sm mb-4">
+                                    <FileText size={32} className="text-indigo-500" />
                                 </div>
-                                <h3 className="text-lg font-bold text-slate-900">Select an exam to view</h3>
-                                <p className="text-slate-500 text-sm mt-1">Full question paper will appear here.</p>
+                                <h3 className="text-base sm:text-lg font-extrabold text-slate-900">Select a question paper</h3>
+                                <p className="text-slate-500 text-xs sm:text-sm mt-1 max-w-xs">
+                                    Choose an exam and question paper above to view and export the A4 formatted paper.
+                                </p>
                             </div>
                         );
                     }
-                    
+
                     return (
-                        <div className="flex-1 overflow-auto bg-slate-100 p-4 sm:p-8">
-                            <details className="mx-auto mb-4 max-w-[900px] rounded-xl border border-slate-200 bg-white p-4 shadow-sm no-print">
-                                <summary className="cursor-pointer font-bold text-slate-800">Per-question spacing and page breaks</summary>
-                                <div className="mt-3 flex items-center justify-between gap-3">
+                        <div className="flex-1 bg-slate-100/80 p-2.5 sm:p-6">
+                            <details className="mx-auto mb-3 sm:mb-4 max-w-[900px] rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-sm no-print">
+                                <summary className="cursor-pointer font-bold text-sm text-slate-800 flex items-center gap-2 select-none">
+                                    <SlidersHorizontal size={15} className="text-indigo-600 shrink-0" />
+                                    <span>Per-question spacing and page breaks</span>
+                                </summary>
+                                <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                                     <p className="text-xs text-slate-500">Adjust gap before/after each question and line spacing. Values are saved with this blueprint.</p>
-                                    <button onClick={handleSaveQuestionLayout} className="shrink-0 rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-800">Save layout</button>
+                                    <button onClick={handleSaveQuestionLayout} className="w-full sm:w-auto shrink-0 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-sm">Save layout</button>
                                 </div>
-                                <div className="mt-3 space-y-2">
+                                <div className="mt-3 space-y-2.5">
                                     {selectedBlueprint.items.map((item, index) => {
                                         const itemId = String(item.id);
                                         const override = questionPaperLayout.questionOverrides?.[itemId] || {};
                                         const number = item.qNo || item.questionNumber || String(index + 1);
                                         const readNumber = (value: unknown, fallback: number) => value === undefined || value === '' ? fallback : Number(value);
-                                        return <div key={itemId} className="grid grid-cols-1 items-center gap-2 rounded-lg border border-slate-100 p-2 sm:grid-cols-[minmax(130px,1fr)_100px_100px_100px_110px]">
-                                            <div className="truncate text-sm font-semibold text-slate-700" title={item.questionText || ''}>Q{number}. {String(item.questionText || 'Question').replace(/<[^>]*>/g, ' ').trim()}</div>
-                                            <label className="text-[11px] text-slate-500">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingBefore, 0)} onChange={event => updateQuestionLayout(itemId, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" /></label>
-                                            <label className="text-[11px] text-slate-500">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingAfter, Number(questionPaperLayout.questionSpacing) || 4)} onChange={event => updateQuestionLayout(itemId, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" /></label>
-                                            <label className="text-[11px] text-slate-500">Line spacing<input type="number" min="1" max="2.5" step="0.1" value={readNumber(override.lineHeight, Number(questionPaperLayout.typography?.bodyLineHeight) || 1.6)} onChange={event => updateQuestionLayout(itemId, 'lineHeight', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" /></label>
-                                            <label className="flex items-center gap-2 pt-3 text-xs text-slate-600"><input type="checkbox" checked={Boolean(override.breakBefore)} onChange={event => updateQuestionLayout(itemId, 'breakBefore', event.target.checked || undefined)} />Start on new page</label>
+                                        return <div key={itemId} className="grid grid-cols-2 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/50 p-2.5 sm:grid-cols-[minmax(130px,1fr)_100px_100px_100px_120px]">
+                                            <div className="col-span-2 sm:col-span-1 truncate text-xs sm:text-sm font-bold text-slate-700" title={item.questionText || ''}>Q{number}. {String(item.questionText || 'Question').replace(/<[^>]*>/g, ' ').trim()}</div>
+                                            <label className="text-[11px] font-semibold text-slate-500">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingBefore, 0)} onChange={event => updateQuestionLayout(itemId, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                            <label className="text-[11px] font-semibold text-slate-500">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingAfter, Number(questionPaperLayout.questionSpacing) || 4)} onChange={event => updateQuestionLayout(itemId, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                            <label className="text-[11px] font-semibold text-slate-500">Line spacing<input type="number" min="1" max="2.5" step="0.1" value={readNumber(override.lineHeight, Number(questionPaperLayout.typography?.bodyLineHeight) || 1.6)} onChange={event => updateQuestionLayout(itemId, 'lineHeight', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                            <label className="flex items-center gap-2 sm:pt-4 text-xs font-semibold text-slate-600"><input type="checkbox" checked={Boolean(override.breakBefore)} onChange={event => updateQuestionLayout(itemId, 'breakBefore', event.target.checked || undefined)} className="rounded" />Start on new page</label>
                                         </div>;
                                     })}
                                 </div>
                             </details>
-                            {massViewDocument ? <iframe
-                                title="A4 portrait question paper preview"
-                                srcDoc={massViewPreviewHtml}
-                                sandbox="allow-same-origin"
-                                className="mx-auto block w-full max-w-[900px] border-0 bg-transparent"
-                                style={{ height: `${Math.max(1, massViewDocument.totalPages) * 1180}px` }}
-                            /> : <div className="py-12 text-center text-sm text-slate-500">Measuring question layout and preparing pages…</div>}
+                            {massViewDocument ? <div className="w-full overflow-x-auto rounded-xl">
+                                <iframe
+                                    title="A4 portrait question paper preview"
+                                    srcDoc={massViewPreviewHtml}
+                                    sandbox="allow-same-origin"
+                                    className="mx-auto block w-full min-w-[320px] max-w-[900px] border-0 bg-transparent"
+                                    style={{ height: `${Math.max(1, massViewDocument.totalPages) * 1180}px` }}
+                                />
+                            </div> : <div className="py-12 text-center text-sm font-medium text-slate-500">Measuring question layout and preparing pages…</div>}
                         </div>
                     );
                 })()}
             </div>
-
         </div>
     );
 };

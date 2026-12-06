@@ -299,6 +299,7 @@ export interface Blueprint {
   perReportSettings?: Record<string, ReportSettings>; // Per report (report1, report2, etc.)
   isAdminAssigned?: boolean; // New field to track if assigned by admin
   massViewHeader?: string; // Content for the consolidated editor
+  questionPaperLayout?: Record<string, any>; // Saved Mass View per-question spacing & page break overrides
   examType?: string; // Added for compatibility
   maxScore?: number; // Added for compatibility
 }

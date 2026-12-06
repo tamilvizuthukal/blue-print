@@ -4,10 +4,10 @@ import {
     Trash2, Plus, Save, Settings2, Percent, CheckCircle, Sparkles
 } from 'lucide-react';
 import {
-    ClassLevel, SubjectType, ExamTerm, ExamConfiguration, Curriculum, UnitWeightage
+    ClassLevel, SubjectType, ExamTerm, ExamConfiguration, Curriculum, UnitWeightage, ManagedExam
 } from '../types';
 import {
-    getExamConfigs, saveExamConfigs, getCurriculum
+    getExamConfigs, saveExamConfigs, getCurriculum, getManagedExams
 } from '../services/db';
 
 import { LoadingSkeleton } from './LoadingSkeleton';
@@ -38,6 +38,18 @@ const AdminExamConfigManager = () => {
     const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
     const [loading, setLoading] = useState(true);
     const [inputDrafts, setInputDrafts] = useState<Record<string, string>>({});
+    const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
+
+    const activeTermOptions = React.useMemo(() => {
+        const active = managedExams.filter(e => e.isActive).map(e => e.examTerm as ExamTerm);
+        return active.length > 0 ? Array.from(new Set(active)) : Object.values(ExamTerm);
+    }, [managedExams]);
+
+    useEffect(() => {
+        if (activeTermOptions.length > 0 && !activeTermOptions.includes(selectedTerm)) {
+            setSelectedTerm(activeTermOptions[0]);
+        }
+    }, [activeTermOptions, selectedTerm]);
 
     const roundPct = (val: number) => Math.round(val * 100) / 100;
 
@@ -45,8 +57,12 @@ const AdminExamConfigManager = () => {
         const load = async () => {
             setLoading(true);
             try {
-                const data = await getExamConfigs();
+                const [data, exams] = await Promise.all([
+                    getExamConfigs(),
+                    getManagedExams().catch(() => [])
+                ]);
                 setConfigs(data);
+                setManagedExams(exams || []);
             } finally {
                 setLoading(false);
             }
@@ -223,7 +239,7 @@ const AdminExamConfigManager = () => {
                         onChange={(e) => setSelectedTerm(e.target.value as ExamTerm)} 
                         className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate"
                     >
-                        {Object.values(ExamTerm).map(v => <option key={v} value={v}>{v}</option>)}
+                        {activeTermOptions.map(v => <option key={v} value={v}>{v}</option>)}
                     </select>
                 </div>
             </div>

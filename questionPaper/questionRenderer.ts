@@ -277,7 +277,7 @@ export function renderHeaderBlock(meta: HeaderMeta): string {
     <div class="qp-code-box">${escapeHtml(meta.setLetter)}</div>
     <div class="qp-code-box">${escapeHtml(meta.paperCode)}</div>
   </div>
-  <h1 class="qp-header__title">சமக்ர சிக்ஷா கேரளம்</h1>
+  <h1 class="qp-header__title">சமக்ர சிக்\u200Cஷா கேரளம்</h1>
   <div class="qp-header__titles">
     <p class="qp-header__term">${meta.termHeading}</p>
     <p class="qp-header__subject">${escapeHtml(meta.subjectTamil)}</p>
@@ -306,7 +306,7 @@ const DEFAULT_NOTES: string[] = [
 /** Plain notes block: square corners, no rounded cards, no shadows. */
 export function renderNotesBlock(notes: string[] = DEFAULT_NOTES): string {
   const rows = notes
-    .map(note => `<li class="qp-notes__item">${escapeHtml(note)}</li>`)
+    .map(note => `<li class="qp-notes__item">${applyMixedFonts(escapeHtml(note))}</li>`)
     .join('');
   return `
 <section class="qp-block qp-notes" data-kind="notes">
@@ -324,15 +324,11 @@ export function renderSectionBlock(section: SequenceSection): string {
   let instruction = section.instruction
     .replace(/\(\s*\d+(\.5)?\s*மதிப்பெண்\s*வீதம்\s*\)/g, '')
     .replace(/\(\s*\d+\s*[xX*]\s*\d+(\.5)?\s*=\s*\d+(\.5)?\s*\)/g, '')
+    .replace(/^(?:[IVX]+)\s*[.)]\s*/i, '')
+    .replace(/ஓரிரு\s+வரிகளில்\s+விடையளிக்க(?!வும்)\.?/g, 'ஓரிரு வரிகளில் விடையளிக்கவும்.')
     .trim();
   const rangePart = section.isUnmatched ? 'மேலும் வினாக்கள்' : section.rangeLabel;
-  // Some blueprint instructions already include the generated question range.
-  // Remove that repeated prefix from the heading while preserving the prompt.
-  if (rangePart) {
-    const escapedRange = rangePart.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    instruction = instruction.replace(new RegExp(`^${escapedRange}[\\s:：,、.\\-]*`, 'i'), '').trim();
-  }
-  const title = [rangePart, instruction].filter(Boolean).join(' ');
+  const title = instruction || rangePart;
   const marksRate = `<span class="qp-section__rate">(${formatMark(section.marks)} மதிப்பெண் வீதம்)</span>`;
   const marksTotalText = section.isUnmatched
     ? ''
@@ -507,28 +503,31 @@ export function buildQuestionFragments(
   if (item.hasInternalChoice) {
     const aHtml = item.item.questionText || '';
     const bHtml = item.item.questionTextB || '';
-    if (aHtml.trim()) {
-      fragments.push({
-        key: 'choice-a',
-        html: `<div class="qp-q__choice"><span class="${TYPOGRAPHY_CLASSES.optionLabel}">அ)</span><span class="qp-q__choice-text">${applyMixedFonts(aHtml)}</span></div>`,
-        text: aHtml.replace(/<[^>]+>/g, ' '),
-        splittable: true,
-      });
-    }
+    const choicePrompt = 'ஏதேனும் ஒன்றிற்கு மட்டும் விடையளிக்கவும்.';
+    fragments.push({
+      key: 'choice-prompt',
+      html: `<div class="qp-q__stem">${applyMixedFonts(escapeHtml(choicePrompt))}</div>`,
+      text: choicePrompt,
+      splittable: false,
+    });
+    fragments.push({
+      key: 'choice-a',
+      html: `<div class="qp-q__choice"><span class="${TYPOGRAPHY_CLASSES.optionLabel}">அ)</span><span class="qp-q__choice-text">${aHtml.trim() ? applyMixedFonts(aHtml) : 'வினா'}</span></div>`,
+      text: (aHtml.trim() ? aHtml.replace(/<[^>]+>/g, ' ') : 'வினா'),
+      splittable: true,
+    });
     fragments.push({
       key: 'choice-or',
       html: '<div class="qp-q__choice-or">(அல்லது)</div>',
       text: '(அல்லது)',
       splittable: false,
     });
-    if (bHtml.trim()) {
-      fragments.push({
-        key: 'choice-b',
-        html: `<div class="qp-q__choice"><span class="${TYPOGRAPHY_CLASSES.optionLabel}">ஆ)</span><span class="qp-q__choice-text">${applyMixedFonts(bHtml)}</span></div>`,
-        text: bHtml.replace(/<[^>]+>/g, ' '),
-        splittable: true,
-      });
-    }
+    fragments.push({
+      key: 'choice-b',
+      html: `<div class="qp-q__choice"><span class="${TYPOGRAPHY_CLASSES.optionLabel}">ஆ)</span><span class="qp-q__choice-text">${bHtml.trim() ? applyMixedFonts(bHtml) : 'வினா'}</span></div>`,
+      text: (bHtml.trim() ? bHtml.replace(/<[^>]+>/g, ' ') : 'வினா'),
+      splittable: true,
+    });
   }
 
   if (!item.hasInternalChoice) {
@@ -593,14 +592,12 @@ export function renderFooter(meta: FooterMeta): string {
   const left = layout.footer.showPaperCode
     ? `<div class="qp-footer__code">${escapeHtml(meta.paperCode)}</div>`
     : '<div class="qp-footer__code"></div>';
-  const center = layout.footer.showPageNumber
+  const right = layout.footer.showPageNumber
     ? `<div class="qp-footer__page">${escapeHtml(`Page ${meta.pageNumber} / ${meta.totalPages}`)}</div>`
     : '<div class="qp-footer__page"></div>';
-  const right = `<div class="qp-footer__set">${escapeHtml(meta.setLabel)}</div>`;
   return `
 <div class="qp-footer">
   ${left}
-  ${center}
   ${right}
 </div>`.trim();
 }

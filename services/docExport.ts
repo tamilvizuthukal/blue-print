@@ -544,7 +544,7 @@ export class DocExportService {
                             new TableRow({
                                 children: [
                                     this.createTableCell(setId, { bold: true, size: 40, noBorder: false, rowSpan: 2, align: AlignmentType.CENTER }),
-                                    this.createTableCell("சமக்ர சிக்ஷா கேரளம்", { bold: true, size: 40, noBorder: true, colSpan: 2, align: AlignmentType.CENTER }),
+                                    this.createTableCell("சமக்ர சிக்\u200Cஷா கேரளம்", { bold: true, size: 40, noBorder: true, colSpan: 2, align: AlignmentType.CENTER }),
                                     this.createTableCell(qpCode, { bold: true, size: 32, noBorder: false, font: "Times New Roman", align: AlignmentType.CENTER, rowSpan: 2 }),
                                 ]
                             }),

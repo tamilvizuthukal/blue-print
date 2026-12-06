@@ -666,7 +666,7 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
 
                     <div style={{ flex: 1, textAlign: 'center', lineHeight: '1.5' }}>
                         <h1 style={{ margin: 0, fontFamily: "'TAU-Urai', serif", fontSize: '25pt', lineHeight: 1.2, fontWeight: 'bold' }}>
-                            சமக்ர சிக்ஷா கேரளம்
+                            {'சமக்ர சிக்\u200Cஷா கேரளம்'}
                         </h1>
                         <h2 style={{ margin: 0, fontFamily: "'TAU-Paalai', serif", fontSize: '19pt', lineHeight: 1.25, fontWeight: 'bold' }}>
                             {renderTimesNewRomanNumbers(examTitle)}
@@ -1121,7 +1121,7 @@ export const generateAnswerKeyPdfHtml = (
     </div>
     <div style="flex:1;text-align:center;line-height:1.5;">
       <h1 style="margin:0;font-family:'TAU-Urai',serif;font-size:25pt;line-height:1.2;font-weight:bold;">
-        சமக்ர சிக்ஷா கேரளம்
+        சமக்ர சிக்\u200Cஷா கேரளம்
       </h1>
       <h2 style="margin:0;font-family:'TAU-Paalai',serif;font-size:19pt;line-height:1.25;font-weight:bold;">
         ${wrapTimesNewRomanNumbers(examTitle)}

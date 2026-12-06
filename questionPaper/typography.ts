@@ -19,6 +19,7 @@ import { decodeEntities } from './htmlUtils';
 
 export const TAU_PAALAI = 'TAU-Paalai';
 export const TAU_URAI = 'TAU-Urai';
+export const TAU_MARUTHAM = 'TAU-Marutham';
 export const TIMES_NEW_ROMAN = 'Times New Roman';
 
 export const FONT_FACE_SOURCES: Array<{ family: string; weight: 400 | 700; file: string }> = [
@@ -32,6 +33,7 @@ export const FONT_FACE_SOURCES: Array<{ family: string; weight: 400 | 700; file:
 export const ALLOWED_FONT_FAMILIES: string[] = [
   TAU_PAALAI,
   TAU_URAI,
+  TAU_MARUTHAM,
   TIMES_NEW_ROMAN,
   'Georgia',
   'Arial',

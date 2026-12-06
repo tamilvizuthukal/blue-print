@@ -76,21 +76,21 @@ ${pageBox}}
 .qp-block { width: 100%; }
 .qp-block[data-kind='question'] {
   display: grid;
-  grid-template-columns: 6mm 1fr auto;
+  grid-template-columns: 7.5mm 1fr auto;
   column-gap: 0;
   align-items: start;
   text-align: justify;
 }
 .qp-block[data-kind='question'] > .qp-q__number { text-align: left; font-family: var(--qp-english); font-weight: 700; }
-.qp-block[data-kind='question'] > .qp-q__marks { text-align: left; padding-left: 2mm; font-family: var(--qp-tamil); white-space: nowrap; }
+.qp-block[data-kind='question'] > .qp-q__marks { text-align: left; padding-left: 2mm; font-family: var(--qp-english); font-style: normal; white-space: nowrap; }
 .qp-q__body { text-align: justify; }
 .qp-q__stem > p:first-child, .qp-q__body > p:first-child { margin-top: 0; }
 .qp-q__stem p, .qp-q__body p { margin: 0 0 1mm 0; }
 .qp-q__stem ul, .qp-q__stem ol { margin: 0 0 1mm 6mm; padding-left: 4mm; }
 .qp-q__stem img, .qp-q__body img { max-width: 100%; height: auto; }
 .qp-q__continued { font-style: italic; margin-bottom: 1mm; }
-.qp-q__choice { display: grid; grid-template-columns: 6mm 1fr; align-items: start; text-align: justify; }
-.qp-q__choice-or { text-align: center; font-weight: 700; margin: 1mm 0 1mm 6mm; }
+.qp-q__choice { display: grid; grid-template-columns: 7mm 1fr; align-items: start; text-align: justify; }
+.qp-q__choice-or { text-align: center; font-weight: 700; margin: 1mm 0; }
 .qp-q--continuation { grid-template-columns: 6mm 1fr auto; }
 .qp-structured-prompt { display:flex; flex-wrap:wrap; align-items:baseline; gap:2mm; margin:0 0 2mm; text-align:left; }
 .qp-structured-prompt strong { font-weight:700; }
@@ -122,7 +122,7 @@ ${pageBox}}
 .qp-mcq--stacked { grid-template-columns: 1fr; }
 .qp-mcq__option { display: grid; grid-template-columns: 6mm minmax(0, 1fr); align-items: start; text-align: justify; }
 .qp-mcq__option .qp-option-label { text-align: left; font-weight: 700; }
-.qp-mcq--indented { margin-left: 12mm; }
+.qp-mcq--indented { margin-left: 10mm; }
 .qp-mcq--indented .qp-mcq__option { column-gap: 2mm; break-inside: avoid; }
 .qp-mcq--indented .qp-mcq__text { white-space: pre-wrap; }
 
@@ -130,8 +130,8 @@ ${pageBox}}
 .qp-section__row { display: grid; grid-template-columns: 6mm minmax(0, 1fr) auto; align-items: start; column-gap: 2mm; }
 .qp-section__roman { grid-column: 1; grid-row: 1; font-family: var(--qp-english); font-weight: 700; width: auto; }
 .qp-section__title { grid-column: 2; grid-row: 1; min-width: 0; font-weight: 700; text-align: justify; }
-.qp-section__rate { font-weight: 400; white-space: nowrap; }
-.qp-section__total { font-weight: 700; white-space: nowrap; }
+.qp-section__rate { font-weight: 400; font-style: normal; white-space: nowrap; }
+.qp-section__total { font-weight: 700; font-family: var(--qp-english); font-style: normal; white-space: nowrap; text-align: right; }
 
 /* ---------------------------------------------------------------- header */
 .qp-header__codes { display: flex; justify-content: space-between; align-items: flex-start; }
@@ -147,27 +147,29 @@ ${pageBox}}
   text-align: center;
 }
 .qp-header__title {
-  font-family: var(--qp-heading);
+  font-family: 'TAU-Marutham', 'TAU-Paalai', var(--qp-heading);
   font-weight: 700;
-  font-size: 1.6em;
+  font-size: 1.8em;
+  line-height: 1.15;
   text-align: center;
-  margin: 2.5mm 0 0 0;
+  margin: 0.6mm 0 0 0;
   letter-spacing: 0.2px;
+  -webkit-text-stroke: 0.25px currentColor;
   white-space: nowrap;
 }
-.qp-header__titles { text-align: center; margin-top: 2.5mm; }
-.qp-header__term { font-size: 1.15em; font-weight: 700; margin: 0; }
-.qp-header__subject { font-size: 1.15em; font-weight: 700; margin: 1.2mm 0 0 0; }
-.qp-header__subject-en { font-family: var(--qp-english); font-size: 1.05em; font-weight: 700; margin: 0.8mm 0 0 0; }
+.qp-header__titles { text-align: center; margin-top: 0.6mm; }
+.qp-header__term { font-size: 1.15em; font-weight: 700; line-height: 1.25; margin: 0; }
+.qp-header__subject { font-size: 1.15em; font-weight: 700; line-height: 1.25; margin: 0.4mm 0 0 0; }
+.qp-header__subject-en { font-family: var(--qp-english); font-size: 1.05em; font-weight: 700; line-height: 1.2; margin: 0.4mm 0 0 0; }
 .qp-header__meta { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 1.5mm; font-weight: 700; }
 .qp-header__meta-block { line-height: 1.5; }
 .qp-header__meta-block--right { text-align: right; }
 
 /* ----------------------------------------------------------------- notes */
-.qp-notes { border: 0.25mm solid #000; border-radius: 0; padding: 2mm 3mm; font-size: 0.95em; }
-.qp-notes__title { font-weight: 700; margin: 0 0 1mm 0; font-size: 1em; }
-.qp-notes__list { list-style: none; margin: 0; padding: 0 0 0 2mm; }
-.qp-notes__item { position: relative; padding-left: 5mm; margin-bottom: 0.8mm; text-align: justify; }
+.qp-notes { border: 0.25mm solid #000; border-radius: 0; padding: 2mm 3mm; font-size: 0.95em; font-family: var(--qp-tamil); }
+.qp-notes__title { font-weight: 700; margin: 0 0 1mm 0; font-size: 1em; font-family: var(--qp-tamil); }
+.qp-notes__list { list-style: none; margin: 0; padding: 0 0 0 2mm; font-family: var(--qp-tamil); }
+.qp-notes__item { position: relative; padding-left: 5mm; margin-bottom: 0.8mm; text-align: justify; font-family: var(--qp-tamil); }
 .qp-notes__item::before { content: '\\25C6'; position: absolute; left: 0; top: 0; }
 
 /* ------------------------------------------------------------ decoration */
@@ -175,16 +177,16 @@ ${pageBox}}
 
 /* ---------------------------------------------------------------- footer */
 .qp-footer {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: end;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
   border-top: 0.25mm solid #000;
   padding-top: 1.2mm;
   font-size: 0.9em;
+  font-family: var(--qp-english);
 }
-.qp-footer__code { text-align: left; }
-.qp-footer__page { text-align: center; font-family: var(--qp-english); }
-.qp-footer__set { text-align: right; }
+.qp-footer__code { text-align: left; font-family: var(--qp-english); }
+.qp-footer__page { text-align: right; font-family: var(--qp-english); }
 
 /* --------------------------------------------------------- running head */
 .qp-running-header {

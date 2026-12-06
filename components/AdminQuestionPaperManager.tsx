@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Blueprint, User, ExamTerm } from '../types';
 import { getBlueprints, getUsers, deleteBlueprint, toggleBlueprintLock, toggleBlueprintHidden, getSharedWithUsers, removeShare, shareBlueprint, resetBlueprintConfirmation, saveBlueprint, getCurrentAcademicYear, getCurriculum, getManagedExams, isBlueprintExamActive } from '../services/db';
+import { getExamSelectionKey } from '../utils/examSelection';
 import { runBulkExportAndMerge, runBulkExamExport, runBulkExamExportAndMerge } from '../services/pdfExportService';
 
 interface AdminQuestionPaperManagerProps {
@@ -81,7 +82,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                     new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
                 );
                 const latest = sorted[0];
-                const filterStr = `${latest.examTerm}|${latest.academicYear || getCurrentAcademicYear()}`;
+                const filterStr = getExamSelectionKey(latest.examTerm, latest.academicYear || getCurrentAcademicYear());
                 setSelectedFilter(filterStr);
             }
         } finally {
@@ -413,7 +414,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         return user ? user.name : 'Unknown';
     };
 
-    const filterOptions = Array.from(new Set(blueprints.map(bp => `${bp.examTerm}|${bp.academicYear || getCurrentAcademicYear()}`))).sort();
+    const filterOptions = Array.from(new Set(blueprints.map(bp => getExamSelectionKey(bp.examTerm, bp.academicYear || getCurrentAcademicYear())))).sort();
 
     const filteredBlueprints = blueprints.filter(bp => {
         if (!selectedFilter) return false;
@@ -429,7 +430,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
             bp.classLevel.toString().includes(search) ||
             (bp.setId || '').toLowerCase().includes(search);
 
-        const currentBpFilter = `${bp.examTerm}|${bp.academicYear || getCurrentAcademicYear()}`;
+        const currentBpFilter = getExamSelectionKey(bp.examTerm, bp.academicYear || getCurrentAcademicYear());
         const matchesFilter = selectedFilter === 'all' || currentBpFilter === selectedFilter;
 
         return matchesSearch && matchesFilter;
