@@ -220,8 +220,18 @@ html,
 body {
   color-scheme: light;
   background-color: #ffffff;
+  min-height: 100%;
   overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent;
+}
+
+@media (display-mode: fullscreen), (display-mode: standalone) {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    background-color: #ffffff;
+  }
 }
 
 /* Native App UI polish for Admin & Webmaster sections */

@@ -1,9 +1,11 @@
 {
+  "id": "/",
   "name": "Blueprint Generator",
   "short_name": "Blueprint",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "orientation": "portrait",
   "theme_color": "#ffffff",
   "background_color": "#ffffff",
@@ -11,12 +13,14 @@
     {
       "src": "/img/logo.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/img/Logo_512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
