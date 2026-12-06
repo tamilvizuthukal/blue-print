@@ -454,63 +454,65 @@ const AdminDiscourseManager: React.FC = () => {
     return (
         <>
             <div className={`p-4 lg:p-6 ${(isPdfModalOpen || isDiscoursesOnlyPdfOpen) ? 'no-print' : ''}`}>
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
-                <h2 className="text-2xl font-bold text-gray-800">Discourse & Rubrics Manager</h2>
-                <div className="flex flex-wrap gap-2 w-full md:w-auto">
-                    <div className="relative flex-1 md:w-64">
-                        <Search className="absolute left-3 top-2.5 text-gray-400" size={18} />
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-4 mb-6">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-800">Discourse & Rubrics Manager</h2>
+                <div className="flex flex-col md:flex-row gap-2 w-full md:w-auto md:items-center">
+                    <div className="relative w-full md:w-64 md:shrink-0">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                         <input
                             type="text"
                             placeholder="Search discourses..."
-                            className="pl-10 pr-4 py-2 border rounded-lg w-full focus:ring-2 focus:ring-blue-500 outline-none"
+                            className="pl-9 pr-3 py-2 border rounded-lg w-full text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                             value={searchTerm}
                             onChange={e => setSearchTerm(e.target.value)}
                         />
                     </div>
-                    <select
-                        className="border p-2 rounded-lg bg-white font-bold text-blue-700"
-                        value={filterSubject}
-                        onChange={e => setFilterSubject(e.target.value)}
-                    >
-                        <option value={SubjectType.TAMIL_AT}>Tamil AT</option>
-                        <option value={SubjectType.TAMIL_BT}>Tamil BT</option>
-                    </select>
+                    <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
+                        <select
+                            className="border px-2 py-2 rounded-lg bg-white font-bold text-blue-700 text-[11px] md:text-sm w-full md:w-auto"
+                            value={filterSubject}
+                            onChange={e => setFilterSubject(e.target.value)}
+                        >
+                            <option value={SubjectType.TAMIL_AT}>Tamil AT</option>
+                            <option value={SubjectType.TAMIL_BT}>Tamil BT</option>
+                        </select>
 
-                    <button
-                        onClick={() => setIsPdfModalOpen(true)}
-                        className="group relative overflow-hidden bg-gradient-to-r from-rose-600 via-red-600 to-orange-500 text-white px-4 py-2.5 rounded-xl flex items-center shadow-lg shadow-red-200 hover:shadow-red-300 hover:-translate-y-0.5 font-bold transition-all gap-2 text-sm border border-white/20"
-                        title="Export all Tamil AT and Tamil BT Discourses and Value Points to PDF"
-                    >
-                        <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-                        <span className="absolute -left-6 top-0 h-full w-10 bg-white/20 rotate-12 group-hover:translate-x-[220px] transition-transform duration-700" />
-                        <FileText size={18} className="relative" />
-                        <span className="relative">Export PDF</span>
-                        <Sparkles size={14} className="relative opacity-80" />
-                    </button>
+                        <button
+                            onClick={() => setIsPdfModalOpen(true)}
+                            className="group relative overflow-hidden bg-gradient-to-r from-rose-600 via-red-600 to-orange-500 text-white px-2.5 py-2 md:px-4 md:py-2.5 rounded-lg md:rounded-xl flex items-center justify-center min-h-11 md:min-h-0 shadow-md shadow-red-200 hover:shadow-red-300 md:hover:-translate-y-0.5 font-bold transition-all gap-1.5 md:gap-2 text-[11px] md:text-sm border border-white/20 whitespace-nowrap"
+                            title="Export all Tamil AT and Tamil BT Discourses and Value Points to PDF"
+                        >
+                            <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            <span className="absolute -left-6 top-0 h-full w-10 bg-white/20 rotate-12 group-hover:translate-x-[220px] transition-transform duration-700" />
+                            <FileText size={16} className="relative shrink-0" />
+                            <span className="relative">Export PDF</span>
+                            <Sparkles size={14} className="relative opacity-80 hidden sm:block" />
+                        </button>
 
-                    <button
-                        onClick={handleDownloadListPdf}
-                        disabled={isDownloadingPdf === 'list'}
-                        className="group relative overflow-hidden bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-500 text-white px-4 py-2.5 rounded-xl flex items-center shadow-lg shadow-emerald-200 hover:shadow-emerald-300 hover:-translate-y-0.5 font-bold transition-all gap-2 text-sm border border-white/20 disabled:opacity-70 disabled:cursor-not-allowed"
-                        title="Tamil AT / Tamil BT discourses மட்டும் PDF ஆக உருவாக்க"
-                    >
-                        <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-                        <span className="absolute -left-6 top-0 h-full w-10 bg-white/20 rotate-12 group-hover:translate-x-[260px] transition-transform duration-700" />
-                        {isDownloadingPdf === 'list' ? <Loader2 size={18} className="relative animate-spin" /> : <Printer size={18} className="relative" />}
-                        <span className="relative">{isDownloadingPdf === 'list' ? 'PDF உருவாகிறது...' : 'Discourses PDF'}</span>
-                        <Sparkles size={14} className="relative opacity-80" />
-                    </button>
+                        <button
+                            onClick={handleDownloadListPdf}
+                            disabled={isDownloadingPdf === 'list'}
+                            className="group relative overflow-hidden bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-500 text-white px-2.5 py-2 md:px-4 md:py-2.5 rounded-lg md:rounded-xl flex items-center justify-center min-h-11 md:min-h-0 shadow-md shadow-emerald-200 hover:shadow-emerald-300 md:hover:-translate-y-0.5 font-bold transition-all gap-1.5 md:gap-2 text-[11px] md:text-sm border border-white/20 whitespace-nowrap disabled:opacity-70 disabled:cursor-not-allowed"
+                            title="Tamil AT / Tamil BT discourses மட்டும் PDF ஆக உருவாக்க"
+                        >
+                            <span className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            <span className="absolute -left-6 top-0 h-full w-10 bg-white/20 rotate-12 group-hover:translate-x-[260px] transition-transform duration-700" />
+                            {isDownloadingPdf === 'list' ? <Loader2 size={16} className="relative shrink-0 animate-spin" /> : <Printer size={16} className="relative shrink-0" />}
+                            <span className="relative">{isDownloadingPdf === 'list' ? 'PDF...' : 'Discourses PDF'}</span>
+                            <Sparkles size={14} className="relative opacity-80 hidden sm:block" />
+                        </button>
 
-                    <button
-                        onClick={() => {
-                            resetForm();
-                            setEditingDiscourse(null);
-                            setIsFormOpen(true);
-                        }}
-                        className="bg-blue-600 text-white px-4 py-2 rounded flex items-center shadow hover:bg-blue-700 font-bold text-sm"
-                    >
-                        <Plus size={18} className="mr-2" /> New Discourse
-                    </button>
+                        <button
+                            onClick={() => {
+                                resetForm();
+                                setEditingDiscourse(null);
+                                setIsFormOpen(true);
+                            }}
+                            className="bg-blue-600 text-white px-2.5 py-2 md:px-4 md:py-2.5 rounded-lg md:rounded-xl flex items-center justify-center min-h-11 md:min-h-0 shadow hover:bg-blue-700 font-bold text-[11px] md:text-sm gap-1.5 md:gap-2 whitespace-nowrap transition-all active:scale-95"
+                        >
+                            <Plus size={16} className="shrink-0" /> New Discourse
+                        </button>
+                    </div>
                 </div>
             </div>
 

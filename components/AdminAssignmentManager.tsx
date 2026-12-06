@@ -24,6 +24,73 @@ interface AdminAssignmentManagerProps {
     onAssign?: () => void;
 }
 
+interface AutoFitTextProps {
+    text: string;
+    className?: string;
+    maxFontSize?: number;
+    minFontSize?: number;
+}
+
+/**
+ * Renders a single line of text that shrinks its font size until it fits the
+ * available width, so long teacher names stay fully visible without breaking
+ * the card layout.
+ */
+const AutoFitText: React.FC<AutoFitTextProps> = ({
+    text,
+    className = '',
+    maxFontSize = 14,
+    minFontSize = 10
+}) => {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const textRef = useRef<HTMLSpanElement>(null);
+    const [fontSize, setFontSize] = useState(maxFontSize);
+
+    React.useLayoutEffect(() => {
+        const container = containerRef.current;
+        const textNode = textRef.current;
+        if (!container || !textNode) return;
+
+        setFontSize(maxFontSize);
+
+        const fitToWidth = () => {
+            const available = container.clientWidth;
+            if (!available) return;
+
+            let size = maxFontSize;
+            textNode.style.fontSize = `${size}px`;
+            while (size > minFontSize && textNode.scrollWidth > available) {
+                size = Math.max(minFontSize, size - 0.5);
+                textNode.style.fontSize = `${size}px`;
+            }
+            setFontSize(size);
+        };
+
+        fitToWidth();
+
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', fitToWidth);
+            return () => window.removeEventListener('resize', fitToWidth);
+        }
+
+        const observer = new ResizeObserver(fitToWidth);
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, [text, maxFontSize, minFontSize]);
+
+    return (
+        <div ref={containerRef} className="min-w-0 w-full" title={text}>
+            <span
+                ref={textRef}
+                className={`block overflow-hidden text-ellipsis whitespace-nowrap leading-tight ${className}`}
+                style={{ fontSize: `${fontSize}px` }}
+            >
+                {text}
+            </span>
+        </div>
+    );
+};
+
 const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssign }) => {
     // State
     const [activeTab, setActiveTab] = useState<'assign' | 'view'>('assign');
@@ -639,7 +706,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     }
 
     return (
-        <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className={`space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 ${activeTab === 'assign' && selectedUserIds.length > 0 ? 'pb-44 lg:pb-32' : ''}`}>
             {/* Header Section */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-100 pb-6">
                 <div className="flex items-center gap-3">
@@ -842,35 +909,37 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                         <p className="font-bold text-gray-400 text-xs">No teachers found.</p>
                                     </div>
                                 ) : (
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                    <div className="grid grid-cols-2 gap-2">
                                         {filteredUsers.map(user => {
                                             const isSelected = selectedUserIds.includes(user.id);
                                             return (
                                                 <div
                                                     key={user.id}
                                                     onClick={() => toggleUserSelection(user.id)}
-                                                    className={`p-3 flex items-center justify-between cursor-pointer rounded-xl border transition-all duration-200 group/item ${isSelected
+                                                    className={`p-2.5 sm:p-3 flex items-center justify-between gap-1.5 sm:gap-2 cursor-pointer rounded-xl border transition-all duration-200 group/item ${isSelected
                                                         ? 'bg-blue-50/50 border-blue-200 ring-1 ring-blue-50'
                                                         : 'bg-white border-gray-100 hover:border-blue-200 hover:bg-gray-50/30'
                                                         }`}
                                                 >
-                                                    <div className="flex items-center gap-3">
-                                                        <div className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm font-black transition-all ${isSelected
+                                                    <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+                                                        <div className={`hidden sm:flex w-9 h-9 shrink-0 rounded-lg items-center justify-center text-sm font-black transition-all ${isSelected
                                                             ? 'bg-blue-600 text-white'
                                                             : 'bg-gray-100 text-gray-400 group-hover/item:bg-blue-100 group-hover/item:text-blue-400'
                                                             }`}>
                                                             {user.name.charAt(0).toUpperCase()}
                                                         </div>
-                                                        <div className="min-w-0">
-                                                            <div className={`font-bold text-sm truncate transition-colors ${isSelected ? 'text-blue-900' : 'text-gray-900'}`}>
-                                                                {user.name}
-                                                            </div>
+                                                        <div className="min-w-0 flex-1">
+                                                            <AutoFitText
+                                                                text={user.name}
+                                                                minFontSize={9}
+                                                                className={`font-bold transition-colors ${isSelected ? 'text-blue-900' : 'text-gray-900'}`}
+                                                            />
                                                             <div className="text-[9px] text-gray-400 font-bold uppercase tracking-wider truncate">
                                                                 PEN: {user.pen || 'N/A'}
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all ${isSelected
+                                                    <div className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center transition-all ${isSelected
                                                         ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
                                                         : 'border-gray-200 bg-gray-50 group-hover/item:border-blue-200'
                                                         }`}>
@@ -883,8 +952,11 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 )}
                             </div>
 
-                            {/* Summary and Assign Button Integrated back into the Card footer to remove space */}
-                            <div className="p-4 bg-gradient-to-r from-blue-600 to-indigo-700 text-white animate-in fade-in slide-in-from-top-4 duration-300">
+                            {/* Summary and Assign Button: floats at the bottom of the screen once a teacher is selected */}
+                            <div className={`p-4 bg-gradient-to-r from-blue-600 to-indigo-700 text-white animate-in fade-in duration-300 ${selectedUserIds.length > 0
+                                ? 'fixed inset-x-0 bottom-0 z-40 shadow-2xl shadow-black/25 slide-in-from-bottom-4 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:inset-x-auto lg:right-6 lg:bottom-6 lg:rounded-2xl lg:min-w-[560px] lg:pb-4 lg:shadow-xl'
+                                : 'slide-in-from-top-4'
+                                }`}>
                                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                                     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                                         <div className="flex items-center gap-2.5">

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
 import {
-    FileText, Lock, Unlock, Eye, EyeOff, Search, Trash2, User as UserIcon, Calendar, BookOpen, Clock, Share2, X, Plus, UserPlus, Edit2, CheckCircle, RotateCcw, Loader2, ChevronLeft, ChevronRight, Download
+    FileText, Lock, Unlock, Eye, EyeOff, Search, Trash2, User as UserIcon, Calendar, BookOpen, Clock, Share2, X, Plus, UserPlus, Edit2, CheckCircle, RotateCcw, Loader2, ChevronLeft, ChevronRight, Download, Layers3
 } from 'lucide-react';
 import { Blueprint, User, ExamTerm } from '../types';
 import { getBlueprints, getUsers, deleteBlueprint, toggleBlueprintLock, toggleBlueprintHidden, getSharedWithUsers, removeShare, shareBlueprint, resetBlueprintConfirmation, saveBlueprint, getCurrentAcademicYear, getCurriculum } from '../services/db';
@@ -471,22 +471,92 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         return groupedBlueprints.slice(startIndex, startIndex + pageSize);
     }, [groupedBlueprints, currentPage, pageSize]);
 
+    const pendingConfirmCount = React.useMemo(
+        () => filteredBlueprints.filter(bp => !(bp.isConfirmed && bp.isQuestionConfirmed && bp.isAnswerKeyConfirmed)).length,
+        [filteredBlueprints]
+    );
+
+    const confirmedGroupCount = React.useMemo(
+        () => groupedBlueprints.filter(group => group.every(b => b.isConfirmed)).length,
+        [groupedBlueprints]
+    );
+
+    const getClassBadgeClasses = (level: string | number) => {
+        const normalized = String(level || '').trim().toUpperCase();
+        if (normalized === '8') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        if (normalized === '9') return 'bg-blue-50 text-blue-700 border-blue-200';
+        if (normalized === '10') return 'bg-violet-50 text-violet-700 border-violet-200';
+        if (normalized === 'SSLC') return 'bg-amber-50 text-amber-800 border-amber-200';
+        return 'bg-slate-100 text-slate-700 border-slate-200';
+    };
+
     const activeShareBp = blueprints.find(b => b.id === selectedShareBp);
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col gap-4 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-                <div>
-                    <h2 className="text-2xl font-black text-gray-900 tracking-tight">User Question Papers</h2>
-                    <p className="text-sm font-medium text-gray-500 mt-1 italic">Manage and monitor question papers created by all users</p>
+        <div className="space-y-4 sm:space-y-6">
+            <div className="flex flex-col gap-3.5 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                {/* Title & Utility Controls Row */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">User Question Papers</h2>
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                {groupedBlueprints.length} {groupedBlueprints.length === 1 ? 'Paper' : 'Papers'}
+                            </span>
+                            {groupedBlueprints.length > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                                    <CheckCircle size={11} />
+                                    {confirmedGroupCount}/{groupedBlueprints.length} Confirmed
+                                </span>
+                            )}
+                        </div>
+                        <p className="text-xs sm:text-sm font-medium text-gray-500 mt-1">Manage and monitor question papers created by all users</p>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={handleBulkToggleHidden}
+                            className={`h-10 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-xs active:scale-95 cursor-pointer ${filteredBlueprints.some(bp => !bp.isHidden)
+                                ? 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'}`}
+                            title={filteredBlueprints.some(bp => !bp.isHidden) ? 'Hide all question papers' : 'Show all question papers'}
+                        >
+                            {filteredBlueprints.some(bp => !bp.isHidden) ? <EyeOff size={15} /> : <Eye size={15} />}
+                            <span>{filteredBlueprints.some(bp => !bp.isHidden) ? 'Hide All' : 'Show All'}</span>
+                        </button>
+                        <div className="flex items-center gap-1 bg-slate-100/80 border border-slate-200/80 rounded-xl p-1">
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('grid')}
+                                className={`h-8 px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${viewMode === 'grid' ? 'bg-white text-indigo-700 shadow-xs border border-indigo-100' : 'text-gray-500 hover:text-gray-700'}`}
+                                title="Grid view"
+                                aria-pressed={viewMode === 'grid'}
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                                <span>Grid</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('list')}
+                                className={`h-8 px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${viewMode === 'list' ? 'bg-white text-indigo-700 shadow-xs border border-indigo-100' : 'text-gray-500 hover:text-gray-700'}`}
+                                title="List view"
+                                aria-pressed={viewMode === 'list'}
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                                <span>List</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
-                <div className="grid grid-cols-2 lg:flex lg:flex-wrap lg:items-center gap-2 sm:gap-3 pt-2 border-t border-gray-50">
-                    <div className="col-span-1 min-w-0 lg:min-w-[240px] lg:w-auto">
+                {/* Filter & Search Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 pt-3 border-t border-slate-100">
+                    <div className="min-w-0 lg:w-72">
                         <select
                             value={selectedFilter}
                             onChange={(e) => setSelectedFilter(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-blue-50 bg-gray-50/50 text-xs sm:text-sm font-bold text-gray-700 transition-all cursor-pointer"
+                            className="w-full h-11 px-3.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-50 focus:border-indigo-300 bg-slate-50/70 text-xs sm:text-sm font-bold text-gray-700 transition-all cursor-pointer"
                         >
                             <option value="">Select Exam</option>
                             <option value="all">All Exams & Years</option>
@@ -501,89 +571,88 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                         </select>
                     </div>
 
-                    <div className="relative col-span-1 min-w-0 lg:w-80">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                    <div className="relative min-w-0 lg:flex-1 lg:max-w-md">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={16} />
                         <input
                             type="text"
-                            placeholder="Search papers..."
+                            placeholder="Search by subject, class, teacher, or set..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-blue-50 bg-gray-50/50 text-xs sm:text-sm font-medium transition-all"
+                            className="w-full h-11 pl-10 pr-9 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-50 focus:border-indigo-300 bg-slate-50/70 text-xs sm:text-sm font-medium text-gray-800 placeholder:text-gray-400 transition-all"
                         />
-                    </div>
-
-                    <div className="col-span-2 lg:col-span-1 flex items-center justify-end gap-2 lg:ml-auto">
-                        <button
-                            type="button"
-                            onClick={handleBulkToggleHidden}
-                            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-sm ${filteredBlueprints.some(bp => !bp.isHidden)
-                                ? 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'}`}
-                            title={filteredBlueprints.some(bp => !bp.isHidden) ? 'Hide all question papers' : 'Show all question papers'}
-                        >
-                            {filteredBlueprints.some(bp => !bp.isHidden) ? <EyeOff size={14} /> : <Eye size={14} />}
-                            <span className="hidden sm:inline">{filteredBlueprints.some(bp => !bp.isHidden) ? 'Hide All' : 'Show All'}</span>
-                            <span className="sm:hidden">{filteredBlueprints.some(bp => !bp.isHidden) ? 'Hide' : 'Show'}</span>
-                        </button>
-                        <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl p-1">
+                        {searchTerm && (
                             <button
                                 type="button"
-                                onClick={() => setViewMode('grid')}
-                                className={`px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${viewMode === 'grid' ? 'bg-white text-blue-700 shadow-sm border border-blue-100' : 'text-gray-500 hover:text-gray-700'}`}
-                                title="Grid view"
-                                aria-pressed={viewMode === 'grid'}
+                                onClick={() => setSearchTerm('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200/80 text-slate-600 hover:bg-slate-300 flex items-center justify-center transition-colors"
+                                aria-label="Clear search"
                             >
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                                <span className="hidden sm:inline">Grid</span>
+                                <X size={13} />
                             </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Webmaster Bulk Action Dock */}
+                {user.role === 'WEBMASTER' && (
+                    <div className="rounded-2xl bg-gradient-to-r from-slate-50 via-indigo-50/45 to-slate-50 border border-slate-200/80 p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+                        <div className="hidden sm:flex items-center gap-2 px-1">
+                            <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                                Webmaster Bulk Actions
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-400">
+                                • {filteredBlueprints.length} {filteredBlueprints.length === 1 ? 'blueprint' : 'blueprints'} in view
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-2 sm:gap-2.5">
                             <button
                                 type="button"
-                                onClick={() => setViewMode('list')}
-                                className={`px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${viewMode === 'list' ? 'bg-white text-blue-700 shadow-sm border border-blue-100' : 'text-gray-500 hover:text-gray-700'}`}
-                                title="List view"
-                                aria-pressed={viewMode === 'list'}
+                                onClick={handleBulkExamExportClick}
+                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-rose-600 to-rose-500 hover:from-rose-700 hover:to-rose-600 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-rose-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                title="Bulk Print / Export selected Exam PDFs as ZIP"
                             >
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                                <span className="hidden sm:inline">List</span>
+                                <Download size={16} className="shrink-0 group-hover:-translate-y-0.5 transition-transform" />
+                                <span className="leading-tight text-center">Bulk Print</span>
+                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">ZIP</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleBulkExamExportMergeClick}
+                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-purple-600 to-violet-600 hover:from-purple-700 hover:to-violet-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-purple-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                title="Bulk Print / Merge selected Exam PDFs into a Single PDF"
+                            >
+                                <Layers3 size={16} className="shrink-0 group-hover:scale-105 transition-transform" />
+                                <span className="leading-tight text-center sm:hidden">Print Merge</span>
+                                <span className="hidden sm:inline leading-tight">Bulk Print Merge</span>
+                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">PDF</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleBulkConfirmAll}
+                                className="group relative min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-emerald-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                title="Confirm all question papers for the selected exam"
+                            >
+                                <CheckCircle size={16} className="shrink-0 group-hover:scale-105 transition-transform" />
+                                <span className="leading-tight text-center">Confirm All</span>
+                                {pendingConfirmCount > 0 ? (
+                                    <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-white text-emerald-700 text-[10px] font-black shadow-xs">
+                                        {pendingConfirmCount}
+                                    </span>
+                                ) : (
+                                    <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">Done</span>
+                                )}
                             </button>
                         </div>
                     </div>
-
-                    {user.role === 'WEBMASTER' && (
-                        <>
-                            <button
-                                onClick={handleBulkExamExportClick}
-                                className="w-full sm:w-auto px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
-                                title="Bulk Print / Export selected Exam PDFs as ZIP"
-                            >
-                                <Download size={16} />
-                                <span>Bulk Print</span>
-                            </button>
-
-                            <button
-                                onClick={handleBulkExamExportMergeClick}
-                                className="w-full sm:w-auto px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
-                                title="Bulk Print / Merge selected Exam PDFs into a Single PDF"
-                            >
-                                <FileText size={16} />
-                                <span>Bulk Print Merge</span>
-                            </button>
-
-                            <button
-                                onClick={handleBulkConfirmAll}
-                                className="w-full sm:w-auto px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
-                                title="Confirm all question papers for the selected exam"
-                            >
-                                <CheckCircle size={16} />
-                                <span>Confirm All</span>
-                            </button>
-                        </>
-                    )}
-                </div>
+                )}
             </div>
 
-            {/* Mobile & Tablet Card View - optimized for smaller screens */}
-            <div className={`${viewMode === 'list' ? 'flex flex-col' : 'grid grid-cols-1 sm:grid-cols-2'} lg:hidden gap-2`}>
+            {/* Mobile & Tablet Native App Card/List View */}
+            <div className={`${viewMode === 'list' ? 'flex flex-col' : 'grid grid-cols-1 sm:grid-cols-2'} lg:hidden gap-2.5`}>
                 {loading ? (
                     <CardSkeleton count={4} />
                 ) : paginatedGroupedBlueprints.length > 0 ? (
@@ -597,62 +666,69 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                         const setLabel = (() => { const sVal = bp.setId || 'A'; if (sVal.startsWith('SET')) return sVal; if (sVal === 'GENERAL') return 'GENERAL'; return `SET ${sVal}`; })();
                         const teacherNames = group.map(b => users.find(u => u.id === b.ownerId)).filter((u) => !!u && (u as any).role !== 'ADMIN').map(u => (u as any).name).filter((v,i,a)=>a.indexOf(v)===i).join(', ') || '—';
                         const compactActions = (
-                            <div className="flex items-center gap-1 shrink-0">
-                                {user.role === 'WEBMASTER' && <button onClick={() => handleBulkPrint(bp)} className="w-7 h-7 flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600" title="Bulk Print"><FileText size={13} /></button>}
-                                <button onClick={() => onEditBlueprint(bp)} className={`w-7 h-7 flex items-center justify-center rounded-lg border ${allConfirmed ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-blue-200 bg-blue-50 text-blue-600'}`} title="Edit"><Edit2 size={13} /></button>
-                                <button onClick={() => handleToggleLock(ids)} className={`w-7 h-7 flex items-center justify-center rounded-lg border ${anyLocked ? 'border-amber-200 bg-amber-50 text-amber-600' : 'border-slate-200 bg-white text-slate-500'}`} title="Lock/Unlock">{anyLocked ? <Lock size={13} /> : <Unlock size={13} />}</button>
-                                <button onClick={() => handleToggleHidden(ids)} className={`w-7 h-7 flex items-center justify-center rounded-lg border ${anyHidden ? 'border-violet-200 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-500'}`} title="Show/Hide">{anyHidden ? <EyeOff size={13} /> : <Eye size={13} />}</button>
-                                {anyConfirmed && <button onClick={() => handleResetConfirmation(ids)} disabled={ids.some(id => resettingBlueprintIds.has(id))} className="w-7 h-7 flex items-center justify-center rounded-lg border border-orange-200 bg-orange-50 text-orange-500 disabled:opacity-50" title="Reset Confirmation">{ids.some(id => resettingBlueprintIds.has(id)) ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}</button>}
-                                <button onClick={() => handleDelete(ids)} className="w-7 h-7 flex items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500" title="Delete"><Trash2 size={13} /></button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {user.role === 'WEBMASTER' && <button onClick={() => handleBulkPrint(bp)} className="w-9 h-9 flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 active:scale-95 transition-transform" title="Bulk Print"><FileText size={15} /></button>}
+                                <button onClick={() => onEditBlueprint(bp)} className={`w-9 h-9 flex items-center justify-center rounded-xl border active:scale-95 transition-transform ${allConfirmed ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-blue-200 bg-blue-50 text-blue-600'}`} title="Edit"><Edit2 size={15} /></button>
+                                <button onClick={() => handleToggleLock(ids)} className={`w-9 h-9 flex items-center justify-center rounded-xl border active:scale-95 transition-transform ${anyLocked ? 'border-amber-200 bg-amber-50 text-amber-600' : 'border-slate-200 bg-white text-slate-500'}`} title="Lock/Unlock">{anyLocked ? <Lock size={15} /> : <Unlock size={15} />}</button>
+                                <button onClick={() => handleToggleHidden(ids)} className={`w-9 h-9 flex items-center justify-center rounded-xl border active:scale-95 transition-transform ${anyHidden ? 'border-violet-200 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-500'}`} title="Show/Hide">{anyHidden ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                                {anyConfirmed && <button onClick={() => handleResetConfirmation(ids)} disabled={ids.some(id => resettingBlueprintIds.has(id))} className="w-9 h-9 flex items-center justify-center rounded-xl border border-orange-200 bg-orange-50 text-orange-500 disabled:opacity-50 active:scale-95 transition-transform" title="Reset Confirmation">{ids.some(id => resettingBlueprintIds.has(id)) ? <Loader2 size={15} className="animate-spin" /> : <RotateCcw size={15} />}</button>}
+                                <button onClick={() => handleDelete(ids)} className="w-9 h-9 flex items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-500 active:scale-95 transition-transform" title="Delete"><Trash2 size={15} /></button>
                             </div>
                         );
 
                         if (viewMode === 'list') {
                             return (
-                                <div key={bp.id} className="bg-white rounded-xl border border-gray-100 px-3 py-2 shadow-sm">
-                                    <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                            <span className="text-[11px] font-black text-blue-700 uppercase shrink-0">C{bp.classLevel}</span>
-                                            <span className="text-[11px] font-black text-gray-900 uppercase truncate">{bp.subject}</span>
-                                            <span className="text-[10px] text-gray-400 truncate">{bp.questionPaperTypeName || bp.examTerm}</span>
-                                            <button onClick={() => handleUpdateSet(ids, bp.setId || 'SET A')} className="ml-auto px-1.5 py-0.5 rounded bg-purple-50 text-purple-600 text-[8px] font-black uppercase border border-purple-100 shrink-0" title="Change set">{setLabel}</button>
-                                            <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase shrink-0 ${allConfirmed ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>{allConfirmed ? 'OK' : 'Draft'}</span>
-                                        </div>
-                                        <div className="mt-1 flex items-center gap-2 min-w-0">
-                                            <div className="min-w-0 flex-1 text-[10px] text-gray-500 truncate">
-                                                <span className="truncate">{teacherNames}</span>
-                                                <span className="mx-1 text-gray-300">•</span>
-                                                <span className="text-gray-400 shrink-0">{new Date(bp.createdAt).toLocaleDateString('en-GB')}</span>
+                                <div key={bp.id} className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] flex flex-col gap-2.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            <span className={`px-2 py-1 rounded-xl border text-[11px] font-black uppercase shrink-0 ${getClassBadgeClasses(bp.classLevel)}`}>
+                                                {bp.classLevel === 'SSLC' ? 'SSLC' : `C${bp.classLevel}`}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <div className="text-xs font-black text-slate-900 uppercase truncate">{bp.subject}</div>
+                                                <div className="text-[11px] font-medium text-slate-500 truncate">{bp.questionPaperTypeName || bp.examTerm}</div>
                                             </div>
-                                            {compactActions}
                                         </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            <button onClick={() => handleUpdateSet(ids, bp.setId || 'SET A')} className="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 text-[9px] font-black uppercase border border-purple-200/80 shrink-0 active:scale-95 transition-transform" title="Change set">{setLabel}</button>
+                                            <span className={`px-2 py-1 rounded-full text-[9px] font-black uppercase shrink-0 ${allConfirmed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{allConfirmed ? 'Confirmed' : 'Draft'}</span>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                        <div className="min-w-0 flex items-center gap-2 text-[11px] text-slate-500">
+                                            <button onClick={() => setSelectedShareBp(bp.id)} className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold shrink-0 ${bp.sharedWith?.length ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-500'}`}>
+                                                <Share2 size={10} /> {bp.sharedWith?.length || 0}
+                                            </button>
+                                            <span className="truncate font-medium">{teacherNames}</span>
+                                        </div>
+                                        {compactActions}
                                     </div>
                                 </div>
                             );
                         }
 
                         return (
-                            <div key={bp.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 flex flex-col gap-2 hover:shadow-md transition-all">
+                            <div key={bp.id} className="bg-white rounded-2xl shadow-[0_2px_12px_rgba(15,23,42,0.04)] border border-slate-200/80 p-3.5 flex flex-col gap-2.5 transition-all">
                                 <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                            <span className="font-black text-blue-700 text-[11px] uppercase tracking-tight shrink-0">C{bp.classLevel}</span>
-                                            <span className="font-black text-gray-900 text-[11px] uppercase truncate">{bp.subject}</span>
+                                    <div className="flex items-start gap-2.5 min-w-0">
+                                        <div className={`w-11 h-11 rounded-xl border flex flex-col items-center justify-center shrink-0 ${getClassBadgeClasses(bp.classLevel)}`}>
+                                            <span className="text-xs font-black leading-none">{bp.classLevel === 'SSLC' ? 'SSLC' : bp.classLevel}</span>
+                                            {bp.classLevel !== 'SSLC' && <span className="text-[7px] font-extrabold uppercase tracking-wider opacity-75 mt-0.5">CLS</span>}
                                         </div>
-                                        <div className="text-[9px] font-medium text-gray-500 truncate mt-0.5">{bp.questionPaperTypeName || bp.examTerm}</div>
+                                        <div className="min-w-0">
+                                            <div className="font-black text-slate-900 text-xs uppercase truncate">{bp.subject}</div>
+                                            <div className="text-[11px] font-medium text-slate-500 truncate mt-0.5">{bp.questionPaperTypeName || bp.examTerm}</div>
+                                            <div className="text-[10px] font-semibold text-slate-400 mt-0.5 truncate">{teacherNames} • {new Date(bp.createdAt).toLocaleDateString('en-GB')}</div>
+                                        </div>
                                     </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                        <button onClick={() => handleUpdateSet(ids, bp.setId || 'SET A')} className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-600 text-[8px] font-black uppercase border border-purple-100 flex items-center gap-1" title="Set">{setLabel}</button>
-                                        <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase ${allConfirmed ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>{allConfirmed ? 'OK' : 'Draft'}</span>
+                                    <div className="flex flex-col items-end gap-1 shrink-0">
+                                        <button onClick={() => handleUpdateSet(ids, bp.setId || 'SET A')} className="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-700 text-[9px] font-black uppercase border border-purple-200/80 flex items-center gap-1 active:scale-95 transition-transform" title="Set">{setLabel}</button>
+                                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${allConfirmed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{allConfirmed ? 'Confirmed' : 'Draft'}</span>
                                     </div>
                                 </div>
-                                <div className="flex items-center justify-between gap-2 text-[10px] text-gray-500">
-                                    <span className="truncate min-w-0">{teacherNames}</span>
-                                    <span className="shrink-0 text-gray-400">{new Date(bp.createdAt).toLocaleDateString('en-GB')}</span>
-                                </div>
-                                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
-                                    <button onClick={() => setSelectedShareBp(bp.id)} className={`flex items-center gap-1 px-2 py-1 rounded-full text-[9px] font-bold ${bp.sharedWith?.length ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-500'}`}>
-                                        <Share2 size={9} /> {bp.sharedWith?.length || 0}
+                                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                                    <button onClick={() => setSelectedShareBp(bp.id)} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[10px] font-bold active:scale-95 transition-transform ${bp.sharedWith?.length ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
+                                        <Share2 size={11} /> {bp.sharedWith?.length || 0}
                                     </button>
                                     {compactActions}
                                 </div>
@@ -1107,11 +1183,14 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
             )}
 
 
-            {/* Sharing Details Modal */}
+            {/* Sharing Details Modal (Native Bottom Sheet on Mobile) */}
             {selectedShareBp && activeShareBp && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
-                        <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 flex-shrink-0">
+                <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+                    <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[88vh] sm:max-h-[90vh]">
+                        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-gray-50/50">
+                            <span className="w-10 h-1 rounded-full bg-slate-300" />
+                        </div>
+                        <div className="px-5 py-4 sm:p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 flex-shrink-0">
                             <div>
                                 <h3 className="text-lg font-bold text-gray-900">Sharing Management</h3>
                                 <p className="text-xs text-gray-500">Managing for: {activeShareBp.questionPaperTypeName}</p>
@@ -1219,7 +1298,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                             </div>
                         </div>
 
-                        <div className="p-4 bg-gray-50 border-t border-gray-100 text-right flex-shrink-0">
+                        <div className="p-4 pb-[max(16px,env(safe-area-inset-bottom))] bg-gray-50 border-t border-gray-100 text-right flex-shrink-0">
                             <button
                                 onClick={() => setSelectedShareBp(null)}
                                 className="px-6 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-100 transition-colors shadow-sm"

@@ -3,8 +3,10 @@
 
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#ffffff" />
   <meta name="color-scheme" content="light" />
   <meta name="description" content="Exam Blueprint Generator" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -18,7 +20,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@400;700&display=swap" rel="stylesheet">
 </head>
 
-<body class="bg-gray-50 text-gray-900 antialiased select-none">
+<body class="bg-white text-gray-900 antialiased select-none">
   <div id="root"></div>
   <script type="module" src="./index.tsx"></script>
 </body>

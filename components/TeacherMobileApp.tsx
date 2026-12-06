@@ -3,7 +3,7 @@ import Swal from 'sweetalert2';
 import {
   ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, List, ListOrdered,
   FileText, Grid2X2, Info, Layers3, ListChecks, LoaderCircle, LockKeyhole, Columns2,
-  NotebookTabs, PencilLine, Search, SpellCheck2, Table2, BarChart3, Plus, UserRound, LogOut,
+  PencilLine, Search, SpellCheck2, Table2, BarChart3, Plus, UserRound, LogOut,
   Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock
 } from 'lucide-react';
 import {
@@ -1380,12 +1380,15 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 const classTheme = rawClass === 'SSLC' ? 'tm-class-sslc' : rawClass === '10' ? 'tm-class-10' : rawClass === '9' ? 'tm-class-9' : rawClass === '8' ? 'tm-class-8' : 'tm-class-default';
                 return (
                   <button className="tm-exam-card" style={{ animationDelay: `${idx * 65}ms` }} key={bp.id} onClick={() => void openExam(bp)}>
-                    <div className={`tm-exam-symbol tm-symbol-${idx % 5}`}><NotebookTabs size={23}/></div>
+                    <div className={`tm-exam-card-side ${classTheme}`} aria-label={`வகுப்பு ${rawClass}`}>
+                      <span className="tm-exam-class-num">{classNum}</span>
+                      {rawClass === 'SSLC' && <span className="tm-exam-class-tag">SSLC</span>}
+                    </div>
                     <div className="tm-exam-card-main">
                       <div className="tm-exam-card-line">
-                        <strong className="tm-exam-subject-title" title={`${bp.subject} · வகுப்பு ${classNum} · ${bp.questionPaperTypeName || bp.examTerm}`}>
-                          {bp.subject} · வகுப்பு {classNum}<span className="tm-exam-type-inline"> · {bp.questionPaperTypeName || bp.examTerm}</span>
-                        </strong>
+                        <span className="tm-exam-label tm-exam-label-subject" title={bp.subject}>{bp.subject}</span>
+                        <span className="tm-exam-label tm-exam-label-class" title={`வகுப்பு ${classNum}`}>வகுப்பு {classNum}</span>
+                        <span className="tm-exam-label tm-exam-label-type" title={bp.questionPaperTypeName || bp.examTerm}>{bp.questionPaperTypeName || bp.examTerm}</span>
                       </div>
                       <div className="tm-exam-card-body">
                         <div className="tm-exam-card-details">
@@ -1397,10 +1400,6 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                             {bp.isAnswerKeyConfirmed && <span className="tm-status tm-status-done"><CheckCircle2 size={12}/> உறுதி</span>}
                           </div>
                           <div className="tm-progress-track"><span style={{ width: `${Math.min(100, bp.items.filter(i => isNonEmpty(i.questionText)).length / Math.max(1, bp.items.length) * 100)}%` }}/></div>
-                        </div>
-                        <div className={`tm-exam-card-side ${classTheme}`} aria-label={`வகுப்பு ${rawClass}`}>
-                          <span className="tm-exam-class-num">{classNum}</span>
-                          {rawClass === 'SSLC' && <span className="tm-exam-class-tag">SSLC</span>}
                         </div>
                       </div>
                     </div>

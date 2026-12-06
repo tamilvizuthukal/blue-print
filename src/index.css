@@ -214,9 +214,55 @@ input[type=number] {
   border-color: #000 !important;
 }
 
-/* Disable pull-to-refresh on mobile */
+/* Disable pull-to-refresh on mobile & ensure white PWA backdrop */
+html,
 body {
+  background-color: #ffffff;
   overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Native App UI polish for Admin & Webmaster sections */
+.admin-native-shell {
+  -webkit-tap-highlight-color: transparent;
+  background-color: #ffffff;
+}
+
+.admin-native-shell button,
+.admin-native-shell select,
+.admin-native-shell a {
+  touch-action: manipulation;
+}
+
+.admin-native-shell button:not(:disabled) {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-native-shell button:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.admin-native-shell select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 16px 16px;
+  padding-right: 2.25rem !important;
+}
+
+@media (max-width: 1023px) {
+  .admin-native-shell select,
+  .admin-native-shell input[type="text"],
+  .admin-native-shell input[type="search"],
+  .admin-native-shell input[type="email"],
+  .admin-native-shell input[type="number"],
+  .admin-native-shell input[type="password"] {
+    min-height: 44px;
+    border-radius: 14px;
+    font-size: 14px;
+  }
 }
 
 /* Custom scrollbar for tables */

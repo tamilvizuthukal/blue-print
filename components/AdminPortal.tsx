@@ -351,36 +351,40 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
         ...(user.role === 'WEBMASTER' ? [{ id: 'settings', label: 'App Settings', icon: Settings }] : []),
     ];
 
+    const activeNavItem = navItems.find(item => item.id === activeTab);
+
     return (
-        <div className="flex h-screen bg-[#f8fafc] overflow-hidden">
+        <div className="flex h-[100dvh] bg-white overflow-hidden admin-native-shell">
             {/* Mobile Sidebar Overlay */}
             {isSidebarOpen && (
                 <div 
-                    className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+                    className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] lg:hidden"
                     onClick={() => setSidebarOpen(false)}
                 />
             )}
 
             {/* Sidebar */}
             <aside className={`
-                fixed inset-y-0 left-0 z-50 bg-white border-r border-gray-100 transform transition-all duration-300 lg:translate-x-0 lg:static
+                fixed inset-y-0 left-0 z-50 bg-white border-r border-slate-200/80 rounded-r-3xl lg:rounded-none shadow-2xl lg:shadow-none transform transition-all duration-300 lg:translate-x-0 lg:static
                 ${isDesktopCollapsed ? 'lg:w-20' : 'lg:w-72'}
                 w-72
                 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
             `}>
-                <div className="flex flex-col h-full overflow-hidden">
-                    <div className={`p-6 flex items-center justify-between transition-all duration-300 ${isDesktopCollapsed ? 'lg:flex-col lg:gap-4 lg:px-4' : ''}`}>
+                <div className="flex flex-col h-full overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
+                    <div className={`p-5 sm:p-6 flex items-center justify-between transition-all duration-300 ${isDesktopCollapsed ? 'lg:flex-col lg:gap-4 lg:px-4' : ''}`}>
                         <div className={`flex items-center gap-3 ${isDesktopCollapsed ? 'lg:flex-col lg:gap-2' : ''}`}>
                             <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-lg shadow-indigo-100 overflow-hidden border border-gray-50 shrink-0">
                                 <img src="/img/logo.png" alt="Logo" className="w-full h-full object-contain" />
                             </div>
                             <div className={`transition-all duration-300 ${isDesktopCollapsed ? 'lg:hidden' : 'block'}`}>
-                                <h1 className="font-black text-gray-900 tracking-tight leading-none">ADMIN</h1>
+                                <h1 className="font-black text-gray-900 tracking-tight leading-none">
+                                    {user.role === 'WEBMASTER' ? 'WEBMASTER' : 'ADMIN'}
+                                </h1>
                                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Control Center</p>
                             </div>
                         </div>
-                        <button className="lg:hidden p-2 text-gray-400" onClick={() => setSidebarOpen(false)}>
-                            <X size={20} />
+                        <button className="lg:hidden w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500" onClick={() => setSidebarOpen(false)}>
+                            <X size={18} />
                         </button>
                         <button 
                             className="hidden lg:flex p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all" 
@@ -391,7 +395,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                         </button>
                     </div>
 
-                    <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto custom-scrollbar">
+                    <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto custom-scrollbar">
                         {navItems.map((item) => {
                             const Icon = item.icon;
                             const isActive = activeTab === item.id || (item.id === 'blueprints' && viewingBlueprint);
@@ -405,11 +409,11 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                                         setViewingBlueprint(null);
                                     }}
                                     className={`
-                                        w-full flex items-center transition-all duration-200 group relative
-                                        ${isDesktopCollapsed ? 'lg:justify-center lg:px-0 lg:py-3' : 'px-4 py-3 gap-3'}
+                                        w-full min-h-[44px] flex items-center rounded-xl transition-all duration-200 group relative
+                                        ${isDesktopCollapsed ? 'lg:justify-center lg:px-0 lg:py-3' : 'px-3.5 py-2.5 gap-3'}
                                         ${isActive
-                                            ? 'bg-indigo-50 text-indigo-600 shadow-sm' 
-                                            : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}
+                                            ? 'bg-indigo-50 text-indigo-700 shadow-xs' 
+                                            : 'text-gray-600 hover:bg-slate-50 hover:text-gray-900'}
                                     `}
                                     title={isDesktopCollapsed ? item.label : undefined}
                                 >
@@ -426,8 +430,8 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                         })}
                     </nav>
 
-                    <div className={`p-4 border-t border-gray-50 transition-all duration-300 ${isDesktopCollapsed ? 'lg:p-2' : ''}`}>
-                        <div className={`bg-gray-50 rounded-2xl p-4 flex items-center gap-3 transition-all duration-300 ${isDesktopCollapsed ? 'lg:flex-col lg:p-2 lg:gap-2' : ''}`}>
+                    <div className={`p-4 border-t border-gray-100 transition-all duration-300 ${isDesktopCollapsed ? 'lg:p-2' : ''}`}>
+                        <div className={`bg-slate-50 rounded-2xl p-3.5 flex items-center gap-3 transition-all duration-300 ${isDesktopCollapsed ? 'lg:flex-col lg:p-2 lg:gap-2' : ''}`}>
                             <div 
                                 className="w-10 h-10 rounded-full bg-white border border-gray-100 flex items-center justify-center text-indigo-600 font-bold text-sm shrink-0"
                                 title={isDesktopCollapsed ? user.name : undefined}
@@ -436,7 +440,9 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                             </div>
                             <div className={`flex-1 overflow-hidden transition-all duration-300 ${isDesktopCollapsed ? 'lg:hidden' : 'block'}`}>
                                 <p className="text-sm font-bold text-gray-900 truncate">{user.name}</p>
-                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest truncate">System Admin</p>
+                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest truncate">
+                                    {user.role === 'WEBMASTER' ? 'Webmaster' : 'System Admin'}
+                                </p>
                             </div>
                             <button 
                                 onClick={onLogout}
@@ -450,27 +456,53 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                 </div>
             </aside>
 
-            {/* Main Content */}
-            <main className="flex-1 min-w-0 h-full overflow-y-auto custom-scrollbar bg-[#f8fafc]">
-                <header className="h-20 bg-white border-b border-gray-50 flex items-center px-4 lg:px-8 lg:hidden no-print">
-                    <button 
-                        className="p-2 -ml-2 text-gray-400"
-                        onClick={() => setSidebarOpen(true)}
-                    >
-                        <Menu size={24} />
-                    </button>
-                    <div className="ml-4 flex items-center gap-2">
-                        <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white">
-                            <Settings size={16} />
+            {/* Right Column: Fixed Header + Scrollable Content */}
+            <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-white">
+                {/* Fixed Native Header (Mobile & Desktop) */}
+                <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 pt-[env(safe-area-inset-top)] no-print">
+                    <div className="h-14 sm:h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <button 
+                                className="lg:hidden w-10 h-10 flex items-center justify-center rounded-xl bg-slate-100/90 text-slate-700 shrink-0"
+                                onClick={() => setSidebarOpen(true)}
+                                aria-label="Open navigation menu"
+                            >
+                                <Menu size={20} />
+                            </button>
+                            <div className="w-8 h-8 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-sm shadow-indigo-200 shrink-0">
+                                {activeNavItem ? <activeNavItem.icon size={15} /> : <Settings size={15} />}
+                            </div>
+                            <div className="min-w-0">
+                                <span className="block font-black text-slate-900 tracking-tight text-sm sm:text-base leading-tight truncate">
+                                    {viewingBlueprint ? 'Question Paper Editor' : (activeNavItem?.label || 'Admin Panel')}
+                                </span>
+                                <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight">
+                                    {user.role === 'WEBMASTER' ? 'Webmaster Portal' : 'Admin Portal'}
+                                </span>
+                            </div>
                         </div>
-                        <span className="font-black text-gray-900 tracking-tight text-sm uppercase">Admin Panel</span>
+
+                        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                            <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                {user.role === 'WEBMASTER' ? 'WEBMASTER' : 'ADMIN'}
+                            </span>
+                            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/70 rounded-full pl-1 pr-2.5 py-1">
+                                <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white font-black text-xs">
+                                    {user.name.charAt(0)}
+                                </div>
+                                <span className="hidden md:inline text-xs font-bold text-slate-700 max-w-[140px] truncate">{user.name}</span>
+                            </div>
+                        </div>
                     </div>
                 </header>
 
-                <div className={`${activeTab === 'consolidated' ? 'w-full h-full' : viewingBlueprint ? 'max-w-7xl mx-auto sm:p-4 lg:p-10 p-0.5' : 'max-w-7xl mx-auto p-4 lg:p-10'}`}>
-                    {renderContent()}
-                </div>
-            </main>
+                {/* Scrollable Body */}
+                <main className="flex-1 min-w-0 overflow-y-auto custom-scrollbar bg-[#f4f5f9] lg:bg-[#f8fafc] overscroll-y-contain">
+                    <div className={`${activeTab === 'consolidated' ? 'w-full h-full' : viewingBlueprint ? 'max-w-7xl mx-auto sm:p-4 lg:p-10 p-0.5' : 'max-w-7xl mx-auto p-3 sm:p-5 lg:p-10 pb-[calc(20px+env(safe-area-inset-bottom))] lg:pb-10'}`}>
+                        {renderContent()}
+                    </div>
+                </main>
+            </div>
 
             <style>{`
                 .custom-scrollbar::-webkit-scrollbar { width: 4px; }
@@ -481,7 +513,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                 @media print {
                     .no-print { display: none !important; }
                     
-                    html, body, #root, .flex.h-screen {
+                    html, body, #root, .admin-native-shell, .admin-native-shell > div {
                         height: auto !important;
                         overflow: visible !important;
                         display: block !important;

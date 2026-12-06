@@ -19,6 +19,52 @@ interface AdminDashboardProps {
 
 import { TableRowSkeleton } from './LoadingSkeleton';
 
+type ConfirmStatus = 'Confirmed' | 'Pending' | 'Not Yet Started';
+
+const isEmptyHtml = (html?: string) => {
+    if (!html) return true;
+    if (html.includes('<img')) return false;
+    const clean = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+    return clean === '';
+};
+
+const getQuestionStatus = (bp: Blueprint): ConfirmStatus => {
+    if (bp.isQuestionConfirmed) return 'Confirmed';
+    const hasStarted = bp.items.some(item =>
+        (item.questionText && !isEmptyHtml(item.questionText)) ||
+        (item.questionTextB && !isEmptyHtml(item.questionTextB))
+    );
+    return hasStarted ? 'Pending' : 'Not Yet Started';
+};
+
+const getAnswerKeyStatus = (bp: Blueprint): ConfirmStatus => {
+    if (bp.isAnswerKeyConfirmed) return 'Confirmed';
+    const hasStarted = bp.items.some(item =>
+        (item.answerText && !isEmptyHtml(item.answerText)) ||
+        (item.answerTextB && !isEmptyHtml(item.answerTextB)) ||
+        item.discourseId ||
+        item.discourseIdB ||
+        (item.structuredAnswers && item.structuredAnswers.length > 0) ||
+        (item.structuredAnswersB && item.structuredAnswersB.length > 0) ||
+        (item.furtherInfo && item.furtherInfo.trim() !== '') ||
+        (item.furtherInfoB && item.furtherInfoB.trim() !== '')
+    );
+    return hasStarted ? 'Pending' : 'Not Yet Started';
+};
+
+const getSubjectCode = (subject: string) => {
+    if (subject === 'Tamil AT') return 'AT';
+    if (subject === 'Tamil BT') return 'BT';
+    return subject;
+};
+
+const formatSetLabel = (setId?: string) => {
+    if (!setId) return '';
+    if (setId.startsWith('SET')) return setId;
+    if (setId === 'GENERAL') return 'GENERAL SET';
+    return `SET ${setId}`;
+};
+
 const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }) => {
     const [stats, setStats] = useState({
         totalUsers: 0,
@@ -201,7 +247,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
         });
 
         const sorted = uniqueList.sort((a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
         );
 
         setRecentBlueprints(sorted); // Store entire list
@@ -214,6 +260,51 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
         const startIndex = (currentPage - 1) * pageSize;
         return recentBlueprints.slice(startIndex, startIndex + pageSize);
     }, [recentBlueprints, currentPage, pageSize]);
+
+    const renderStatusBadge = (status: ConfirmStatus) => {
+        switch (status) {
+            case 'Confirmed':
+                return (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-green-100 text-green-700 border border-green-200">
+                        Confirmed
+                    </span>
+                );
+            case 'Pending':
+                return (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-orange-100 text-orange-700 border border-orange-200">
+                        Pending
+                    </span>
+                );
+            case 'Not Yet Started':
+                return (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-gray-100 text-gray-500 border border-gray-200">
+                        Not Yet Started
+                    </span>
+                );
+        }
+    };
+
+    const getStatusTone = (status: ConfirmStatus) => {
+        if (status === 'Confirmed') return { dot: 'bg-emerald-500', text: 'text-emerald-600' };
+        if (status === 'Pending') return { dot: 'bg-amber-500', text: 'text-amber-600' };
+        return { dot: 'bg-slate-300', text: 'text-slate-400' };
+    };
+
+    const emptyState = (
+        <div className="px-6 py-14 flex flex-col items-center justify-center text-center gap-3">
+            <div className="w-14 h-14 rounded-2xl bg-gray-50 border border-dashed border-gray-200 flex items-center justify-center text-gray-300">
+                {activeTab === 'completed' ? <CheckCircle size={24} /> : <Clock size={24} />}
+            </div>
+            <div>
+                <p className="text-sm font-black text-gray-500">
+                    {activeTab === 'completed' ? 'No completed sets yet' : 'No pending sets'}
+                </p>
+                <p className="text-[9px] font-black uppercase tracking-widest text-gray-300 mt-1">
+                    {activeTab === 'completed' ? 'Confirmed papers will appear here' : 'Everything is confirmed'}
+                </p>
+            </div>
+        </div>
+    );
 
     const StatCard = ({ title, count, icon: Icon, gradient, onClick, subtext, delay, glowColor }: any) => (
         <div
@@ -479,8 +570,100 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                     </div>
 
                     <div className="bg-white rounded-[2rem] border border-gray-100 shadow-sm overflow-hidden">
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
+                        {/* Mobile native list view */}
+                        <div className="lg:hidden">
+                            {loading ? (
+                                <div className="p-4 space-y-3">
+                                    {[0, 1, 2].map(i => (
+                                        <div key={i} className="h-28 rounded-2xl bg-gray-50 animate-pulse" />
+                                    ))}
+                                </div>
+                            ) : paginatedBlueprints.length === 0 ? (
+                                emptyState
+                            ) : (
+                                <div className="divide-y divide-gray-100">
+                                    {paginatedBlueprints.map((bp, i) => {
+                                        const allOwners = (bp as any).allOwners || [bp.ownerId];
+                                        const assignedTeachers = users.filter(u => allOwners.includes(u.id) && u.role !== 'ADMIN');
+                                        const isLatest = currentPage === 1 && i === 0;
+                                        const statuses: Array<{ label: string; status: ConfirmStatus }> = [
+                                            { label: 'Blueprint', status: bp.isConfirmed ? 'Confirmed' : 'Pending' },
+                                            { label: 'Question', status: getQuestionStatus(bp) },
+                                            { label: 'Answer Key', status: getAnswerKeyStatus(bp) }
+                                        ];
+                                        return (
+                                            <div key={bp.id} className={`px-4 py-4 transition-colors ${isLatest ? 'bg-blue-50/30' : 'active:bg-blue-50/40'}`}>
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="flex items-start gap-3 min-w-0">
+                                                        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white text-sm font-black flex items-center justify-center shrink-0 shadow-sm">
+                                                            {assignedTeachers[0]?.name?.charAt(0)?.toUpperCase() || <Users size={16} />}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            {assignedTeachers.length > 0 ? assignedTeachers.map(teacher => (
+                                                                <div key={teacher.id} className="min-w-0">
+                                                                    <div className="text-sm font-extrabold text-gray-900 truncate leading-tight">{teacher.name}</div>
+                                                                    <div className="text-[9px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">PEN: {teacher.pen || 'N/A'}</div>
+                                                                </div>
+                                                            )) : (
+                                                                <span className="text-xs font-bold text-gray-400 italic">No Teacher Assigned</span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    {user.role === 'WEBMASTER' && (
+                                                        <button
+                                                            onClick={() => handleBulkPrint(bp)}
+                                                            className="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl bg-rose-50 text-rose-600 border border-rose-100 active:scale-95 transition-transform"
+                                                            title="Bulk Print / Save Consolidated PDF"
+                                                        >
+                                                            <FileText size={15} />
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                <div className="mt-3 flex items-center gap-1.5 flex-wrap">
+                                                    <span className="px-2 py-1 rounded-lg bg-gray-900 text-white text-[9px] font-black uppercase tracking-widest">
+                                                        {bp.classLevel === 'SSLC' ? 'SSLC' : bp.classLevel}-{getSubjectCode(bp.subject)}
+                                                    </span>
+                                                    {bp.setId && (
+                                                        <span className="px-2 py-1 rounded-lg bg-purple-50 text-purple-600 border border-purple-100 text-[9px] font-black uppercase">
+                                                            {formatSetLabel(bp.setId)}
+                                                        </span>
+                                                    )}
+                                                    <span className="px-2 py-1 rounded-lg bg-gray-100 text-gray-700 text-[9px] font-black uppercase tracking-wide">
+                                                        {bp.questionPaperTypeName}
+                                                    </span>
+                                                    {isLatest && (
+                                                        <span className="ml-auto px-1.5 py-1 rounded-md bg-blue-600 text-white text-[7px] font-black uppercase tracking-widest">
+                                                            Latest
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <div className="mt-3 grid grid-cols-3 gap-2">
+                                                    {statuses.map(({ label, status }) => {
+                                                        const tone = getStatusTone(status);
+                                                        return (
+                                                            <div key={label} className="rounded-xl border border-gray-100 bg-gray-50/70 px-1.5 py-2 text-center">
+                                                                <div className="flex items-center justify-center gap-1 text-[8px] font-black uppercase tracking-wider text-gray-400">
+                                                                    <span className={`w-1.5 h-1.5 rounded-full ${tone.dot}`} />
+                                                                    {label}
+                                                                </div>
+                                                                <div className={`mt-1 text-[10px] font-black uppercase tracking-wide ${tone.text}`}>
+                                                                    {status === 'Not Yet Started' ? 'Not Yet' : status}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="hidden lg:block overflow-x-auto">
+                            <table className="w-full min-w-[860px] text-sm">
                                 <thead>
                                     <tr className="text-left text-gray-400 border-b border-gray-50 bg-gray-50/20">
                                         <th className="p-5 sm:p-6 font-black uppercase text-[8px] tracking-[0.2em]">Teacher Name & PEN</th>
@@ -499,73 +682,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                             </td>
                                         </tr>
                                     ) : paginatedBlueprints.length === 0 ? (
-                                        <tr><td colSpan={6} className="p-16 text-center text-gray-300 font-black uppercase tracking-widest text-[9px]">Idle Signal</td></tr>
+                                        <tr><td colSpan={6} className="p-0">{emptyState}</td></tr>
                                     ) : (
                                         paginatedBlueprints.map((bp, i) => {
                                             const allOwners = (bp as any).allOwners || [bp.ownerId];
                                             // Filter out admin users as per user requirement
                                             const assignedTeachers = users.filter(u => allOwners.includes(u.id) && u.role !== 'ADMIN');
-
-                                            // Helper functions for confirmation statuses
-                                            const isTextEmpty = (html?: string) => {
-                                                if (!html) return true;
-                                                if (html.includes('<img')) return false;
-                                                const clean = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-                                                return clean === '';
-                                            };
-
-                                            const getQuestionStatus = () => {
-                                                if (bp.isQuestionConfirmed) return 'Confirmed';
-                                                const hasStarted = bp.items.some(item => 
-                                                    (item.questionText && !isTextEmpty(item.questionText)) ||
-                                                    (item.questionTextB && !isTextEmpty(item.questionTextB))
-                                                );
-                                                return hasStarted ? 'Pending' : 'Not Yet Started';
-                                            };
-
-                                            const getAnswerKeyStatus = () => {
-                                                if (bp.isAnswerKeyConfirmed) return 'Confirmed';
-                                                const hasStarted = bp.items.some(item => 
-                                                    (item.answerText && !isTextEmpty(item.answerText)) ||
-                                                    (item.answerTextB && !isTextEmpty(item.answerTextB)) ||
-                                                    item.discourseId || 
-                                                    item.discourseIdB || 
-                                                    (item.structuredAnswers && item.structuredAnswers.length > 0) ||
-                                                    (item.structuredAnswersB && item.structuredAnswersB.length > 0) ||
-                                                    (item.furtherInfo && item.furtherInfo.trim() !== '') ||
-                                                    (item.furtherInfoB && item.furtherInfoB.trim() !== '')
-                                                );
-                                                return hasStarted ? 'Pending' : 'Not Yet Started';
-                                            };
-
-                                            const getSubjectCode = (subj: string) => {
-                                                if (subj === 'Tamil AT') return 'AT';
-                                                if (subj === 'Tamil BT') return 'BT';
-                                                return subj;
-                                            };
-
-                                            const renderStatusBadge = (status: 'Confirmed' | 'Pending' | 'Not Yet Started') => {
-                                                switch (status) {
-                                                    case 'Confirmed':
-                                                        return (
-                                                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-green-100 text-green-700 border border-green-200">
-                                                                Confirmed
-                                                            </span>
-                                                        );
-                                                    case 'Pending':
-                                                        return (
-                                                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-orange-100 text-orange-700 border border-orange-200">
-                                                                Pending
-                                                            </span>
-                                                        );
-                                                    case 'Not Yet Started':
-                                                        return (
-                                                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-gray-100 text-gray-500 border border-gray-200">
-                                                                Not Yet Started
-                                                            </span>
-                                                        );
-                                                }
-                                            };
+                                            const isLatest = currentPage === 1 && i === 0;
 
                                             return (
                                                 <tr key={bp.id} className="hover:bg-blue-50/10 transition-colors group">
@@ -594,18 +717,20 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                                     </td>
                                                     <td className="p-5 sm:p-6">
                                                         <div className="flex flex-col gap-1.5">
-                                                            <span className="text-sm font-black text-gray-800">
-                                                                {bp.classLevel === 'SSLC' ? 'SSLC' : bp.classLevel}-{getSubjectCode(bp.subject)}
-                                                            </span>
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="text-sm font-black text-gray-800">
+                                                                    {bp.classLevel === 'SSLC' ? 'SSLC' : bp.classLevel}-{getSubjectCode(bp.subject)}
+                                                                </span>
+                                                                {isLatest && (
+                                                                    <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-600 border border-blue-100 text-[7px] font-black uppercase tracking-widest">
+                                                                        Latest
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                             <div className="flex items-center gap-2 flex-wrap">
                                                                 {bp.setId && (
                                                                     <span className="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-600 border border-purple-100 font-black text-[9px] uppercase">
-                                                                        {(() => {
-                                                                            const s = bp.setId;
-                                                                            if (s.startsWith('SET')) return s;
-                                                                            if (s === 'GENERAL') return 'GENERAL SET';
-                                                                            return `SET ${s}`;
-                                                                        })()}
+                                                                        {formatSetLabel(bp.setId)}
                                                                     </span>
                                                                 )}
                                                                 <span className="px-3 py-1 rounded-lg bg-gray-900 text-white text-[9px] font-black uppercase tracking-widest shadow-md">
@@ -618,10 +743,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                                         {renderStatusBadge(bp.isConfirmed ? 'Confirmed' : 'Pending')}
                                                     </td>
                                                     <td className="p-5 sm:p-6 text-center">
-                                                        {renderStatusBadge(getQuestionStatus())}
+                                                        {renderStatusBadge(getQuestionStatus(bp))}
                                                     </td>
                                                     <td className="p-5 sm:p-6 text-center">
-                                                        {renderStatusBadge(getAnswerKeyStatus())}
+                                                        {renderStatusBadge(getAnswerKeyStatus(bp))}
                                                     </td>
                                                     <td className="p-5 sm:p-6 text-center">
                                                         {user.role === 'WEBMASTER' && (
