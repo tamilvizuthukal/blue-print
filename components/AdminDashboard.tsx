@@ -6,7 +6,8 @@ import {
 } from 'lucide-react';
 import {
     getUsers, getBlueprints, getQuestionPaperTypes,
-    getExamConfigs, getHealth, getLiveUsers, getCurrentAcademicYear, getCurriculum
+    getExamConfigs, getHealth, getLiveUsers, getCurrentAcademicYear, getCurriculum,
+    getManagedExams, isBlueprintExamActive
 } from '../services/db';
 import { runBulkExportAndMerge } from '../services/pdfExportService';
 import Swal from 'sweetalert2';
@@ -106,13 +107,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
         const loadStats = async () => {
             setLoading(true);
             try {
-                const [userData, blueprintsData, paperTypesData, configsData, healthData] = await Promise.all([
+                const [userData, rawBlueprintsData, paperTypesData, configsData, healthData, managedExams] = await Promise.all([
                     getUsers(),
                     getBlueprints('all'),
                     getQuestionPaperTypes(),
                     getExamConfigs(),
-                    getHealth()
+                    getHealth(),
+                    getManagedExams().catch(() => [])
                 ]);
+                const blueprintsData = rawBlueprintsData.filter(bp => isBlueprintExamActive(bp, managedExams));
 
                 const groups: Record<string, Blueprint[]> = {};
                 blueprintsData.forEach(bp => {

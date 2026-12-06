@@ -99,8 +99,88 @@ export const MATRIX_STRATEGY_DATASET: Record<string, StrategyGuideEntry> = {
     title: 'SR1 + SR2 வடிவமைப்பு 10% விதி',
     severity: 'error',
     whyItHappens: 'SR1 (MCI) மற்றும் SR2 (MI) வகை வினாக்களின் மொத்த மதிப்பெண், மொத்த வினாத்தாள் மதிப்பெண்ணில் 10% ஆக இல்லை.',
-    howToFix: '1M வினாக்களில் தேவையான எண்ணிக்கையை மட்டும் SR1/SR2 ஆகவும், மீதியை மற்ற வடிவங்களாகவும் அமைக்கவும்.',
-    strategy: '40M தேர்வில் சரியாக 4M-க்கு, 80M தேர்வில் 8M-க்கு SR1/SR2 இருக்க வேண்டும்.',
+    howToFix: '1M வினாக்களில் தேவையான எண்ணிக்கையை மட்டும் SR1/SR2 ஆகவும், மீதியை CRS1 (VSA) ஆகவும் அமைக்கவும் (அல்லது Reset அழுத்தவும்).',
+    strategy: '40M தேர்வில் 4M-க்கும், 50M தேர்வில் 5M-க்கும், 80M தேர்வில் 8M-க்கும் SR1/SR2 இருக்க வேண்டும்.',
+  },
+  UNIT_BALANCE: {
+    code: 'UNIT_BALANCE',
+    title: 'அலகின் மதிப்பெண் இலக்கிலிருந்து மாறுபட்டுள்ளது',
+    severity: 'error',
+    whyItHappens: 'அலகிற்கு ஒதுக்கப்பட்ட Weightage % இலக்கிற்கும் (மார்க் ரவுண்ட் அடிப்படையில்) தற்போதுள்ள வினாக்களின் மொத்த மதிப்பெண்ணுக்கும் வேறுபாடு உள்ளது.',
+    howToFix: 'அதிக மதிப்பெண் உள்ள அலகிலிருந்து அதே மதிப்பெண் பிரிவு வினாவை குறைவாக உள்ள அலகிற்கு Drag & Drop செய்யவும்; அல்லது Reset அழுத்தவும்.',
+    strategy: '8M இலக்கிற்கு 5+3, 6+2, 3+3+2, 5+2+1 போன்ற எந்த முழு எண் (round mark) காம்பினேஷனும் செல்லுபடியாகும்.',
+  },
+  UNIT_COMBO: {
+    code: 'UNIT_COMBO',
+    title: 'அலகின் வினா பிரிவு பங்கீடு பொருந்தவில்லை',
+    severity: 'error',
+    whyItHappens: 'தற்போதுள்ள வினா பிரிவுகளின் (1M, 2M, 3M...) எண்ணிக்கை Paper Type வரம்பையோ அலகின் இலக்கு மதிப்பெண்ணையோ பூர்த்தி செய்யவில்லை.',
+    howToFix: 'அனுமதிக்கப்பட்ட Combo பட்டியலிலிருந்து ஒரு காம்பினேஷனைப் பின்பற்றி வினாக்களை மாற்றவும் அல்லது Reset செய்யவும்.',
+    strategy: 'அலகின் இலக்கு மதிப்பெண்ணை அடைய 5+3, 6+2, 3+3+2, 5+2+1 போன்ற பல காம்பினேஷன்களைப் பயன்படுத்தலாம்.',
+  },
+  TOTAL_MISMATCH: {
+    code: 'TOTAL_MISMATCH',
+    title: 'மொத்த மதிப்பெண் பொருந்தவில்லை',
+    severity: 'error',
+    whyItHappens: 'Blueprint-இல் உள்ள அனைத்து வினாக்களின் கூட்டுத்தொகை Paper Type மொத்த மதிப்பெண்ணுடன் சமமாக இல்லை.',
+    howToFix: 'குறைவாக உள்ள பிரிவில் "+" மூலம் வினா சேர்க்கவும் அல்லது கூடுதல் வினாவை நீக்கவும்; அல்லது Reset அழுத்தவும்.',
+    strategy: 'ஒவ்வொரு பிரிவின் (1M, 2M, 3M...) வினா எண்ணிக்கை Paper Type தலைப்பிற்கு ஏற்ப உள்ளதா எனச் சரிபார்க்கவும்.',
+  },
+  AT_OR_UNIT_EXCESS: {
+    code: 'AT_OR_UNIT_EXCESS',
+    title: 'AT பருவத்தில் ஒரே அலகில் அதிக OR வினாக்கள்',
+    severity: 'error',
+    whyItHappens: 'மூன்றாம் பருவம் (AT) விதிப்படி ஒரு அலகில் அதிகபட்சம் 1 Internal Choice (OR) வினா மட்டுமே இருக்க வேண்டும்.',
+    howToFix: 'கூடுதல் OR வினாவை வேறு அலகில் உள்ள அதே மதிப்பெண் பிரிவு வினாவிற்கு மாற்றவும் (அல்லது Reset செய்யவும்).',
+    strategy: 'AT தேர்வில் OR வினாக்களை குறைந்தது 3 வெவ்வேறு அலகுகளில் தலா 1 வீதம் பகிர்ந்து அமைக்கவும்.',
+  },
+  AT_OR_SPREAD_INSUFFICIENT: {
+    code: 'AT_OR_SPREAD_INSUFFICIENT',
+    title: 'AT பருவத்தில் OR வினா பரவல் போதாது',
+    severity: 'warning',
+    whyItHappens: 'AT பருவத்தில் OR வினாக்கள் 3-க்கும் குறைவான அலகுகளில் மட்டுமே அமைக்கப்பட்டுள்ளன.',
+    howToFix: 'குறைந்தது 3 வெவ்வேறு அலகுகளில் OR வினாக்கள் வருமாறு மாற்றி அமைக்கவும்.',
+    strategy: 'ஒவ்வொரு மதிப்பெண் பிரிவின் OR வினாவையும் வெவ்வேறு அலகுகளில் வைப்பது சிறந்த பரவலைத் தரும்.',
+  },
+  BT_OR_SUBUNIT_EXCESS: {
+    code: 'BT_OR_SUBUNIT_EXCESS',
+    title: 'BT பருவத்தில் ஒரே துணைப்பாடத்தில் அதிக OR வினாக்கள்',
+    severity: 'error',
+    whyItHappens: 'BT பருவத்தில் ஒரு துணைப்பாடத்தில் அதிகபட்சம் 1 OR வினா மட்டுமே இருக்க வேண்டும்.',
+    howToFix: 'கூடுதல் OR வினாவை அதே அலகின் வேறு துணைப்பாடத்தில் உள்ள வினாவிற்கு மாற்றவும்.',
+    strategy: 'ஒவ்வொரு OR வினாவின் Option A மற்றும் Option B வெவ்வேறு துணைப்பாடங்களில் இருக்குமாறு அமைக்கவும்.',
+  },
+  OR_CROSS_UNIT: {
+    code: 'OR_CROSS_UNIT',
+    title: 'OR வினாவின் Option A மற்றும் B வெவ்வேறு அலகுகளில் உள்ளன',
+    severity: 'error',
+    whyItHappens: 'Internal Choice (OR) வினாவின் மாற்று வினா (Option B) வேறு அலகிற்கு நகர்த்தப்பட்டுள்ளது.',
+    howToFix: 'Option B கார்டை Option A உள்ள அதே அலகின் வேறொரு துணைப்பாடத்திற்கு Drag & Drop செய்யவும்.',
+    strategy: 'OR வினாக்கள் எப்போதும் ஒரே அலகிற்குள் மட்டுமே அமைய வேண்டும்.',
+  },
+  OPTION_KL_MISMATCH: {
+    code: 'OPTION_KL_MISMATCH',
+    title: 'OR வினாவின் Option A மற்றும் B அறிவு நிலை வேறுபடுகிறது',
+    severity: 'error',
+    whyItHappens: 'ஒரு OR வினாவின் Option A (எ.கா. Basic) மற்றும் Option B (எ.கா. Average) வெவ்வேறு Knowledge Level-இல் உள்ளன.',
+    howToFix: 'வினா கார்டைத் திறந்து Option A மற்றும் B இரண்டிற்கும் ஒரே Knowledge Level (B/A/P) தேர்ந்தெடுக்கவும்.',
+    strategy: 'மதிப்பீட்டுச் சமநிலைக்கு OR ஜோடி வினாக்கள் ஒரே அறிவு நிலையில் இருப்பது அவசியம்.',
+  },
+  KL_MISSING: {
+    code: 'KL_MISSING',
+    title: 'ஒரு அறிவு நிலை (Basic/Average/Profound) வினாக்கள் இல்லை',
+    severity: 'error',
+    whyItHappens: '30% Basic, 50% Average, 20% Profound விதிப்படி ஒரு பிரிவில் 0M மட்டுமே உள்ளது.',
+    howToFix: 'சில வினாக்களின் B / A / P நிலையை மாற்றி இலக்கு மதிப்பெண்ணை அடையவும் அல்லது Reset அழுத்தவும்.',
+    strategy: '1M/2M வினாக்களை Basic-ஆகவும், 3M-ஐ Average-ஆகவும், 4M-6M-ஐ Profound-ஆகவும் பிரிப்பது எளிது.',
+  },
+  SECTION_OVERWEIGHT: {
+    code: 'SECTION_OVERWEIGHT',
+    title: 'ஒரே மதிப்பெண் பிரிவில் 50%-க்கு மேல் குவிப்பு',
+    severity: 'warning',
+    whyItHappens: 'Paper Type-இன் படி ஒரு குறிப்பிட்ட மதிப்பெண் பிரிவில் மொத்த மதிப்பெண்ணின் பாதிக்கு மேல் உள்ளது.',
+    howToFix: 'இது Paper Type அமைப்பைப் பொறுத்தது; தேவைப்பட்டால் Paper Type Settings-இல் பிரிவுகளைச் சமப்படுத்தலாம்.',
+    strategy: 'வினாத்தாள் வடிவமைப்பில் 1M, 2M, 3M, 4M-6M பிரிவுகளுக்குச் சீரான பங்கீடு இருப்பது சிறந்தது.',
   },
 };
 
@@ -207,6 +287,9 @@ export function detectSubUnitOverConcentration(
     if (unitItems.length <= 1 || unitTotal <= 4 || unitPaperPct <= 12) continue;
 
     const subCount = unit.subUnits.length;
+    // If there are fewer questions than sub-units (e.g. 5M + 3M across 3 sub-units),
+    // empty siblings and >55% single-question shares are mathematically unavoidable.
+    if (unitItems.length < subCount) continue;
     const idealSharePct = 100 / subCount;
     // Allow a modest variance (+22% above equal share, capped at 70% for 2 sub-units)
     const maxAllowedSharePct = Math.min(70, Math.round(idealSharePct + 22));
@@ -214,14 +297,17 @@ export function detectSubUnitOverConcentration(
 
     const subMarksList = unit.subUnits.map(su => ({
       su,
-      marks: unitItems.filter(i => i.subUnitId === su.id).reduce((s, i) => s + i.totalMarks, 0),
+      marks: unitItems
+        .filter(i => i.subUnitId === su.id)
+        .reduce((s, i) => s + i.totalMarks, 0),
     }));
 
     const lowSiblings = subMarksList.filter(entry => entry.marks === 0 || entry.marks < idealPerSubUnit * 0.4);
+    const hasEnoughQuestionsToCoverAllSubUnits = unitItems.length >= subCount;
 
     for (const { su, marks } of subMarksList) {
       const sharePct = Math.round((marks / unitTotal) * 100);
-      const hasEmptySibling = subMarksList.some(other => other.su.id !== su.id && other.marks === 0);
+      const hasEmptySibling = hasEnoughQuestionsToCoverAllSubUnits && subMarksList.some(other => other.su.id !== su.id && other.marks === 0);
       if (marks > 0 && (sharePct > maxAllowedSharePct || (hasEmptySibling && sharePct >= 60))) {
         const lowSiblingNames = lowSiblings
           .filter(entry => entry.su.id !== su.id)

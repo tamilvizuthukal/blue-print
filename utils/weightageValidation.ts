@@ -50,6 +50,7 @@ export interface WeightageValidationInput {
   examTerm: ExamTerm | string;
   units: Pick<Unit, 'unitNumber' | 'name'>[];
   weightages: UnitWeightage[];
+  adminWeightages?: UnitWeightage[];
 }
 
 const isApprox = (a: number, b: number) => Math.abs(a - b) <= EPS;
@@ -114,7 +115,7 @@ export function resolveWeightageRuleMode(
 }
 
 export function validateUnitWeightages(input: WeightageValidationInput): WeightageValidationResult {
-  const { classLevel, subject, examTerm, units, weightages } = input;
+  const { classLevel, subject, examTerm, units, weightages, adminWeightages } = input;
   const mode = resolveWeightageRuleMode(classLevel, subject, examTerm, units);
   const reasons: string[] = [];
   const unitBounds: Record<number, UnitWeightageBound> = {};
@@ -156,7 +157,32 @@ export function validateUnitWeightages(input: WeightageValidationInput): Weighta
   let ruleDescription = 'அனைத்து அலகுகளின் மொத்த வெய்டேஜ் 100% ஆக இருக்க வேண்டும்.';
   let sslcBtCounts: { count35: number; count30: number } | undefined;
 
-  if (mode === 'SSLC_TAMIL_AT') {
+  const hasCustomAdminBounds = Boolean(
+    adminWeightages &&
+    adminWeightages.some(w => w.minPercentage !== undefined || w.maxPercentage !== undefined)
+  );
+
+  if (hasCustomAdminBounds && adminWeightages) {
+    ruleDescription = 'Admin நிர்ணயித்த அலகு வரம்புகளுக்குள் (Min% – Max%) மொத்தம் 100% இருக்குமாறு அமைக்கவும்.';
+    for (const unit of units) {
+      const aw = adminWeightages.find(w => Number(w.unitNumber) === Number(unit.unitNumber));
+      const min = aw?.minPercentage !== undefined && Number.isFinite(Number(aw.minPercentage))
+        ? normalizeWeightagePct(Math.max(0, Number(aw.minPercentage)))
+        : 0;
+      const max = aw?.maxPercentage !== undefined && Number.isFinite(Number(aw.maxPercentage))
+        ? normalizeWeightagePct(Math.min(100, Number(aw.maxPercentage)))
+        : 100;
+      unitBounds[unit.unitNumber] = {
+        min,
+        max,
+        ...(Math.abs(min - max) <= EPS ? { requiredExact: min } : {}),
+      };
+      const val = pctByUnit.get(unit.unitNumber) ?? 0;
+      if (Number.isFinite(val) && (val < min - EPS || val > max + EPS)) {
+        reasons.push(`அலகு ${unit.unitNumber} வெய்டேஜ் ${min}% முதல் ${max}% வரம்பிற்குள் இருக்க வேண்டும் (தற்போது ${val}%).`);
+      }
+    }
+  } else if (mode === 'SSLC_TAMIL_AT') {
     ruleDescription = 'SSLC தேர்வு (Tamil AT): அனைத்து அலகுகளுக்கும் கட்டாயம் 20% வழங்கப்பட வேண்டும்.';
     const badUnits: string[] = [];
     for (const unit of units) {
@@ -208,8 +234,18 @@ export function validateUnitWeightages(input: WeightageValidationInput): Weighta
       );
     }
   } else if (mode === 'NON_SSLC_THIRD_TAMIL_AT') {
-    ruleDescription =
-      'Tamil AT (மூன்றாம் பருவம் / முழுப் பாடத்திட்டம்): முதல் பருவம் (அலகு 1, 2) = 10%, இரண்டாம் பருவம் (அலகு 3, 4) = 10%, மூன்றாம் பருவம் (அலகு 5, 6) = 80%.';
+    const allUnitsOneToSix = [1, 2, 3, 4, 5, 6];
+    const isBalancedZeroTo25PerUnit =
+      isApprox(totalPercentage, 100) &&
+      allUnitsOneToSix.every(uNum => {
+        const val = pctByUnit.get(uNum) ?? 0;
+        return Number.isFinite(val) && val >= -EPS && val <= 25 + EPS;
+      }) &&
+      units.every(u => (u.unitNumber >= 1 && u.unitNumber <= 6) || isApprox(pctByUnit.get(u.unitNumber) ?? 0, 0));
+
+    ruleDescription = isBalancedZeroTo25PerUnit
+      ? 'Tamil AT (6 அலகுகள் 0% – 25%): ஒவ்வொரு அலகும் 0% முதல் 25% வரை அமைக்கப்பட்டு மொத்தம் 100%.'
+      : 'Tamil AT (மூன்றாம் பருவம் / முழுப் பாடத்திட்டம்): முதல் பருவம் (அலகு 1, 2) = 10%, இரண்டாம் பருவம் (அலகு 3, 4) = 10%, மூன்றாம் பருவம் (அலகு 5, 6) = 80% (அல்லது 6 அலகுகளிலும் தலா 0% – 25%).';
 
     const termDefs = [
       { key: 'term1', label: 'முதல் பருவம் (அலகு 1, 2)', unitNumbers: [1, 2], required: 10 },
@@ -224,20 +260,20 @@ export function validateUnitWeightages(input: WeightageValidationInput): Weighta
           return s + (Number.isFinite(val) ? val : 0);
         }, 0)
       );
-      const valid = isApprox(actual, td.required);
+      const valid = isBalancedZeroTo25PerUnit || isApprox(actual, td.required);
       termSummaries.push({
         key: td.key,
         label: td.label,
         unitNumbers: td.unitNumbers,
         actual,
-        required: td.required,
+        required: isBalancedZeroTo25PerUnit ? actual : td.required,
         isValid: valid
       });
 
       for (const uNum of td.unitNumbers) {
-        unitBounds[uNum] = { min: 0, max: td.required, termLabel: td.label };
+        unitBounds[uNum] = { min: 0, max: 100, termLabel: td.label };
         const val = pctByUnit.get(uNum) ?? 0;
-        if (Number.isFinite(val) && val > td.required + EPS) {
+        if (!isBalancedZeroTo25PerUnit && Number.isFinite(val) && val > td.required + EPS) {
           reasons.push(
             `அலகு ${uNum} (${td.label}) அதிகபட்ச வரம்பு ${td.required}%-ஐ விட அதிகமாக (${val}%) உள்ளது.`
           );

@@ -15,6 +15,7 @@ import {
   filterCurriculumByTerm, generateBlueprintTemplate, getAllAccessibleBlueprints,
   getBlueprintById, getCurrentAcademicYear, getDB, initDB, getDiscourses, getFilteredCurriculum,
   getQuestionPaperTypes, saveBlueprint, reviewQuestionWithGemini,
+  getManagedExams, isBlueprintExamActive,
   QuestionReviewSuggestion
 } from '../services/db';
 import { ensureBlueprintItemsHaveQNo, sortBlueprintItems } from '../utils/reportCalculations';
@@ -418,10 +419,11 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const loadLists = useCallback(async () => {
     setLoading(true);
     try {
-      const [bps, pts, cur, ds] = await Promise.all([
-        getAllAccessibleBlueprints(user.id), getQuestionPaperTypes(), getFilteredCurriculum(), getDiscourses()
+      const [bps, pts, cur, ds, managedExams] = await Promise.all([
+        getAllAccessibleBlueprints(user.id), getQuestionPaperTypes(), getFilteredCurriculum(), getDiscourses(),
+        getManagedExams().catch(() => [])
       ]);
-      setBlueprints(bps.filter(bp => !bp.isHidden).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+      setBlueprints(bps.filter(bp => isBlueprintExamActive(bp, managedExams)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
       setPaperTypes(pts);
       setCurriculums(cur);
       setDiscourses(ds || []);
@@ -464,16 +466,16 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const questionMetaBReady = !!activeItem && isQuestionMetaComplete(activeItem, true) && (!discourseRequired(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) || discourses.some(d => d.id === activeItem.discourseIdB && d.subject === blueprint?.subject && Number(d.marks) === Number(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion)));
   const restoredBlueprintRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!workspaceNav?.blueprintId || blueprint || loading) return;
+    if (!workspaceNav?.blueprintId || workspaceNav.screen === 'exams' || blueprint || loading || loadingBlueprint) return;
     if (restoredBlueprintRef.current === workspaceNav.blueprintId) return;
     restoredBlueprintRef.current = workspaceNav.blueprintId;
-    const targetScreen = workspaceNav.screen === 'exams' || workspaceNav.screen === 'profile' ? 'exam-home' : workspaceNav.screen;
+    const targetScreen = workspaceNav.screen === 'profile' ? 'exam-home' : workspaceNav.screen;
     void openExam({ id: workspaceNav.blueprintId } as Blueprint, targetScreen);
-  }, [workspaceNav?.blueprintId, blueprint, loading]);
+  }, [workspaceNav?.blueprintId, workspaceNav?.screen, blueprint, loading, loadingBlueprint]);
 
   useEffect(() => {
     if (loading || loadingBlueprint) return;
-    if (workspaceNav?.blueprintId && !blueprint) return;
+    if (workspaceNav?.blueprintId && !blueprint && screen !== 'exams') return;
     const nextId = blueprint?.id || null;
     if (workspaceNav?.blueprintId !== nextId || workspaceNav?.screen !== screen) {
       onWorkspaceNavChange?.({ blueprintId: nextId, screen });
@@ -618,13 +620,27 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
   const saveWeightages = async (weightages: UnitWeightage[], shouldRegenerate: boolean) => {
     if (!blueprint) return;
+    const db = getDB() || await initDB();
     if (curriculum) {
+      const normClass = (v: unknown) => {
+        if (v === 'SSLC') return 'SSLC';
+        const n = Number(v);
+        return Number.isFinite(n) ? String(n) : String(v ?? '').trim();
+      };
+      const matchingAdminConfigs = (db.examConfigs || []).filter(
+        c =>
+          normClass(c.classLevel) === normClass(blueprint.classLevel) &&
+          String(c.subject).trim() === String(curriculum.subject).trim() &&
+          String(c.term).trim() === String(blueprint.examTerm).trim()
+      );
+      const adminConfig = matchingAdminConfigs[matchingAdminConfigs.length - 1];
       const check = validateUnitWeightages({
         classLevel: blueprint.classLevel,
         subject: curriculum.subject,
         examTerm: blueprint.examTerm,
         units: curriculum.units,
         weightages,
+        adminWeightages: adminConfig?.weightages,
       });
       if (!check.ok) {
         await Swal.fire({
@@ -636,7 +652,6 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         return;
       }
     }
-    const db = getDB() || await initDB();
     let nextItems = blueprint.items;
     let nextConfirmed = blueprint.isConfirmed;
     let nextBlueprintSaved = blueprint.isBlueprintSaved;
@@ -1095,7 +1110,15 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     setShowInfo(false);
     setSpellIssues([]);
     if (screen === 'exams') return;
-    if (screen === 'exam-home') { setBlueprint(null); savedBlueprintSnapshot.current = null; setCurriculum(null); setScreen('exams'); return; }
+    if (screen === 'exam-home') {
+      restoredBlueprintRef.current = null;
+      onWorkspaceNavChange?.({ blueprintId: null, screen: 'exams' });
+      setBlueprint(null);
+      savedBlueprintSnapshot.current = null;
+      setCurriculum(null);
+      setScreen('exams');
+      return;
+    }
     if (screen === 'profile') return;
     setScreen('exam-home');
   };
@@ -1360,7 +1383,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         {screen !== 'exams' && screen !== 'profile' && (
           <header className="tm-topbar">
             <button className="tm-icon-button" aria-label="பின்னால்" onClick={goBack}><ArrowLeft size={22}/></button>
-            <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'தேர்வு முகப்பு' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · வகுப்பு ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
+            <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'Exam Home' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · Class ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
             {blueprint && screen !== 'exam-home' && screen !== 'weightage' && <button className={`tm-save-dot ${saving ? 'is-saving' : hasUnsavedChanges ? 'is-dirty' : 'is-clean'}`} onClick={() => void saveCurrent()} disabled={saving || !hasUnsavedChanges} aria-label={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'} title={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'}>{saving ? <LoaderCircle size={20} className="tm-spin"/> : <Save size={20}/>}</button>}
           </header>
         )}
@@ -1422,7 +1445,10 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
               return (
                 <div className="tm-exam-hero">
                   <div className="tm-hero-class-bg" aria-hidden="true">{classNum}</div>
-                  <div className="tm-hero-icon"><GraduationCap size={27}/></div>
+                  <div className="tm-hero-top-row">
+                    <div className="tm-hero-icon"><GraduationCap size={27}/></div>
+                    <span className="tm-hero-exam-name">{blueprint.examTerm}</span>
+                  </div>
                   <h1 className="tm-hero-subject">{blueprint.subject} · {blueprint.setId || 'Set A'}</h1>
                   <div className="tm-hero-meta-line">
                     <span className="tm-hero-type">{blueprint.questionPaperTypeName}</span>
@@ -1432,22 +1458,22 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 </div>
               );
             })()}
-            <div className="tm-section-title"><div><h2>எதைத் திறக்க வேண்டும்?</h2><p>தேர்வின் பணிப்பகுதி</p></div></div>
+            <div className="tm-section-title"><div><h2>What would you like to open?</h2><p>Exam Workspace</p></div></div>
             {(() => {
               const isWeightageDone = !!(blueprint.isWeightageConfigured || blueprint.isConfirmed);
               const isBlueprintDone = !!(blueprint.isBlueprintSaved || blueprint.isConfirmed);
               const isQuestionsDone = !!(blueprint.isQuestionsSaved || blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed);
               return (
                 <div className="tm-feature-grid">
-                  <button className="tm-feature-card tm-weightage-feature" onClick={() => setScreen('weightage')}><span className="tm-feature-icon"><Scale size={23}/></span><strong>Weightage Config</strong><small>யூனிட் வெய்டேஜ் மற்றும் Mark</small>{isWeightageDone && <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span>}<ChevronRight size={17}/></button>
-                  <button className="tm-feature-card tm-blueprint-feature" disabled={!isWeightageDone} onClick={() => isWeightageDone && setScreen('blueprint')}><span className="tm-feature-icon"><Grid2X2 size={23}/></span><strong>Blue Print</strong><small>மேட்ரிக்ஸ் மற்றும் weightage</small>{!isWeightageDone ? <span className="tm-feature-locked"><Lock size={11}/> வெய்டேஜ் சேமிக்கவும்</span> : blueprint.isConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span> : null}<ChevronRight size={17}/></button>
-                  <button className="tm-feature-card tm-question-feature" disabled={!isBlueprintDone} onClick={() => isBlueprintDone && setScreen('questions')}><span className="tm-feature-icon"><PencilLine size={23}/></span><strong>Question Paper</strong><small>வினா மற்றும் விடை திருத்தம்</small>{!isBlueprintDone ? <span className="tm-feature-locked"><Lock size={11}/> Blue Print சேமிக்கவும்</span> : blueprint.isAnswerKeyConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> உறுதி</span> : null}<ChevronRight size={17}/></button>
-                  <button className="tm-feature-card tm-report-feature" disabled={!isQuestionsDone} onClick={() => isQuestionsDone && setScreen('reports')}><span className="tm-feature-icon"><FileText size={23}/></span><strong>Reports View</strong><small>Report மற்றும் Answer Key</small>{!isQuestionsDone && <span className="tm-feature-locked"><Lock size={11}/> கொஸ்டின் சேமிக்கவும்</span>}<ChevronRight size={17}/></button>
-                  <button className="tm-feature-card tm-analysis-feature" onClick={() => setScreen('analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>Mark மற்றும் நிறைவு நிலை</small><ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-weightage-feature" onClick={() => setScreen('weightage')}><span className="tm-feature-icon"><Scale size={23}/></span><strong>Weightage Config</strong><small>Unit Weightage &amp; Marks</small>{isWeightageDone && <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span>}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-blueprint-feature" disabled={!isWeightageDone} onClick={() => isWeightageDone && setScreen('blueprint')}><span className="tm-feature-icon"><Grid2X2 size={23}/></span><strong>Blue Print</strong><small>Matrix &amp; Weightage</small>{!isWeightageDone ? <span className="tm-feature-locked"><Lock size={11}/> Save Weightage First</span> : blueprint.isConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span> : null}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-question-feature" disabled={!isBlueprintDone} onClick={() => isBlueprintDone && setScreen('questions')}><span className="tm-feature-icon"><PencilLine size={23}/></span><strong>Question Paper</strong><small>Questions &amp; Answers</small>{!isBlueprintDone ? <span className="tm-feature-locked"><Lock size={11}/> Save Blueprint First</span> : blueprint.isAnswerKeyConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span> : null}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-report-feature" disabled={!isQuestionsDone} onClick={() => isQuestionsDone && setScreen('reports')}><span className="tm-feature-icon"><FileText size={23}/></span><strong>Reports View</strong><small>Reports &amp; Answer Key</small>{!isQuestionsDone && <span className="tm-feature-locked"><Lock size={11}/> Save Questions First</span>}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-analysis-feature" onClick={() => setScreen('analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>Marks &amp; Completion</small><ChevronRight size={17}/></button>
                 </div>
               );
             })()}
-            <div className="tm-quick-summary"><div><span>வினா உரைகள்</span><strong>{blueprint.items.filter(i => isNonEmpty(i.questionText)).length}/{blueprint.items.length}</strong></div><div><span>விடை / Discourse</span><strong>{blueprint.items.filter(i => isNonEmpty(i.answerText) || !!i.discourseId).length}/{blueprint.items.length}</strong></div><div><span>மொத்த Mark</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong></div></div>
+            <div className="tm-quick-summary"><div><span>Questions</span><strong>{blueprint.items.filter(i => isNonEmpty(i.questionText)).length}/{blueprint.items.length}</strong></div><div><span>Answers / Discourse</span><strong>{blueprint.items.filter(i => isNonEmpty(i.answerText) || !!i.discourseId).length}/{blueprint.items.length}</strong></div><div><span>Total Marks</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong></div></div>
             {blueprint.isLocked && <p className="tm-lock-note"><LockKeyhole size={15}/> இந்தத் தேர்வு பூட்டப்பட்டுள்ளது. திருத்த அனுமதி இல்லை.</p>}
           </main>
         )}

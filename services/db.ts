@@ -17,11 +17,16 @@ import {
   SystemWordsResponse,
   SystemWordsSnapshot,
   CustomSandhiRule,
-  UnitWeightage
+  UnitWeightage,
+  ManagedExam
 } from '../types';
 
 import { sortBlueprintItems } from '../utils/reportCalculations';
-import { allocateExactWeightage, selectInternalChoiceCandidates } from '../utils/exactWeightageAllocator';
+import {
+  allocateWithRoundedFallback,
+  computeRoundedUnitTargets,
+  selectInternalChoiceCandidates,
+} from '../utils/exactWeightageAllocator';
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0']);
 
@@ -57,6 +62,7 @@ export interface DB {
   discourses: Discourse[];
   sharedBlueprints: SharedBlueprint[];
   appSettings?: { academicYear: string };
+  managedExams?: ManagedExam[];
 }
 
 let cachedDB: DB | null = null;
@@ -342,6 +348,114 @@ export const saveAppSettings = async (settings: AppSettings): Promise<void> => {
     headers: getAuthHeaders(),
     body: JSON.stringify(settings)
   }).then(handleResponse);
+};
+
+export const getManagedExams = async (): Promise<ManagedExam[]> => {
+  const res = await fetch(`${API_URL}/managed-exams`, { headers: getAuthHeaders() });
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return cachedDB?.managedExams || [];
+  }
+  const list = (await handleResponse(res)) || [];
+  if (cachedDB) cachedDB = { ...cachedDB, managedExams: list };
+  return list;
+};
+
+export const saveManagedExam = async (exam: Partial<ManagedExam> & { name: string; academicYear: string; examTerm: string }): Promise<ManagedExam> => {
+  const res = await fetch(`${API_URL}/managed-exams`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(exam)
+  });
+  const saved: ManagedExam = await handleResponse(res);
+  if (cachedDB) {
+    const existing = cachedDB.managedExams || [];
+    const idx = existing.findIndex(e => e.id === saved.id);
+    const next = idx >= 0 ? existing.map(e => (e.id === saved.id ? saved : e)) : [saved, ...existing];
+    cachedDB = { ...cachedDB, managedExams: next };
+  }
+  return saved;
+};
+
+export const syncManagedExams = async (): Promise<ManagedExam[]> => {
+  const res = await fetch(`${API_URL}/managed-exams/sync`, {
+    method: 'POST',
+    headers: getAuthHeaders()
+  });
+  const list: ManagedExam[] = (await handleResponse(res)) || [];
+  if (cachedDB) cachedDB = { ...cachedDB, managedExams: list };
+  return list;
+};
+
+export const toggleManagedExamActive = async (id: string, isActive?: boolean): Promise<ManagedExam> => {
+  const res = await fetch(`${API_URL}/managed-exams/${encodeURIComponent(id)}/toggle`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(typeof isActive === 'boolean' ? { isActive } : {})
+  });
+  const updated: ManagedExam = await handleResponse(res);
+  if (cachedDB) {
+    cachedDB = {
+      ...cachedDB,
+      managedExams: (cachedDB.managedExams || []).map(e => (e.id === updated.id ? updated : e))
+    };
+  }
+  return updated;
+};
+
+export const setAcademicYearExamsActive = async (academicYear: string, isActive: boolean): Promise<ManagedExam[]> => {
+  const res = await fetch(`${API_URL}/managed-exams/year-visibility`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ academicYear, isActive })
+  });
+  const list: ManagedExam[] = (await handleResponse(res)) || [];
+  if (cachedDB) cachedDB = { ...cachedDB, managedExams: list };
+  return list;
+};
+
+export const deleteManagedExam = async (id: string): Promise<void> => {
+  const res = await fetch(`${API_URL}/managed-exams/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  await handleResponse(res);
+  if (cachedDB) {
+    cachedDB = {
+      ...cachedDB,
+      managedExams: (cachedDB.managedExams || []).filter(e => e.id !== id)
+    };
+  }
+};
+
+const normalizeExamYear = (value?: string) => {
+  const clean = String(value || '').trim().toLowerCase();
+  const m = clean.match(/^(\d{4})\s*[-–/]\s*(\d{2,4})$/);
+  if (!m) return clean;
+  const end = m[2].length === 4 ? m[2].slice(2) : m[2];
+  return `${m[1]}-${end}`;
+};
+
+export const isBlueprintExamActive = (
+  bp: Pick<Blueprint, 'examTerm' | 'academicYear' | 'isHidden'>,
+  managedExams?: ManagedExam[]
+): boolean => {
+  if (bp.isHidden) return false;
+  const list = managedExams ?? cachedDB?.managedExams ?? [];
+  if (list.length === 0) return true;
+  const norm = (v?: string) => String(v || '').trim().toLowerCase();
+  const bpTerm = norm(bp.examTerm);
+  const bpYear = normalizeExamYear(bp.academicYear);
+
+  if (bpYear) {
+    const exact = list.find(e => normalizeExamYear(e.academicYear) === bpYear && norm(e.examTerm) === bpTerm);
+    if (exact) return exact.isActive;
+    return false;
+  }
+
+  const byTerm = list.filter(e => norm(e.examTerm) === bpTerm);
+  if (byTerm.length > 0) return byTerm.some(e => e.isActive);
+  return false;
 };
 
 export const exportDatabase = async (type: 'blueprints' | 'users' | 'all'): Promise<any> => {
@@ -776,7 +890,7 @@ const computeKlTargets = (totalMarks: number): Record<KnowledgeLevel, number> =>
   exact.forEach(entry => { result[entry.level] = Math.floor(entry.value); });
   let remaining = totalMarks - Object.values(result).reduce((sum, v) => sum + v, 0);
   exact
-    .sort((a, b) => (b.value - Math.floor(b.value)) - (a.value - Math.floor(a.value)))
+    .sort((a, b) => (b.value - Math.floor(b.value)) - (a.value - Math.floor(a.value)) || a.level.localeCompare(b.level))
     .forEach(entry => {
       if (remaining > 0) {
         result[entry.level] += 1;
@@ -861,26 +975,34 @@ export const generateBlueprintTemplate = (
     throw new Error(`Exam weightage configuration not found for class ${curriculum.classLevel}, ${curriculum.subject}, ${term}.`);
   }
 
-  const unitTargets: { unit: Unit, target: number }[] = [];
-  weightages.forEach(w => {
-    const unit = curriculum.units.find(u => u.unitNumber === w.u);
-    if (!unit) throw new Error(`Exam weightage references missing unit ${w.u} for ${curriculum.subject}, class ${curriculum.classLevel}.`);
-    const rawTarget = paperType.totalMarks * w.w;
-    const roundedTarget = Math.round(rawTarget);
-    unitTargets.push({ unit, target: Math.abs(rawTarget - roundedTarget) < 1e-9 ? roundedTarget : rawTarget });
-  });
   if (Math.abs(weightages.reduce((sum, w) => sum + w.w, 0) - 1) > 0.000001) {
     throw new Error(`Exam weightage percentages must total 100% for class ${curriculum.classLevel}, ${curriculum.subject}, ${term}.`);
   }
+
+  const matchedUnits = weightages.map(w => {
+    const unit = curriculum.units.find(u => u.unitNumber === w.u);
+    if (!unit) throw new Error(`Exam weightage references missing unit ${w.u} for ${curriculum.subject}, class ${curriculum.classLevel}.`);
+    return { unit, fraction: w.w };
+  });
+
+  const roundedTargets = computeRoundedUnitTargets(
+    paperType.totalMarks,
+    matchedUnits.map(({ unit, fraction }) => ({ id: unit.id, fraction }))
+  );
+
+  const unitTargets: { unit: Unit, target: number }[] = matchedUnits.map(({ unit }, idx) => ({
+    unit,
+    target: roundedTargets[idx].roundedTarget,
+  }));
 
   const tokenPool: { mark: number, sectionId: string }[] = [];
   paperType.sections.forEach(section => {
     for (let i = 0; i < section.count; i++) tokenPool.push({ mark: section.marks, sectionId: section.id });
   });
 
-  const exactAllocation = allocateExactWeightage(
+  const exactAllocation = allocateWithRoundedFallback(
     tokenPool,
-    unitTargets.map(({ unit, target }) => ({ id: unit.id, target })),
+    roundedTargets,
     `${paperType.id}:${paperType.totalMarks}:${paperType.sections.map(s => `${s.id}:${s.marks}:${s.count}`).sort().join(';')}|${weightages.map(w => `${w.u}:${w.w}`).sort().join(',')}`
   );
   const unitAllocation = exactAllocation?.map(allocation => ({
@@ -903,12 +1025,14 @@ export const generateBlueprintTemplate = (
     item.itemFormatB = item.itemFormat;
   };
   unitAllocation.forEach(alloc => {
-    const shuffledTokens = shuffle(alloc.tokens);
+    // Shuffle first for variety among equal marks, then sort descending so large marks
+    // spread across sub-units before small marks fill remaining gaps.
+    const orderedTokens = shuffle(alloc.tokens).sort((a, b) => b.mark - a.mark);
     const subUnitMarkDeficits: Record<string, number> = {};
     const shuffledSubUnits = shuffle(alloc.unit.subUnits);
     shuffledSubUnits.forEach(su => { subUnitMarkDeficits[su.id] = 0; });
     
-    shuffledTokens.forEach(token => {
+    orderedTokens.forEach(token => {
       let subUnitId = 'general';
       if (shuffledSubUnits.length > 0) {
         subUnitId = shuffledSubUnits[0].id;
@@ -939,33 +1063,90 @@ export const generateBlueprintTemplate = (
         sectionId: token.sectionId,
         knowledgeLevel: KnowledgeLevel.BASIC, 
         cognitiveProcess: cp,
-        itemFormat: getDefaultFormat(token.mark),
+        itemFormat: token.mark === 1 ? ItemFormat.CRS1 : getDefaultFormat(token.mark),
         questionType: token.mark === 1 ? QuestionType.SR1 : token.mark === 2 ? QuestionType.CRS1 : token.mark === 3 ? QuestionType.CRS2 : token.mark === 4 ? QuestionType.CRS3 : QuestionType.CRL,
         hasInternalChoice: false,
         unitIdB: undefined,
         subUnitIdB: undefined,
         cognitiveProcessB: cp,
-        itemFormatB: getDefaultFormat(token.mark),
+        itemFormatB: token.mark === 1 ? ItemFormat.CRS1 : getDefaultFormat(token.mark),
         questionText: '',
         answerText: ''
       });
     });
   });
 
-  // OR is assigned after the exact mark partition; alternatives stay in the same unit.
-  paperType.sections.forEach(s => {
+  // Balance SR1 + SR2 = 10% of totalMarks so SR_FORMAT_WEIGHTAGE_10 is always satisfied when possible.
+  const srTargetMarks = Math.round(paperType.totalMarks * 0.1);
+  let srRemaining = srTargetMarks;
+  const oneMarkItems = shuffle(items.filter(i => i.marksPerQuestion === 1));
+  for (const item of oneMarkItems) {
+    if (srRemaining >= 1) {
+      item.itemFormat = ItemFormat.SR1;
+      item.itemFormatB = ItemFormat.SR1;
+      srRemaining -= 1;
+    }
+  }
+  if (srRemaining >= 2) {
+    const twoMarkItems = shuffle(items.filter(i => i.marksPerQuestion === 2));
+    for (const item of twoMarkItems) {
+      if (srRemaining >= 2) {
+        item.itemFormat = ItemFormat.SR2;
+        item.itemFormatB = ItemFormat.SR2;
+        srRemaining -= 2;
+      }
+    }
+  }
+
+  // Coordinate OR selection across ALL sections (most-constrained sections first)
+  // so AT (max 1/unit, >=3 units) and BT (max 1/sub-unit) rules are respected.
+  const usedOrUnitIds = new Set<string>();
+  const usedOrSubUnitIds = new Set<string>();
+  const weightByUnitId = new Map(unitTargets.map(({ unit, target }) => [unit.id, target]));
+  const sectionsWithOR = paperType.sections
+    .filter(s => (s.optionCount || 0) > 0)
+    .sort((a, b) => {
+      const unitsA = new Set(items.filter(i => i.sectionId === a.id).map(i => i.unitId)).size;
+      const unitsB = new Set(items.filter(i => i.sectionId === b.id).map(i => i.unitId)).size;
+      return unitsA - unitsB || b.marks - a.marks;
+    });
+  sectionsWithOR.forEach(s => {
     const sectionItems = items.filter(i => i.sectionId === s.id);
     const requiredORCount = Math.min(s.optionCount || 0, sectionItems.length);
     if (requiredORCount <= 0) return;
-    const weightByUnitId = new Map(unitTargets.map(({ unit, target }) => [unit.id, target]));
-    selectInternalChoiceCandidates(shuffle(sectionItems), requiredORCount, weightByUnitId).forEach(item => {
+
+    const preferredPool = shuffle(sectionItems).filter(
+      item => !usedOrUnitIds.has(item.unitId) && !usedOrSubUnitIds.has(item.subUnitId)
+    );
+    const chosen: BlueprintItem[] = [];
+    if (preferredPool.length > 0) {
+      chosen.push(...selectInternalChoiceCandidates(preferredPool, requiredORCount, weightByUnitId));
+    }
+    if (chosen.length < requiredORCount) {
+      const chosenIds = new Set(chosen.map(c => c.id));
+      const secondaryPool = shuffle(sectionItems).filter(
+        item => !chosenIds.has(item.id) && !usedOrSubUnitIds.has(item.subUnitId)
+      );
+      chosen.push(...selectInternalChoiceCandidates(secondaryPool, requiredORCount - chosen.length, weightByUnitId));
+    }
+    if (chosen.length < requiredORCount) {
+      const chosenIds = new Set(chosen.map(c => c.id));
+      const fallbackPool = shuffle(sectionItems).filter(item => !chosenIds.has(item.id));
+      chosen.push(...selectInternalChoiceCandidates(fallbackPool, requiredORCount - chosen.length, weightByUnitId));
+    }
+
+    chosen.forEach(item => {
       applyInternalChoiceMetadata(item);
       const unit = unitAllocation.find(allocation => allocation.unit.id === item.unitId)?.unit;
-      const alternatives = shuffle((unit?.subUnits || []).filter(su => su.id !== item.subUnitId));
-      item.subUnitIdB = alternatives[0]?.id || item.subUnitId;
+      const otherSubUnits = shuffle((unit?.subUnits || []).filter(su => su.id !== item.subUnitId));
+      const freshSubUnit = otherSubUnits.find(su => !usedOrSubUnitIds.has(su.id));
+      item.subUnitIdB = freshSubUnit?.id || otherSubUnits[0]?.id || item.subUnitId;
       item.knowledgeLevelB = item.knowledgeLevel;
       item.cognitiveProcessB = cpList[cpIdx % cpList.length];
       item.itemFormatB = item.itemFormat;
+      usedOrUnitIds.add(item.unitId);
+      usedOrSubUnitIds.add(item.subUnitId);
+      if (item.subUnitIdB) usedOrSubUnitIds.add(item.subUnitIdB);
       cpIdx++;
     });
   });

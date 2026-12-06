@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Swal from 'sweetalert2';
 import {
-    Role, ClassLevel, SubjectType, ExamTerm,
+    Role, ClassLevel, SubjectType, ExamTerm, ManagedExam,
     BlueprintItem, Blueprint, ItemFormat, KnowledgeLevel, CognitiveProcess, Unit, SubUnit, Curriculum, User, QuestionPaperType, Discourse, ExamConfiguration, UnitWeightage
 } from '@/types';
 import {
     generateBlueprintTemplate, getCurriculum,
     getDB, initDB, saveBlueprint, deleteBlueprint, getQuestionPaperTypes, getUsers,
     getDefaultFormat, getDefaultKnowledge, getAllAccessibleBlueprints, filterCurriculumByTerm, getDiscourses, getBlueprintById,
-    getExamConfigs, getFilteredCurriculum, getCurrentAcademicYear
+    getExamConfigs, getFilteredCurriculum, getCurrentAcademicYear, getManagedExams, isBlueprintExamActive
 } from '@/services/db';
 import {
     Trash2, Plus, Download, LogOut, FileText,
@@ -188,6 +188,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         })();
     }, [workspaceNav?.blueprintId, currentBlueprint, loading, paperTypes]);
     const [examConfigs, setExamConfigs] = useState<ExamConfiguration[]>([]);
+    const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
     const [allCurriculums, setAllCurriculums] = useState<Curriculum[]>([]);
     const [allUsers, setAllUsers] = useState<User[]>([]);
     const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
@@ -204,12 +205,13 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         const load = async () => {
             setLoading(true);
             try {
-                const [bps, pts, discList, configs, curList] = await Promise.all([
+                const [bps, pts, discList, configs, curList, managedList] = await Promise.all([
                     getAllAccessibleBlueprints(user.id),
                     getQuestionPaperTypes(),
                     getDiscourses(),
                     getExamConfigs(),
-                    getFilteredCurriculum()
+                    getFilteredCurriculum(),
+                    getManagedExams().catch(() => [] as ManagedExam[])
                 ]);
 
                 let usersList: User[] = [];
@@ -223,12 +225,15 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                 }
 
                 // Sort by createdAt descending (latest first)
-                const sortedBps = bps.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+                const sortedBps = bps
+                    .filter(bp => isBlueprintExamActive(bp, managedList))
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
                 // Filter out hidden ones for UI counts and auto-selection
-                const visibleBps = sortedBps.filter(bp => !bp.isHidden);
+                const visibleBps = sortedBps.filter(bp => isBlueprintExamActive(bp, managedList));
 
                 setBlueprints(sortedBps);
+                setManagedExams(managedList);
                 setPaperTypes(pts);
                 setExamConfigs(configs);
                 setAllCurriculums(curList);
@@ -411,14 +416,17 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         }
     }, [currentBlueprint?.isConfirmed]);
 
+    const activeManagedExams = useMemo(() => managedExams.filter(e => e.isActive), [managedExams]);
+
     const handleCreateNew = () => {
         setCurrentBlueprint(null);
         setSelectedClass(ClassLevel._10);
         setSelectedSubject(SubjectType.TAMIL_AT);
-        setSelectedTerm(ExamTerm.FIRST);
+        const firstActive = activeManagedExams[0];
+        setSelectedTerm((firstActive?.examTerm as ExamTerm) || ExamTerm.FIRST);
         setSelectedSet('Set A');
         const db = getDB();
-        setSelectedAcademicYear((db as any)?.appSettings?.academicYear || calculateAcademicYear());
+        setSelectedAcademicYear(firstActive?.academicYear || (db as any)?.appSettings?.academicYear || calculateAcademicYear());
         setSelectedPaperType('');
         setIsConfigExpanded(true);
         setView('create');
@@ -475,7 +483,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
             if (result.isConfirmed) {
                 await deleteBlueprint(id);
                 const updated = await getAllAccessibleBlueprints(user.id);
-                setBlueprints(updated.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+                setBlueprints(updated.filter(bp => isBlueprintExamActive(bp, managedExams)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
                 Swal.fire("Deleted", "Your blueprint has been deleted.", "success");
             }
         });
@@ -600,7 +608,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
             blueprintRef.current = updatedBp;
             setCurrentBlueprint(updatedBp);
             const updated = await getAllAccessibleBlueprints(user.id);
-            setBlueprints(updated.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+            setBlueprints(updated.filter(bp => isBlueprintExamActive(bp, managedExams)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
             Swal.fire("Saved", successMsg, "success");
         } catch (error) {
             console.error("Save failed:", error);
@@ -617,13 +625,27 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
     const handleSaveWeightages = async (weightages: UnitWeightage[], shouldRegenerate: boolean) => {
         const latestBlueprint = blueprintRef.current;
         if (!latestBlueprint) return;
+        const db = getDB() || await initDB();
         if (curriculum) {
+            const normClass = (v: unknown) => {
+                if (v === 'SSLC') return 'SSLC';
+                const n = Number(v);
+                return Number.isFinite(n) ? String(n) : String(v ?? '').trim();
+            };
+            const matchingAdminConfigs = (db.examConfigs || []).filter(
+                c =>
+                    normClass(c.classLevel) === normClass(latestBlueprint.classLevel) &&
+                    String(c.subject).trim() === String(curriculum.subject).trim() &&
+                    String(c.term).trim() === String(latestBlueprint.examTerm).trim()
+            );
+            const adminConfig = matchingAdminConfigs[matchingAdminConfigs.length - 1];
             const check = validateUnitWeightages({
                 classLevel: latestBlueprint.classLevel,
                 subject: curriculum.subject,
                 examTerm: latestBlueprint.examTerm,
                 units: curriculum.units,
                 weightages,
+                adminWeightages: adminConfig?.weightages,
             });
             if (!check.ok) {
                 await Swal.fire({
@@ -635,7 +657,6 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                 return;
             }
         }
-        const db = getDB() || await initDB();
         let nextItems = latestBlueprint.items;
         let nextConfirmed = latestBlueprint.isConfirmed;
         let nextBlueprintSaved = latestBlueprint.isBlueprintSaved;
@@ -765,7 +786,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
     };
 
     // ─── stats ─────────────────────────────────────────────────────────────────
-    const visibleBlueprints = blueprints.filter(b => !b.isHidden);
+    const visibleBlueprints = blueprints.filter(b => isBlueprintExamActive(b, managedExams));
     const ownedCount = visibleBlueprints.filter(b => b.ownerId === user.id).length;
     const sharedCount = visibleBlueprints.filter(b => b.ownerId !== user.id).length;
     const confirmedCount = visibleBlueprints.filter(b => b.isConfirmed).length;
@@ -1591,26 +1612,6 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                                 <div className="ud-td-secondary">by {ownerUser.name}</div>
                                                                             )}
                                                                         </div>
-                                                                        <span
-                                                                            style={{
-                                                                                display: 'inline-flex',
-                                                                                alignItems: 'center',
-                                                                                justifyContent: 'center',
-                                                                                minWidth: '2.4rem',
-                                                                                padding: '0.2rem 0.6rem',
-                                                                                borderRadius: '0.65rem',
-                                                                                fontSize: '1.25rem',
-                                                                                fontWeight: 900,
-                                                                                lineHeight: 1.1,
-                                                                                background: classBadge.bg,
-                                                                                color: classBadge.color,
-                                                                                border: `1.5px solid ${classBadge.border}`,
-                                                                                flexShrink: 0,
-                                                                            }}
-                                                                            title={classBadge.label}
-                                                                        >
-                                                                            {classNumber}
-                                                                        </span>
                                                                     </div>
                                                                 </td>
                                                                 <td className="ud-td">
@@ -1654,17 +1655,39 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                     <div className="ud-table-marks">{bp.totalMarks}</div>
                                                                 </td>
                                                                 <td className="ud-td">
-                                                                    <div className="ud-t-actions">
-                                                                        <button className="ud-t-btn edit" title="Edit" onClick={() => handleEdit(bp)} disabled={!!bp.isLocked}>
-                                                                            {bp.isLocked ? <Lock size={16} /> : <Edit3 size={16} />}
+                                                                    <div className="ud-t-actions flex items-center justify-center gap-1.5">
+                                                                        <button
+                                                                            className={`w-9 h-9 flex items-center justify-center rounded-xl border shadow-xs transition-all shrink-0 cursor-pointer ${
+                                                                                bp.isLocked
+                                                                                    ? 'border-amber-200 bg-amber-50 text-amber-600 opacity-75 cursor-not-allowed'
+                                                                                    : 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 hover:border-blue-300 active:scale-95'
+                                                                            }`}
+                                                                            title="Edit"
+                                                                            onClick={() => handleEdit(bp)}
+                                                                            disabled={!!bp.isLocked}
+                                                                        >
+                                                                            {bp.isLocked ? <Lock size={15} /> : <Edit3 size={15} />}
                                                                         </button>
                                                                         {isOwner && (
                                                                             <>
-                                                                                <button className="ud-t-btn share" title="Share" onClick={() => setSharingBlueprintId(bp.id)}>
-                                                                                    <Share2 size={16} />
+                                                                                <button
+                                                                                    className="w-9 h-9 flex items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 hover:border-indigo-300 shadow-xs transition-all shrink-0 active:scale-95 cursor-pointer"
+                                                                                    title="Share"
+                                                                                    onClick={() => setSharingBlueprintId(bp.id)}
+                                                                                >
+                                                                                    <Share2 size={15} />
                                                                                 </button>
-                                                                                <button className="ud-t-btn del" title="Delete" onClick={() => handleDelete(bp.id)} disabled={!!bp.isLocked}>
-                                                                                    <Trash2 size={16} />
+                                                                                <button
+                                                                                    className={`w-9 h-9 flex items-center justify-center rounded-xl border shadow-xs transition-all shrink-0 ${
+                                                                                        bp.isLocked
+                                                                                            ? 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
+                                                                                            : 'border-red-200 bg-red-50 text-red-500 hover:bg-red-100 hover:border-red-300 hover:text-red-700 active:scale-95 cursor-pointer'
+                                                                                    }`}
+                                                                                    title="Delete"
+                                                                                    onClick={() => handleDelete(bp.id)}
+                                                                                    disabled={!!bp.isLocked}
+                                                                                >
+                                                                                    <Trash2 size={15} />
                                                                                 </button>
                                                                             </>
                                                                         )}
@@ -1864,10 +1887,33 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                 </select>
                                             </div>
                                             <div className="ud-form-group">
-                                                <label className="ud-form-label">Term</label>
-                                                <select className="ud-form-select" disabled={view === 'edit' || !!currentBlueprint?.isConfirmed} value={selectedTerm} onChange={e => setSelectedTerm(e.target.value as ExamTerm)}>
-                                                    {Object.values(ExamTerm).map(v => <option key={v} value={v}>{v}</option>)}
-                                                </select>
+                                                <label className="ud-form-label">Exam (Active)</label>
+                                                {managedExams.length > 0 ? (
+                                                    <select
+                                                        className="ud-form-select"
+                                                        disabled={view === 'edit' || !!currentBlueprint?.isConfirmed}
+                                                        value={`${selectedAcademicYear}|${selectedTerm}`}
+                                                        onChange={e => {
+                                                            const [yr, term] = e.target.value.split('|');
+                                                            if (yr) setSelectedAcademicYear(yr);
+                                                            if (term) setSelectedTerm(term as ExamTerm);
+                                                        }}
+                                                    >
+                                                        {activeManagedExams.length === 0 ? (
+                                                            <option value="">No active exams available</option>
+                                                        ) : (
+                                                            activeManagedExams.map(ex => (
+                                                                <option key={ex.id} value={`${ex.academicYear}|${ex.examTerm}`}>
+                                                                    {ex.name}
+                                                                </option>
+                                                            ))
+                                                        )}
+                                                    </select>
+                                                ) : (
+                                                    <select className="ud-form-select" disabled={view === 'edit' || !!currentBlueprint?.isConfirmed} value={selectedTerm} onChange={e => setSelectedTerm(e.target.value as ExamTerm)}>
+                                                        {Object.values(ExamTerm).map(v => <option key={v} value={v}>{v}</option>)}
+                                                    </select>
+                                                )}
                                             </div>
                                             <div className="ud-form-group">
                                                 <label className="ud-form-label">Set</label>
@@ -1877,7 +1923,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                             </div>
                                             <div className="ud-form-group">
                                                 <label className="ud-form-label">Academic Year</label>
-                                                <input type="text" className="ud-form-input" disabled={!!currentBlueprint?.isConfirmed} value={selectedAcademicYear} onChange={e => setSelectedAcademicYear(e.target.value)} placeholder="e.g. 2025-2026" />
+                                                <input type="text" className="ud-form-input" disabled={managedExams.length > 0 || !!currentBlueprint?.isConfirmed} value={selectedAcademicYear} onChange={e => setSelectedAcademicYear(e.target.value)} placeholder="e.g. 2026-27" />
                                             </div>
                                             {view === 'edit' && (
                                                 <div className="ud-form-group">
@@ -2130,7 +2176,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                     onClose={() => setSharingBlueprintId(null)}
                     onShareComplete={async () => {
                         const updated = await getAllAccessibleBlueprints(user.id);
-                        setBlueprints(updated.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+                        setBlueprints(updated.filter(bp => isBlueprintExamActive(bp, managedExams)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
                     }}
                 />
             )}

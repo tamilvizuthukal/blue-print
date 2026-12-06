@@ -37,6 +37,9 @@ const AdminExamConfigManager = () => {
     const [currentConfig, setCurrentConfig] = useState<ExamConfiguration | null>(null);
     const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
     const [loading, setLoading] = useState(true);
+    const [inputDrafts, setInputDrafts] = useState<Record<string, string>>({});
+
+    const roundPct = (val: number) => Math.round(val * 100) / 100;
 
     useEffect(() => {
         const load = async () => {
@@ -62,6 +65,7 @@ const AdminExamConfigManager = () => {
     useEffect(() => {
         const matching = configs.filter(c => isSameExamConfigScope(c, selectedClass, selectedSubject, selectedTerm));
         const found = matching[matching.length - 1];
+        setInputDrafts({});
         if (found) {
             setCurrentConfig({ ...found });
         } else {
@@ -77,15 +81,35 @@ const AdminExamConfigManager = () => {
 
     const handleSave = async () => {
         if (!currentConfig) return;
-        const totalPercent = currentConfig.weightages.reduce((sum, w) => sum + w.percentage, 0);
-        if (totalPercent !== 100) {
+        const totalPercent = roundPct(currentConfig.weightages.reduce((sum, w) => sum + (Number(w.percentage) || 0), 0));
+        if (Math.abs(totalPercent - 100) > 0.01) {
             Swal.fire("Validation Error", "Total weightage must be exactly 100%", "warning");
             return;
         }
+        for (const w of currentConfig.weightages) {
+            const pct = roundPct(Number(w.percentage) || 0);
+            const minP = w.minPercentage !== undefined ? roundPct(Number(w.minPercentage)) : 0;
+            const maxP = w.maxPercentage !== undefined ? roundPct(Number(w.maxPercentage)) : 100;
+            if (minP < 0 || maxP > 100 || minP > maxP) {
+                Swal.fire("Validation Error", `Unit ${w.unitNumber}: Min (${minP}%) - Max (${maxP}%) வரம்பு தவறானது.`, "warning");
+                return;
+            }
+            if (pct < minP - 0.01 || pct > maxP + 0.01) {
+                Swal.fire("Validation Error", `Unit ${w.unitNumber}: ${pct}% என்பது Min (${minP}%) - Max (${maxP}%) வரம்பிற்குள் இருக்க வேண்டும்.`, "warning");
+                return;
+            }
+        }
+
+        const cleanedWeightages = currentConfig.weightages.map(w => ({
+            unitNumber: Number(w.unitNumber),
+            percentage: roundPct(Number(w.percentage) || 0),
+            ...(w.minPercentage !== undefined ? { minPercentage: roundPct(Number(w.minPercentage)) } : {}),
+            ...(w.maxPercentage !== undefined ? { maxPercentage: roundPct(Number(w.maxPercentage)) } : {}),
+        }));
 
         const matching = configs.filter(c => isSameExamConfigScope(c, currentConfig.classLevel, currentConfig.subject, currentConfig.term));
         const existing = matching[matching.length - 1];
-        const configToSave = { ...currentConfig, id: existing?.id || Math.random().toString(36).substr(2, 9) };
+        const configToSave = { ...currentConfig, weightages: cleanedWeightages, id: existing?.id || Math.random().toString(36).substr(2, 9) };
         const newConfigs = configs.filter(c => !isSameExamConfigScope(c, currentConfig.classLevel, currentConfig.subject, currentConfig.term));
         newConfigs.push(configToSave);
         setConfigs(newConfigs);
@@ -98,21 +122,56 @@ const AdminExamConfigManager = () => {
         setCurrentConfig({ ...currentConfig, weightages: [...currentConfig.weightages, { unitNumber: currentConfig.weightages.length + 1, percentage: 0 }] });
     };
 
-    const updateWeightage = (idx: number, field: keyof UnitWeightage, val: number) => {
+    const updateWeightage = (idx: number, field: keyof UnitWeightage, val: number | undefined) => {
         if (!currentConfig) return;
         const newW = [...currentConfig.weightages];
         newW[idx] = { ...newW[idx], [field]: val };
         setCurrentConfig({ ...currentConfig, weightages: newW });
     };
 
+    const handleNumericDraftChange = (idx: number, field: 'unitNumber' | 'percentage' | 'minPercentage' | 'maxPercentage', rawValue: string) => {
+        const draftKey = `${idx}-${field}`;
+        setInputDrafts(prev => ({ ...prev, [draftKey]: rawValue }));
+
+        if (rawValue.trim() === '') {
+            updateWeightage(idx, field, field === 'minPercentage' || field === 'maxPercentage' ? undefined : 0);
+            return;
+        }
+        const parsed = field === 'unitNumber' ? parseInt(rawValue, 10) : parseFloat(rawValue);
+        if (Number.isFinite(parsed)) {
+            const clamped = field === 'unitNumber'
+                ? Math.max(1, parsed)
+                : roundPct(Math.max(0, Math.min(100, parsed)));
+            updateWeightage(idx, field, clamped);
+        }
+    };
+
+    const getInputDisplayValue = (idx: number, field: 'unitNumber' | 'percentage' | 'minPercentage' | 'maxPercentage', modelVal: number | undefined): string => {
+        const draftKey = `${idx}-${field}`;
+        if (draftKey in inputDrafts) return inputDrafts[draftKey];
+        if (modelVal === undefined || Number.isNaN(modelVal)) return '';
+        return String(modelVal);
+    };
+
+    const clearInputDraft = (idx: number, field: 'unitNumber' | 'percentage' | 'minPercentage' | 'maxPercentage') => {
+        const draftKey = `${idx}-${field}`;
+        setInputDrafts(prev => {
+            if (!(draftKey in prev)) return prev;
+            const next = { ...prev };
+            delete next[draftKey];
+            return next;
+        });
+    };
+
     const removeWeightage = (idx: number) => {
         if (!currentConfig) return;
+        setInputDrafts({});
         const newW = currentConfig.weightages.filter((_, i) => i !== idx);
         setCurrentConfig({ ...currentConfig, weightages: newW });
     };
 
-    const totalPercent = currentConfig?.weightages.reduce((sum, w) => sum + w.percentage, 0) || 0;
-    const isBalanced = totalPercent === 100;
+    const totalPercent = roundPct(currentConfig?.weightages.reduce((sum, w) => sum + (Number(w.percentage) || 0), 0) || 0);
+    const isBalanced = Math.abs(totalPercent - 100) <= 0.01;
 
     return (
         <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-12">
@@ -249,8 +308,9 @@ const AdminExamConfigManager = () => {
                                                         <span className="text-[7px] font-black uppercase tracking-wider opacity-80 leading-none">Unit</span>
                                                         <input
                                                             type="number"
-                                                            value={isNaN(w.unitNumber) ? '' : w.unitNumber}
-                                                            onChange={(e) => updateWeightage(idx, 'unitNumber', parseInt(e.target.value) || 0)}
+                                                            value={getInputDisplayValue(idx, 'unitNumber', w.unitNumber)}
+                                                            onChange={(e) => handleNumericDraftChange(idx, 'unitNumber', e.target.value)}
+                                                            onBlur={() => clearInputDraft(idx, 'unitNumber')}
                                                             className="bg-transparent w-full text-center outline-none font-black text-sm leading-tight font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                         />
                                                     </div>
@@ -271,6 +331,36 @@ const AdminExamConfigManager = () => {
                                                                 {pct}%
                                                             </span>
                                                         </div>
+                                                        <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-gray-500">
+                                                            <span className="font-semibold">Min:</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                max="100"
+                                                                step="any"
+                                                                placeholder="0"
+                                                                value={getInputDisplayValue(idx, 'minPercentage', w.minPercentage)}
+                                                                onChange={(e) => handleNumericDraftChange(idx, 'minPercentage', e.target.value)}
+                                                                onBlur={() => clearInputDraft(idx, 'minPercentage')}
+                                                                className="w-12 rounded-lg border border-gray-200 bg-white/90 px-1.5 py-0.5 text-center font-bold text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                aria-label={`Unit ${w.unitNumber} Min Percentage`}
+                                                            />
+                                                            <span>%</span>
+                                                            <span className="font-semibold ml-1">Max:</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                max="100"
+                                                                step="any"
+                                                                placeholder="100"
+                                                                value={getInputDisplayValue(idx, 'maxPercentage', w.maxPercentage)}
+                                                                onChange={(e) => handleNumericDraftChange(idx, 'maxPercentage', e.target.value)}
+                                                                onBlur={() => clearInputDraft(idx, 'maxPercentage')}
+                                                                className="w-12 rounded-lg border border-gray-200 bg-white/90 px-1.5 py-0.5 text-center font-bold text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                aria-label={`Unit ${w.unitNumber} Max Percentage`}
+                                                            />
+                                                            <span>%</span>
+                                                        </div>
                                                     </div>
 
                                                     {/* Right Side: Compact % Input + Red Delete Button */}
@@ -280,9 +370,12 @@ const AdminExamConfigManager = () => {
                                                                 type="number"
                                                                 min="0"
                                                                 max="100"
+                                                                step="any"
+                                                                placeholder="0"
                                                                 className="bg-white/90 border border-gray-200 rounded-xl py-1.5 pl-2 pr-5 w-16 text-center font-black text-sm text-gray-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                                                value={isNaN(w.percentage) ? '' : w.percentage}
-                                                                onChange={(e) => updateWeightage(idx, 'percentage', parseInt(e.target.value) || 0)}
+                                                                value={getInputDisplayValue(idx, 'percentage', w.percentage)}
+                                                                onChange={(e) => handleNumericDraftChange(idx, 'percentage', e.target.value)}
+                                                                onBlur={() => clearInputDraft(idx, 'percentage')}
                                                             />
                                                             <span className="absolute right-2 top-1/2 -translate-y-1/2 font-black text-gray-400 text-[11px] pointer-events-none">%</span>
                                                         </div>

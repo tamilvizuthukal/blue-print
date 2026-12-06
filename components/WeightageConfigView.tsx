@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, RotateCcw, Save, Scale, AlertTriangle, ArrowRight } from 'lucide-react';
 import { Blueprint, Curriculum, QuestionPaperType, UnitWeightage } from '../types';
 import { getDB, getTermConfiguration } from '../services/db';
-import { allocateExactWeightage } from '../utils/exactWeightageAllocator';
+import { allocateWithRoundedFallback, computeRoundedUnitTargets } from '../utils/exactWeightageAllocator';
 import { normalizeWeightagePct, validateUnitWeightages } from '../utils/weightageValidation';
 
 interface WeightageConfigViewProps {
@@ -28,6 +28,22 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
 }) => {
     const db = getDB();
 
+    const adminExamConfig = useMemo(() => {
+        if (!db?.examConfigs) return undefined;
+        const normClass = (v: unknown) => {
+            if (v === 'SSLC') return 'SSLC';
+            const n = Number(v);
+            return Number.isFinite(n) ? String(n) : String(v ?? '').trim();
+        };
+        const matches = db.examConfigs.filter(
+            c =>
+                normClass(c.classLevel) === normClass(blueprint.classLevel) &&
+                String(c.subject).trim() === String(curriculum.subject).trim() &&
+                String(c.term).trim() === String(blueprint.examTerm).trim()
+        );
+        return matches[matches.length - 1];
+    }, [db, blueprint.classLevel, curriculum.subject, blueprint.examTerm]);
+
     const adminDefaults = useMemo<UnitWeightage[]>(() => {
         const raw = db
             ? getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel)
@@ -43,22 +59,46 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
 
     const currentEffective = useMemo<UnitWeightage[]>(() => {
         if (blueprint.weightages && blueprint.weightages.length > 0) {
-            return curriculum.units.map(unit => {
+            const savedMapped = curriculum.units.map(unit => {
                 const found = blueprint.weightages!.find(w => Number(w.unitNumber) === unit.unitNumber);
                 return {
                     unitNumber: unit.unitNumber,
                     percentage: found ? normalizePct(Number(found.percentage)) : 0
                 };
             });
+            if (adminExamConfig?.weightages && adminDefaults.some(d => d.percentage > 0)) {
+                const savedValid = validateUnitWeightages({
+                    classLevel: blueprint.classLevel,
+                    subject: curriculum.subject,
+                    examTerm: blueprint.examTerm,
+                    units: curriculum.units,
+                    weightages: savedMapped,
+                    adminWeightages: adminExamConfig.weightages,
+                });
+                if (!savedValid.ok) {
+                    const adminValid = validateUnitWeightages({
+                        classLevel: blueprint.classLevel,
+                        subject: curriculum.subject,
+                        examTerm: blueprint.examTerm,
+                        units: curriculum.units,
+                        weightages: adminDefaults,
+                        adminWeightages: adminExamConfig.weightages,
+                    });
+                    if (adminValid.ok) return adminDefaults;
+                }
+            }
+            return savedMapped;
         }
         return adminDefaults;
-    }, [blueprint.weightages, curriculum.units, adminDefaults]);
+    }, [blueprint.weightages, blueprint.classLevel, blueprint.examTerm, curriculum.subject, curriculum.units, adminDefaults, adminExamConfig]);
 
     const [draft, setDraft] = useState<UnitWeightage[]>(currentEffective);
+    const [pctDrafts, setPctDrafts] = useState<Record<number, string>>({});
     const [errorMsg, setErrorMsg] = useState<string>('');
 
     useEffect(() => {
         setDraft(currentEffective);
+        setPctDrafts({});
         setErrorMsg('');
     }, [blueprint.id, currentEffective]);
 
@@ -69,20 +109,22 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                 subject: curriculum.subject,
                 examTerm: blueprint.examTerm,
                 units: curriculum.units,
-                weightages: draft
+                weightages: draft,
+                adminWeightages: adminExamConfig?.weightages,
             }),
-        [blueprint.classLevel, curriculum.subject, blueprint.examTerm, curriculum.units, draft]
+        [blueprint.classLevel, curriculum.subject, blueprint.examTerm, curriculum.units, draft, adminExamConfig]
     );
 
     const totalPercentage = ruleValidation.totalPercentage;
     const isTotalValid = Math.abs(totalPercentage - 100) <= 0.01;
 
     const hasChangedFromEffective = useMemo(() => {
+        if (!blueprint.weightages || blueprint.weightages.length === 0) return true;
         return draft.some(d => {
-            const prev = currentEffective.find(e => e.unitNumber === d.unitNumber);
+            const prev = blueprint.weightages!.find(e => Number(e.unitNumber) === d.unitNumber);
             return Math.abs((Number(d.percentage) || 0) - (prev ? Number(prev.percentage) : 0)) > 0.001;
         });
-    }, [draft, currentEffective]);
+    }, [draft, blueprint.weightages]);
 
     const allocationCheck = useMemo(() => {
         if (!ruleValidation.ok) {
@@ -107,18 +149,19 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
             }
         });
 
-        const targets = positive.map(w => {
-            const unit = curriculum.units.find(u => u.unitNumber === w.unitNumber);
-            const rawTarget = (paperType.totalMarks * Number(w.percentage)) / 100;
-            const rounded = Math.round(rawTarget);
-            return {
-                id: unit ? unit.id : String(w.unitNumber),
-                target: Math.abs(rawTarget - rounded) < 1e-9 ? rounded : rawTarget
-            };
-        });
+        const roundedTargets = computeRoundedUnitTargets(
+            paperType.totalMarks,
+            positive.map(w => {
+                const unit = curriculum.units.find(u => u.unitNumber === w.unitNumber);
+                return {
+                    id: unit ? unit.id : String(w.unitNumber),
+                    fraction: Number(w.percentage) / 100,
+                };
+            })
+        );
 
         const key = `${paperType.id}:${paperType.totalMarks}:${paperType.sections.map(s => `${s.id}:${s.marks}:${s.count}`).sort().join(';')}|${positive.map(w => `${w.unitNumber}:${w.percentage / 100}`).sort().join(',')}`;
-        const alloc = allocateExactWeightage(tokenPool, targets, key);
+        const alloc = allocateWithRoundedFallback(tokenPool, roundedTargets, key);
         if (!alloc) {
             const msg = 'இந்த Paper Type மற்றும் Weightage அளவுக்கு exact மதிப்பெண் பிரிப்பு சாத்தியமில்லை. சதவீதத்தை மாற்றவும்.';
             return {
@@ -131,11 +174,20 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
     }, [ruleValidation, draft, paperType, curriculum.units]);
 
     const handleChangePercentage = (unitNumber: number, rawValue: string) => {
-        const parsed = rawValue === '' ? 0 : Number(rawValue);
+        setPctDrafts(prev => ({ ...prev, [unitNumber]: rawValue }));
+        if (rawValue.trim() === '') {
+            setDraft(prev =>
+                prev.map(item =>
+                    item.unitNumber === unitNumber ? { ...item, percentage: 0 } : item
+                )
+            );
+            setErrorMsg('');
+            return;
+        }
+        const parsed = parseFloat(rawValue);
+        if (!Number.isFinite(parsed)) return;
         const boundMax = ruleValidation.unitBounds[unitNumber]?.max ?? 100;
-        const safeValue = Number.isFinite(parsed)
-            ? normalizeWeightagePct(Math.max(0, Math.min(boundMax, parsed)))
-            : 0;
+        const safeValue = normalizeWeightagePct(Math.max(0, Math.min(boundMax, parsed)));
         setDraft(prev =>
             prev.map(item =>
                 item.unitNumber === unitNumber ? { ...item, percentage: safeValue } : item
@@ -146,6 +198,7 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
 
     const handleResetToAdmin = () => {
         setDraft(adminDefaults);
+        setPctDrafts({});
         setErrorMsg('');
     };
 
@@ -298,10 +351,17 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                                         type="number"
                                         min={0}
                                         max={bound.max}
-                                        step={1}
+                                        step="any"
+                                        placeholder="0"
                                         disabled={readOnly || isSaving || bound.max === 0}
-                                        value={pct}
+                                        value={unit.unitNumber in pctDrafts ? pctDrafts[unit.unitNumber] : pct}
                                         onChange={e => handleChangePercentage(unit.unitNumber, e.target.value)}
+                                        onBlur={() => setPctDrafts(prev => {
+                                            if (!(unit.unitNumber in prev)) return prev;
+                                            const next = { ...prev };
+                                            delete next[unit.unitNumber];
+                                            return next;
+                                        })}
                                         className={`w-20 text-center font-extrabold text-sm sm:text-base border rounded-xl py-2 px-2 focus:outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-500 ${
                                             isUnitWithinBound
                                                 ? 'border-slate-300 focus:ring-indigo-500'

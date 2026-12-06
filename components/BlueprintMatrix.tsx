@@ -40,8 +40,8 @@ import { validateUnitWeightages } from '../utils/weightageValidation';
 import {
   MATRIX_STRATEGY_DATASET,
   validateMatrixDrop,
-  detectSubUnitOverConcentration,
 } from '../utils/matrixAdvisorDataset';
+import { computeRoundedUnitTargets } from '../utils/exactWeightageAllocator';
 
 // ─── Exported Question Number Utility ────────────────────────────────────────
 /**
@@ -446,17 +446,28 @@ interface ValidationResult {
 
 const formatMarks = (marks: number) => (Number.isInteger(marks) ? `${marks}` : `${marks}`);
 
-const failedValidation = (totalMarks: number, code: string, message: string, detail: string): ValidationResult => ({
-  errors: [{ type: 'error', code, message, detail }],
-  klSummary: Object.fromEntries(Object.values(KnowledgeLevel).map(level => [level, { marks: 0, target: 0 }])) as ValidationResult['klSummary'],
-  sectionSummary: [],
-  orStatus: {},
-  grandTotal: totalMarks,
-  grandTime: 0,
-  isValid: false,
-  subUnitCoverage: [],
-  analytics: { unitTargets: [], subUnitTargets: [], sectionTargets: [], datasetMeta: { unitCount: 0, subUnitCount: 0, questionCount: 0 } },
-});
+const failedValidation = (totalMarks: number, code: string, message: string, detail: string, items: BlueprintItem[] = [], expectedTotalMarks = totalMarks): ValidationResult => {
+  const klExact = computeExactKlTargets(expectedTotalMarks);
+  const klMarks: Record<KnowledgeLevel, number> = {
+    [KnowledgeLevel.BASIC]: 0,
+    [KnowledgeLevel.AVERAGE]: 0,
+    [KnowledgeLevel.PROFOUND]: 0,
+  };
+  items.forEach(item => { klMarks[item.knowledgeLevel] = (klMarks[item.knowledgeLevel] || 0) + item.totalMarks; });
+  return {
+    errors: [{ type: 'error', code, message, detail }],
+    klSummary: Object.fromEntries(
+      Object.values(KnowledgeLevel).map(level => [level, { marks: klMarks[level] || 0, target: klExact[level] || 0 }])
+    ) as ValidationResult['klSummary'],
+    sectionSummary: [],
+    orStatus: {},
+    grandTotal: totalMarks,
+    grandTime: 0,
+    isValid: false,
+    subUnitCoverage: [],
+    analytics: { unitTargets: [], subUnitTargets: [], sectionTargets: [], datasetMeta: { unitCount: 0, subUnitCount: 0, questionCount: items.length } },
+  };
+};
 
 function getUnitQuestionCombinations(paperType: PaperType, targetMarks: number) {
   const sections = paperType.sections.filter(section => section.count > 0 && section.marks > 0);
@@ -465,7 +476,7 @@ function getUnitQuestionCombinations(paperType: PaperType, targetMarks: number) 
   const counts = Array(sections.length).fill(0) as number[];
 
   const visit = (index: number, remaining: number) => {
-    if (combos.length >= 8) return;
+    if (combos.length >= 64) return;
     if (index === sections.length) {
       if (remaining === 0) combos.push([...counts]);
       return;
@@ -481,6 +492,16 @@ function getUnitQuestionCombinations(paperType: PaperType, targetMarks: number) 
   };
 
   if (targetUnits >= 0 && targetUnits <= 200) visit(0, targetUnits);
+  // Sort so compact & diverse combinations (e.g. 5+3, 6+2, 3+3+2, 5+2+1) appear first
+  combos.sort((a, b) => {
+    const qA = a.reduce((s, c) => s + c, 0);
+    const qB = b.reduce((s, c) => s + c, 0);
+    if (qA !== qB) return qA - qB;
+    const maxA = Math.max(...a.map((c, idx) => (c > 0 ? sections[idx].marks : 0)));
+    const maxB = Math.max(...b.map((c, idx) => (c > 0 ? sections[idx].marks : 0)));
+    return maxB - maxA;
+  });
+  const topCombos = combos.slice(0, 20);
   const describe = (combo: number[]) =>
     combo
       .map((count, index) => (count ? `${count} × ${formatMarks(sections[index].marks)} = ${formatMarks(count * sections[index].marks)}` : ''))
@@ -488,38 +509,23 @@ function getUnitQuestionCombinations(paperType: PaperType, targetMarks: number) 
       .join('  +  ') + `  =  ${formatMarks(targetMarks)}M`;
   return {
     sections,
-    combos,
+    combos: topCombos,
     describe,
-    display: combos.slice(0, 8).map(describe).join(' அல்லது ') || 'இந்த இலக்கை அடையும் அனுமதிக்கப்பட்ட வினா combo இல்லை',
+    display: topCombos.slice(0, 10).map(describe).join(' அல்லது ') || 'இந்த இலக்கை அடையும் அனுமதிக்கப்பட்ட வினா combo இல்லை',
   };
 }
 
-function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculum: Curriculum): ValidationResult {
-  const db = getDB();
-  if (!db) return failedValidation(0, 'CONFIG_NOT_LOADED', 'Exam configuration data is not loaded.', 'காரணம்: தேர்வு configuration இன்னும் load ஆகவில்லை. பக்கத்தை refresh செய்து மீண்டும் முயற்சிக்கவும்.');
-  const configuredWeightages = getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel, blueprint.weightages);
-  if (configuredWeightages.length === 0) {
-    return failedValidation(blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0), 'WEIGHTAGE_CONFIG_MISSING', 'இந்த தேர்வுக்கான weightage configuration கிடைக்கவில்லை.', `காரணம்: ${curriculum.classLevel} வகுப்பு, ${curriculum.subject}, ${blueprint.examTerm} பருவத்திற்கான weightage அமைக்கப்படவில்லை.`);
-  }
-  if (Math.abs(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) - 1) > 0.000001) {
-    return failedValidation(blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0), 'WEIGHTAGE_TOTAL_INVALID', 'Weightage சதவீதங்களின் மொத்தம் 100% ஆக இல்லை.', `காரணம்: தற்போது ${Math.round(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) * 100)}% உள்ளது. Weightage Config-இல் மொத்தத்தை 100% ஆக சரிசெய்யவும்.`);
-  }
-  if (curriculum?.units && curriculum.units.length > 0) {
-    const weightageRuleCheck = validateUnitWeightages({
-      classLevel: blueprint.classLevel,
-      subject: curriculum.subject,
-      examTerm: blueprint.examTerm,
-      units: curriculum.units,
-      weightages: configuredWeightages.map(cw => ({ unitNumber: cw.u, percentage: cw.w * 100 })),
-    });
-    if (!weightageRuleCheck.ok) {
-      return failedValidation(
-        blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0),
-        'WEIGHTAGE_RULE_INVALID',
-        weightageRuleCheck.summary,
-        `காரணம்: ${weightageRuleCheck.reasons.join(' ')} Weightage Config-இல் சதவீதத்தை சரிசெய்யவும்.`
-      );
-    }
+export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculum: Curriculum, dbOverride?: ReturnType<typeof getDB>): ValidationResult {
+  const db = dbOverride !== undefined ? dbOverride : getDB();
+  if (!db) {
+    return failedValidation(
+      blueprint.items.reduce((sum, item) => sum + item.totalMarks, 0),
+      'CONFIG_NOT_LOADED',
+      'Exam configuration data is not loaded.',
+      'காரணம்: தேர்வு configuration இன்னும் load ஆகவில்லை. பக்கத்தை refresh செய்து மீண்டும் முயற்சிக்கவும்.',
+      blueprint.items,
+      blueprint.totalMarks
+    );
   }
   const rawErrors: ValidationError[] = [];
   const items = blueprint.items;
@@ -531,6 +537,52 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
       rawErrors.push(err);
     }
   };
+
+  const configuredWeightages = getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel, blueprint.weightages);
+  if (configuredWeightages.length === 0) {
+    pushError({
+      type: 'error',
+      code: 'WEIGHTAGE_CONFIG_MISSING',
+      message: 'இந்த தேர்வுக்கான weightage configuration கிடைக்கவில்லை.',
+      detail: `காரணம்: ${curriculum.classLevel} வகுப்பு, ${curriculum.subject}, ${blueprint.examTerm} பருவத்திற்கான weightage அமைக்கப்படவில்லை.`,
+    });
+  } else if (Math.abs(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) - 1) > 0.000001) {
+    pushError({
+      type: 'error',
+      code: 'WEIGHTAGE_TOTAL_INVALID',
+      message: 'Weightage சதவீதங்களின் மொத்தம் 100% ஆக இல்லை.',
+      detail: `காரணம்: தற்போது ${Math.round(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) * 100)}% உள்ளது. Weightage Config-இல் மொத்தத்தை 100% ஆக சரிசெய்யவும்.`,
+    });
+  } else if (curriculum?.units && curriculum.units.length > 0) {
+    const normClass = (v: unknown) => {
+      if (v === 'SSLC') return 'SSLC';
+      const n = Number(v);
+      return Number.isFinite(n) ? String(n) : String(v ?? '').trim();
+    };
+    const matchingAdminConfigs = (db.examConfigs || []).filter(
+      c =>
+        normClass(c.classLevel) === normClass(blueprint.classLevel) &&
+        String(c.subject).trim() === String(curriculum.subject).trim() &&
+        String(c.term).trim() === String(blueprint.examTerm).trim()
+    );
+    const adminConfig = matchingAdminConfigs[matchingAdminConfigs.length - 1];
+    const weightageRuleCheck = validateUnitWeightages({
+      classLevel: blueprint.classLevel,
+      subject: curriculum.subject,
+      examTerm: blueprint.examTerm,
+      units: curriculum.units,
+      weightages: configuredWeightages.map(cw => ({ unitNumber: cw.u, percentage: cw.w * 100 })),
+      adminWeightages: adminConfig?.weightages,
+    });
+    if (!weightageRuleCheck.ok) {
+      pushError({
+        type: 'error',
+        code: 'WEIGHTAGE_RULE_INVALID',
+        message: weightageRuleCheck.summary,
+        detail: `காரணம்: ${weightageRuleCheck.reasons.join(' ')} Weightage Config-இல் சதவீதத்தை சரிசெய்யவும்.`,
+      });
+    }
+  }
 
   const emptyKlSummary = (): ValidationResult['klSummary'] =>
     Object.fromEntries(
@@ -578,15 +630,19 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
     const hasShortResponse = isShortResponseFormat(item.itemFormat) || (item.hasInternalChoice && isShortResponseFormat(item.itemFormatB));
     return total + (hasShortResponse ? item.totalMarks : 0);
   }, 0);
-  const shortResponseTarget = blueprint.totalMarks * 0.1;
-  if (items.length > 0 && Math.abs(shortResponseMarks - shortResponseTarget) > 0.000001) {
+  const rawSrTarget = blueprint.totalMarks * 0.1;
+  const srIsExact = Math.abs(rawSrTarget - Math.round(rawSrTarget)) < 1e-6;
+  const srMinTarget = srIsExact ? Math.round(rawSrTarget) : Math.floor(rawSrTarget);
+  const srMaxTarget = srIsExact ? Math.round(rawSrTarget) : Math.ceil(rawSrTarget);
+  const shortResponseTarget = Math.round(rawSrTarget);
+  if (items.length > 0 && (shortResponseMarks < srMinTarget || shortResponseMarks > srMaxTarget)) {
     const delta = shortResponseMarks - shortResponseTarget;
     const deltaText = delta > 0 ? `${formatMarks(delta)}M அதிகம்` : `${formatMarks(Math.abs(delta))}M குறைவு`;
     pushError({
       type: 'error',
       code: 'SR_FORMAT_WEIGHTAGE_10',
       message: `SR1 + SR2 சேர்த்து 10% இருக்க வேண்டும்: இலக்கு ${formatMarks(shortResponseTarget)}M; தற்போது ${formatMarks(shortResponseMarks)}M (${deltaText}).`,
-      detail: `காரணம்: SR1 (MCI), SR2 (MI) வினாக்களின் மொத்த weightage, paper-இன் ${formatMarks(blueprint.totalMarks)}M-இல் துல்லியமாக 10% ஆக வேண்டும்.`
+      detail: `காரணம்: SR1 (MCI), SR2 (MI) வினாக்களின் மொத்த மதிப்பெண், paper-இன் ${formatMarks(blueprint.totalMarks)}M-இல் 10% (${formatMarks(shortResponseTarget)}M) ஆக இருக்க வேண்டும். சரிசெய்ய: ${delta > 0 ? `கூடுதலாக உள்ள ${formatMarks(delta)}M 1M வினாக்களை CRS1 (VSA) ஆக மாற்றவும்.` : `மேலும் ${formatMarks(Math.abs(delta))}M 1M/2M வினாக்களை SR1/SR2 ஆக மாற்றவும்.`}`
     });
   }
 
@@ -702,121 +758,33 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
   });
 
   const choiceItems = items.filter(i => i.hasInternalChoice);
-  const totalUnitCount = curriculum.units.length;
 
   if (choiceItems.length > 0 && items.length > 0) {
-    const subUnitOrMap = new Map<string, string[]>();
-    choiceItems.forEach(item => {
-      const targetSubUnit = item.subUnitIdB || item.subUnitId;
-      const existing = subUnitOrMap.get(targetSubUnit) || [];
-      subUnitOrMap.set(targetSubUnit, [...existing, item.sectionId]);
-    });
-    subUnitOrMap.forEach((sectionIds, subUnitId) => {
-      if (sectionIds.length > 1) {
-        const subName = curriculum.units.flatMap(u => u.subUnits).find(su => su.id === subUnitId)?.name || subUnitId;
-        pushError({
-          type: 'warning', code: `OR_SUBUNIT_CLASH_${subUnitId}`,
-          message: `"${subName}" — ஒரே பாடப்பகுதியில் ${sectionIds.length} OR வினாக்கள்`,
-          detail: 'OR வினாக்களை வெவ்வேறு பாடப்பகுதிகளில் பரவச் செய்யவும்.'
-        });
-      }
-    });
-
-    if (totalUnitCount <= 1) {
-      const singleSubMap = new Map<string, number>();
-      choiceItems.forEach(item => {
-        const targetSubUnit = item.subUnitIdB || item.subUnitId;
-        singleSubMap.set(targetSubUnit, (singleSubMap.get(targetSubUnit) || 0) + item.questionCount);
-      });
-      singleSubMap.forEach((cnt, subUnitId) => {
-        if (cnt > 1) {
-          const subName = curriculum.units.flatMap(u => u.subUnits).find(su => su.id === subUnitId)?.name || subUnitId;
-          pushError({
-            type: 'warning', code: `OR_SINGLE_SUBUNIT_PILE_${subUnitId}`,
-            message: `"${subName}" — ஒரே பாடப்பகுதியில் ${cnt} OR வினாக்கள் (ஒரே பாடம்)`,
-            detail: 'ஒரே பாடம் மட்டும் உள்ளதால் ஒவ்வொரு OR வினாவும் வெவ்வேறு பாடப்பகுதியில் இருக்க வேண்டும்.'
-          });
-        }
-      });
-    }
-
+    let hasOrUnitOrKlError = false;
     choiceItems.forEach(item => {
       if (item.unitIdB && item.unitIdB !== item.unitId) {
+        hasOrUnitOrKlError = true;
         pushError({
           type: 'error', code: `OPTION_UNIT_MISMATCH_${item.id}`,
           message: `${item.marksPerQuestion}M OR: Option B வேறு unit-க்கு நகர்ந்துள்ளது`,
-          detail: 'OR option அதே unit-க்குள் உள்ள sub-unit-ல் மட்டும் அமைக்க வேண்டும்.'
+          detail: 'OR வினாவின் Option A மற்றும் Option B இரண்டும் கட்டாயம் ஒரே அலகிற்குள் (எந்த துணைப்பாடத்திலும்) இருக்க வேண்டும்.'
         });
       }
       if (item.knowledgeLevelB && item.knowledgeLevel !== item.knowledgeLevelB) {
+        hasOrUnitOrKlError = true;
         pushError({
           type: 'error', code: `OPTION_KL_MISMATCH_${item.id}`,
           message: `${item.marksPerQuestion}M OR: A(${item.knowledgeLevel}) ≠ B(${item.knowledgeLevelB})`,
-          detail: 'Option A மற்றும் B ஒரே KL-ல் இருக்க வேண்டும்.'
+          detail: 'Option A மற்றும் B ஒரே அறிவு நிலையில் (B / A / P) இருக்க வேண்டும்.'
         });
       }
     });
 
-    const subUnitClashes = [...subUnitOrMap.values()].filter(v => v.length > 1).length;
-    if (subUnitClashes === 0 && choiceItems.length > 1) {
+    if (!hasOrUnitOrKlError) {
       pushError({
         type: 'info', code: 'EXCELLENCE_OR',
-        message: 'OR வினாக்கள் சரியாக பரவியுள்ளன',
-        detail: 'சாய்ஸ் வினாக்கள் வெவ்வேறு பாடப்பகுதிகளில் சீராக உள்ளன.'
-      });
-    }
-  }
-
-  if (choiceItems.length > 0 && items.length > 0) {
-    const isBTTerm = examTermLower.includes('bt') || examTermLower.includes('first') || examTermLower.includes('முதல்');
-
-    if (isATTerm && curriculum.units.length >= 3) {
-      const atUnitOrMap = new Map<string, number>();
-      choiceItems.forEach(item => {
-        const targetUnit = item.unitIdB || item.unitId;
-        atUnitOrMap.set(targetUnit, (atUnitOrMap.get(targetUnit) || 0) + item.questionCount);
-      });
-      atUnitOrMap.forEach((cnt, unitId) => {
-        if (cnt > 1) {
-          const unit = curriculum.units.find(u => u.id === unitId);
-          pushError({
-            type: 'error', code: `AT_OR_UNIT_EXCESS_${unitId}`,
-            message: `"${unit?.name || unitId}" — ஒரே யூனிட்டில் ${cnt} OR வினாக்கள் (AT)`,
-            detail: 'AT பருவத்தில் ஒரு யூனிட்டில் அதிகபட்சம் 1 OR வினா மட்டுமே இருக்க வேண்டும்.'
-          });
-        }
-      });
-      const atUnitsWithOR = atUnitOrMap.size;
-      if (atUnitsWithOR < 3) {
-        pushError({
-          type: 'warning', code: 'AT_OR_SPREAD_INSUFFICIENT',
-          message: `OR வினாக்கள் ${atUnitsWithOR} யூனிட்(கள்)ல் மட்டுமே உள்ளன`,
-          detail: 'AT (மூன்றாம் பருவம்): குறைந்தது 3 யூனிட்களில் OR வினாக்கள் பரவியிருக்க வேண்டும்.'
-        });
-      } else if (atUnitsWithOR >= 3 && [...atUnitOrMap.values()].every(v => v <= 1)) {
-        pushError({
-          type: 'info', code: 'AT_OR_SPREAD_OK',
-          message: `AT OR வினாக்கள் ${atUnitsWithOR} யூனிட்களில் சரியாக பரவியுள்ளன`,
-          detail: 'AT term OR distribution சரியாக உள்ளது.'
-        });
-      }
-    }
-
-    if (isBTTerm || curriculum.units.length === 1) {
-      const btSubOrMap = new Map<string, number>();
-      choiceItems.forEach(item => {
-        const targetSubUnit = item.subUnitIdB || item.subUnitId;
-        btSubOrMap.set(targetSubUnit, (btSubOrMap.get(targetSubUnit) || 0) + item.questionCount);
-      });
-      btSubOrMap.forEach((cnt, subUnitId) => {
-        if (cnt > 1) {
-          const subName = curriculum.units.flatMap(u => u.subUnits).find(su => su.id === subUnitId)?.name || subUnitId;
-          pushError({
-            type: 'error', code: `BT_OR_SUBUNIT_EXCESS_${subUnitId}`,
-            message: `"${subName}" — ஒரே துணைப்பாடத்தில் ${cnt} OR வினாக்கள் (BT)`,
-            detail: 'BT பருவத்தில் ஒரு துணைப்பாடத்தில் 1 OR வினா மட்டுமே இருக்க வேண்டும். வெவ்வேறு sub-units-ஐ தேர்வு செய்யவும்.'
-          });
-        }
+        message: 'OR வினாக்கள் ஒரே அலகிற்குள் சரியாக அமைக்கப்பட்டுள்ளன',
+        detail: 'எந்த அலகில் OR தேர்வு செய்யப்படுகிறதோ அந்த அலகின் எந்த துணைப்பாடத்திலும் மாற்று வினாவை அமைக்கலாம்.'
       });
     }
   }
@@ -825,23 +793,29 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
   const unitTargets: ValidationResult['analytics']['unitTargets'] = [];
   const subUnitTargets: ValidationResult['analytics']['subUnitTargets'] = [];
   let uncoveredSubUnits = 0;
-  detectSubUnitOverConcentration(curriculum, items, blueprint.totalMarks).forEach(alert => {
-    pushError({
-      type: 'info',
-      code: `SUBUNIT_OVERCONCENTRATED_${alert.subUnitId}`,
-      message: `அலகு ${alert.unitNumber}: "${alert.subUnitName}" — ${alert.sharePct}% குவிப்பு (${alert.marks}/${alert.unitTotal}M) (பரிந்துரை)`,
-      detail: 'துணை அலகுகளுக்கு சம சதவீதம் கட்டாயமில்லை. ஒரே அலகின் எந்த துணை அலகிலும் வினாக்கள் இருக்கலாம்; சமநிலை விரும்பினால் மற்ற துணை அலகுகளிலும் பகிரலாம்.',
-    });
-  });
   const totalSubUnitCount = curriculum.units.reduce((sum, unit) => sum + unit.subUnits.length, 0);
   const idealSubUnitMarks = totalSubUnitCount > 0 ? blueprint.totalMarks / totalSubUnitCount : 0;
   const balancingTolerance = Math.max(...paperType.sections.map(s => s.marks), 2);
 
+  const matchedUnitWeights = curriculum.units
+    .map(u => {
+      const cw = configuredWeightages.find(w => w.u === u.unitNumber);
+      return cw ? { id: u.id, fraction: cw.w } : null;
+    })
+    .filter((x): x is { id: string; fraction: number } => x !== null);
+  const roundedUnitTargetMap = new Map(
+    computeRoundedUnitTargets(blueprint.totalMarks, matchedUnitWeights).map(rt => [rt.id, rt])
+  );
+
   curriculum.units.forEach(unit => {
     const configuredWeightage = configuredWeightages.find(w => w.u === unit.unitNumber);
-    const rawIdealUnitMarks = configuredWeightage ? blueprint.totalMarks * configuredWeightage.w : 0;
-    const idealUnitMarks = Math.round(rawIdealUnitMarks * 2) / 2;
-    if (!configuredWeightage) {
+    const hasExplicitZeroWeightage = !configuredWeightage && Array.isArray(blueprint.weightages) &&
+      blueprint.weightages.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0);
+    const roundedInfo = roundedUnitTargetMap.get(unit.id);
+    const idealUnitMarks = roundedInfo ? roundedInfo.roundedTarget : 0;
+    const minUnitMarks = roundedInfo ? roundedInfo.minAllowed : 0;
+    const maxUnitMarks = roundedInfo ? roundedInfo.maxAllowed : 0;
+    if (!configuredWeightage && !hasExplicitZeroWeightage) {
       pushError({
         type: 'error',
         code: `UNIT_WEIGHTAGE_MISSING_${unit.id}`,
@@ -853,7 +827,9 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
       .filter(i => i.unitId === unit.id)
       .reduce((acc, i) => acc + i.totalMarks, 0);
     const unitDeviation = unitMarks - idealUnitMarks;
-    const unitComboRules = getUnitQuestionCombinations(paperType, idealUnitMarks);
+    const isWithinRoundedTarget = unitMarks >= minUnitMarks && unitMarks <= maxUnitMarks;
+    const activeTargetForCombos = isWithinRoundedTarget ? unitMarks : idealUnitMarks;
+    const unitComboRules = getUnitQuestionCombinations(paperType, activeTargetForCombos);
     const actualSectionCounts = unitComboRules.sections.map(section =>
       items
         .filter(item => item.unitId === unit.id && item.sectionId === section.id)
@@ -861,7 +837,7 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
     );
     const hasAllowedDistribution =
       actualSectionCounts.every((count, index) => count <= unitComboRules.sections[index].count) &&
-      Math.abs(actualSectionCounts.reduce((marks, count, index) => marks + count * unitComboRules.sections[index].marks, 0) - idealUnitMarks) < 1e-9;
+      Math.abs(actualSectionCounts.reduce((marks, count, index) => marks + count * unitComboRules.sections[index].marks, 0) - activeTargetForCombos) < 1e-9;
     const actualDistribution = actualSectionCounts
       .map((count, index) => (count ? `${count} × ${formatMarks(unitComboRules.sections[index].marks)} = ${formatMarks(count * unitComboRules.sections[index].marks)}` : ''))
       .filter(Boolean)
@@ -871,26 +847,33 @@ function validateBlueprint(blueprint: Blueprint, paperType: PaperType, curriculu
       unitName: unit.name,
       actual: unitMarks,
       ideal: idealUnitMarks,
-      deviation: unitMarks - idealUnitMarks,
+      deviation: isWithinRoundedTarget ? 0 : unitMarks - idealUnitMarks,
       pct: (configuredWeightage?.w || 0) * 100,
       allowedCombinations: unitComboRules.combos.map(unitComboRules.describe),
     });
 
-    if (items.length > 0 && configuredWeightage && unitMarks !== idealUnitMarks) {
+    if (items.length > 0 && configuredWeightage && !isWithinRoundedTarget) {
       const direction = unitDeviation > 0 ? 'அதிகமாக' : 'குறைவாக';
+      const absDiff = Math.abs(unitDeviation);
+      const fixSuggestion = unitDeviation > 0
+        ? `சரிசெய்ய: இந்த அலகிலிருந்து ${formatMarks(absDiff)}M மதிப்புள்ள வினா(க்களை) குறைவான மதிப்பெண் கொண்ட அலகிற்கு நகர்த்தவும்.`
+        : `சரிசெய்ய: அதிக மதிப்பெண் கொண்ட அலகிலிருந்து ${formatMarks(absDiff)}M மதிப்புள்ள வினா(க்களை) இந்த அலகிற்கு நகர்த்தவும்.`;
+      const roundRangeHint = minUnitMarks !== maxUnitMarks
+        ? ` (மார்க் ரவுண்ட் வரம்பு: ${formatMarks(minUnitMarks)}M – ${formatMarks(maxUnitMarks)}M)`
+        : '';
       pushError({
         type: 'error',
         code: `UNIT_BALANCE_${unit.id}`,
-        message: `"${unit.name}" — ${configuredWeightage ? `${Math.round(configuredWeightage.w * 100)}%` : 'weightage'} இலக்கு ${formatMarks(idealUnitMarks)}M; தற்போது ${formatMarks(unitMarks)}M (${formatMarks(Math.abs(unitDeviation))}M ${direction}).`,
-        detail: 'காரணம்: யூனிட்டின் மொத்த மதிப்பெண் நிர்ணயிக்கப்பட்ட weightage இலக்குடன் பொருந்தவில்லை.',
+        message: `"${unit.name}" — ${Math.round(configuredWeightage.w * 100)}% இலக்கு ${formatMarks(idealUnitMarks)}M${roundRangeHint}; தற்போது ${formatMarks(unitMarks)}M (${formatMarks(absDiff)}M ${direction}).`,
+        detail: `காரணம்: யூனிட்டின் மொத்த மதிப்பெண் நிர்ணயிக்கப்பட்ட weightage இலக்குடன் பொருந்தவில்லை. ${fixSuggestion}`,
         comboOptions: unitComboRules.combos.map(unitComboRules.describe),
       });
     } else if (items.length > 0 && !hasAllowedDistribution) {
       pushError({
         type: 'error',
         code: `UNIT_COMBO_${unit.id}`,
-        message: `"${unit.name}" — ${formatMarks(idealUnitMarks)}M இலக்குக்கான வினா பங்கீடு செல்லாது.`,
-        detail: `தற்போதைய பங்கீடு: ${actualDistribution || 'வினாக்கள் தேர்வு செய்யப்படவில்லை'}. காரணம்: இந்த section எண்ணிக்கைகளுடன் இலக்கு மதிப்பெண் கிடைக்கவில்லை.`,
+        message: `"${unit.name}" — ${formatMarks(activeTargetForCombos)}M இலக்குக்கான வினா பங்கீடு செல்லாது.`,
+        detail: `தற்போதைய பங்கீடு: ${actualDistribution || 'வினாக்கள் தேர்வு செய்யப்படவில்லை'}. காரணம்: இந்த section எண்ணிக்கைகளுடன் இலக்கு மதிப்பெண் கிடைக்கவில்லை. கீழுள்ள அனுமதிக்கப்பட்ட combo-களில் ஒன்றைத் தேர்ந்தெடுக்கவும்.`,
         comboOptions: unitComboRules.combos.map(unitComboRules.describe),
       });
     }
@@ -1290,7 +1273,7 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
               மீண்டும் சரிபார்க்கவும்
             </button>
 
-            {errors.length === 0 ? (
+            {errors.length === 0 && orIssues.length === 0 && warnings.length === 0 ? (
               <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 p-2.5 rounded-lg">
                 <CheckCircle size={14} className="shrink-0" />
                 <span className="text-xs font-semibold">அனைத்தும் சரியாக உள்ளது!</span>
@@ -1302,20 +1285,28 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
                     <div className="text-[10px] font-black text-red-600 uppercase tracking-wider flex items-center gap-1">
                       <X size={10} /> பிழைகள் ({errors.length})
                     </div>
-                    {errors.map((e, i) => (
-                      <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-red-50 border border-red-200">
-                        <X size={12} className="mt-0.5 shrink-0 text-red-500" />
-                        <div>
-                          <div className="text-xs font-bold text-red-700">{e.message}</div>
-                          {e.detail && <div className="text-[10px] text-red-500 mt-0.5">{e.detail}</div>}
-                          {getStrategyForCode(e.code) && (
-                            <div className="text-[10px] text-indigo-700 bg-white/80 rounded px-1.5 py-0.5 mt-1 border border-red-100">
-                              💡 உத்தி: {getStrategyForCode(e.code)!.howToFix}
-                            </div>
-                          )}
+                    {errors.map((e, i) => {
+                      const strategy = getStrategyForCode(e.code);
+                      return (
+                        <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-red-50 border border-red-200">
+                          <X size={12} className="mt-0.5 shrink-0 text-red-500" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-red-700">{e.message}</div>
+                            {e.detail && <div className="text-[10px] text-red-600 mt-0.5 leading-snug">{e.detail}</div>}
+                            {e.comboOptions && e.comboOptions.length > 0 && (
+                              <div className="text-[10px] text-slate-700 bg-white/85 rounded px-1.5 py-1 mt-1 border border-red-100">
+                                <span className="font-bold">அனுமதிக்கப்பட்ட Combo:</span> {e.comboOptions.slice(0, 4).join(' | ')}
+                              </div>
+                            )}
+                            {strategy && (
+                              <div className="text-[10px] text-indigo-700 bg-white/80 rounded px-1.5 py-0.5 mt-1 border border-red-100 leading-snug">
+                                💡 சரிசெய்ய: {strategy.howToFix}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1324,15 +1315,23 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
                     <div className="text-[10px] font-black text-purple-700 uppercase tracking-wider flex items-center gap-1">
                       <AlertTriangle size={10} /> OR / பாடப்பகுதி பரவல் ({orIssues.length})
                     </div>
-                    {orIssues.map((e, i) => (
-                      <div key={i} className={`flex items-start gap-2 p-2 rounded-lg border ${e.type === 'error' ? 'bg-red-50 border-red-200' : 'bg-purple-50 border-purple-200'}`}>
-                        <AlertTriangle size={12} className={`mt-0.5 shrink-0 ${e.type === 'error' ? 'text-red-500' : 'text-purple-500'}`} />
-                        <div>
-                          <div className={`text-xs font-bold ${e.type === 'error' ? 'text-red-700' : 'text-purple-700'}`}>{e.message}</div>
-                          {e.detail && <div className="text-[10px] text-slate-600 mt-0.5">{e.detail}</div>}
+                    {orIssues.map((e, i) => {
+                      const strategy = getStrategyForCode(e.code);
+                      return (
+                        <div key={i} className={`flex items-start gap-2 p-2 rounded-lg border ${e.type === 'error' ? 'bg-red-50 border-red-200' : 'bg-purple-50 border-purple-200'}`}>
+                          <AlertTriangle size={12} className={`mt-0.5 shrink-0 ${e.type === 'error' ? 'text-red-500' : 'text-purple-500'}`} />
+                          <div className="min-w-0">
+                            <div className={`text-xs font-bold ${e.type === 'error' ? 'text-red-700' : 'text-purple-700'}`}>{e.message}</div>
+                            {e.detail && <div className="text-[10px] text-slate-600 mt-0.5 leading-snug">{e.detail}</div>}
+                            {strategy && (
+                              <div className="text-[10px] text-indigo-700 bg-white/80 rounded px-1.5 py-0.5 mt-1 border border-purple-100 leading-snug">
+                                💡 சரிசெய்ய: {strategy.howToFix}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1343,6 +1342,7 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
                     </div>
                     {warnings.map((e, i) => {
                       const isClickable = e.code?.startsWith('SUBUNIT_EMPTY_');
+                      const strategy = getStrategyForCode(e.code);
                       return (
                         <div
                           key={i}
@@ -1351,9 +1351,14 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
                           className={`flex items-start gap-2 p-2 rounded-lg bg-orange-50 border border-orange-200 ${isClickable ? 'cursor-pointer hover:bg-orange-100' : ''}`}
                         >
                           <AlertTriangle size={12} className="mt-0.5 shrink-0 text-orange-500" />
-                          <div>
+                          <div className="min-w-0">
                             <div className="text-xs font-bold text-orange-700">{e.message}</div>
-                            {e.detail && <div className="text-[10px] text-orange-500 mt-0.5">{e.detail}</div>}
+                            {e.detail && <div className="text-[10px] text-orange-600 mt-0.5 leading-snug">{e.detail}</div>}
+                            {strategy && (
+                              <div className="text-[10px] text-indigo-700 bg-white/80 rounded px-1.5 py-0.5 mt-1 border border-orange-100 leading-snug">
+                                💡 சரிசெய்ய: {strategy.howToFix}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -1432,12 +1437,8 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
                 <td className="py-0.5 text-gray-400">Section optionCount-க்கு ஏற்ப</td>
               </tr>
               <tr>
-                <td className="py-0.5 text-gray-600 font-medium">BT OR</td>
-                <td className="py-0.5 text-gray-400">Sub-unit வாரியாக</td>
-              </tr>
-              <tr>
-                <td className="py-0.5 text-gray-600 font-medium">AT OR</td>
-                <td className="py-0.5 text-gray-400">≥3 Units, max 1/Unit</td>
+                <td className="py-0.5 text-gray-600 font-medium">OR விதி</td>
+                <td className="py-0.5 text-gray-400">ஒரே அலகில் எந்த துணைப்பாடத்திலும்</td>
               </tr>
             </tbody>
           </table>
@@ -2724,10 +2725,6 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       );
     }
   }, [blueprint, paperType, curriculum]);
-  const subUnitConcentrationAlerts = useMemo(
-    () => detectSubUnitOverConcentration(curriculum, blueprint.items, blueprint.totalMarks),
-    [curriculum, blueprint.items, blueprint.totalMarks]
-  );
 
   const handleValidatedSave = async () => {
     const blockers = validation.errors.filter(isStrictUnitWeightageError);
@@ -2830,24 +2827,6 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       onUpdateItem(itemId, 'subUnitIdB', subUnitId);
     } else {
       onMoveItem(itemId, unitId, sectionId, subUnitId);
-      const simulatedItems = blueprint.items.map(i =>
-        i.id === itemId ? { ...i, unitId, sectionId, subUnitId } : i
-      );
-      const targetAlert = detectSubUnitOverConcentration(curriculum, simulatedItems, blueprint.totalMarks).find(
-        a => a.subUnitId === subUnitId
-      );
-      if (targetAlert) {
-        Swal.fire({
-          toast: true,
-          position: 'top-end',
-          icon: 'info',
-          title: `துணைப்பாட சமநிலை குறிப்பு (அலகு ${targetAlert.unitNumber})`,
-          text: targetAlert.politeMessage,
-          showConfirmButton: false,
-          timer: 5000,
-          timerProgressBar: true,
-        });
-      }
     }
   }, [readOnly, blueprint.items, sections, curriculum, onUpdateItem, onMoveItem]);
 
@@ -3118,32 +3097,6 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       <div className="flex flex-col xl:flex-row gap-3 items-start w-full">
         {/* Left: Fit-to-Screen One-Look Matrix Table + Collapsible Summaries */}
         <div className="w-full xl:flex-1 flex flex-col gap-3 min-w-0">
-          {subUnitConcentrationAlerts.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/85 p-3 shadow-2xs space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900">
-                <AlertTriangle size={15} className="text-amber-600 shrink-0" />
-                <span>துணைப்பாட மதிப்பெண் சமநிலை அறிவுரை (தாழ்மையான வேண்டுகோள்)</span>
-              </div>
-              <div className="space-y-1.5">
-                {subUnitConcentrationAlerts.map(alert => (
-                  <div
-                    key={alert.subUnitId}
-                    className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-amber-200/80 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-950"
-                  >
-                    <span className="leading-snug">{alert.politeMessage}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleHighlightSubUnit(alert.subUnitId)}
-                      className="shrink-0 px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] border border-amber-300 transition"
-                    >
-                      பகுதியைக் காட்டு
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div
             className="w-full overflow-x-auto border border-slate-200/90 rounded-2xl bg-white shadow-sm custom-scrollbar"
             id="matrix-scroll-container"
@@ -3246,16 +3199,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                         style={{ width: `${Math.min(subPct, 100)}%` }}
                                       />
                                     </div>
-                                    <span
-                                      className={`text-[7px] font-black px-1 rounded leading-tight shrink-0 ${
-                                        subUnitConcentrationAlerts.some(a => a.subUnitId === subUnit.id)
-                                          ? 'text-amber-800 bg-amber-100 border border-amber-300'
-                                          : 'text-indigo-600 bg-indigo-50'
-                                      }`}
-                                      title={
-                                        subUnitConcentrationAlerts.find(a => a.subUnitId === subUnit.id)?.politeMessage
-                                      }
-                                    >
+                                    <span className="text-[7px] font-black px-1 rounded leading-tight shrink-0 text-indigo-600 bg-indigo-50">
                                       {subPct}%
                                     </span>
                                   </div>

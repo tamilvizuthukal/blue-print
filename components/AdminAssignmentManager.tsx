@@ -11,11 +11,11 @@ import {
     getUsers, saveBlueprint, getBlueprints, deleteBlueprint,
     getQuestionPaperTypes, generateBlueprintTemplate,
     getDB, initDB, getCurriculum, filterCurriculumByTerm,
-    getCurrentAcademicYear
+    getCurrentAcademicYear, getManagedExams, isBlueprintExamActive
 } from '../services/db';
 import {
     User, Blueprint, QuestionPaperType, Role,
-    ClassLevel, SubjectType, ExamTerm
+    ClassLevel, SubjectType, ExamTerm, ManagedExam
 } from '../types';
 import { formatAcademicYearLabel, formatSummativeTermLabel, getAcademicYearLabel } from '../utils/reportCalculations';
 import { getDefaultExamSelection, getExamSelectionKey, normalizeAcademicYear } from '../utils/examSelection';
@@ -105,6 +105,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     const [isAssigning, setIsAssigning] = useState(false);
     const [paperTypes, setPaperTypes] = useState<QuestionPaperType[]>([]);
     const [assignedPapers, setAssignedPapers] = useState<Blueprint[]>([]);
+    const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
 
     // Filters & Pagination State
     const [selectedClass, setSelectedClass] = useState<string>('all');
@@ -230,24 +231,87 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
         });
 
         let serial = 0;
-        const rows = groups.map(group => group.map((assignment, index) => {
-            serial += 1;
-            const type = paperTypes.find(item => item.id === assignment.questionPaperTypeId);
-            const typeDetails = (type?.sections || []).map(section =>
-                `${section.count} x ${section.marks} = ${section.count * section.marks}`
-            ).map(escapeHtml).join('<br>');
-            const cells = [
-                `<td class="serial">${serial}</td>`,
-                `<td class="teacher-cell">${escapeHtml(assignment.teacher.name)}<br/>${escapeHtml(assignment.teacher.schoolCode || '-')} - ${escapeHtml(assignment.teacher.schoolName || '-')}<br/>${escapeHtml(assignment.teacher.emailSchool || assignment.teacher.email || '-')}<br/>${escapeHtml(assignment.teacher.mobile || assignment.teacher.phoneNumber || '-')}</td>`,
-                `<td class="single-line">${escapeHtml(assignment.questionPaperTypeName)}</td>`,
-                `<td class="single-line">${typeDetails || '-'}</td>`
-            ].join('');
+        const reportRows: Array<{
+            groupKey: number;
+            rowClass: string;
+            serial: number;
+            classHtml: string;
+            subjectHtml: string;
+            teacherHtml: string;
+            typeHtml: string;
+        }> = [];
+        groups.forEach((group, groupIndex) => {
+            const first = group[0];
+            const subjectParts = String(first.subject ?? '').trim().split(/\s+/);
+            const subjectLine1 = subjectParts[0] || '';
+            const subjectLine2 = subjectParts.slice(1).join(' ');
+            const classHtml = `<span class="group-line">Class</span><span class="group-line">${escapeHtml(String(first.classLevel ?? ''))}</span>`;
+            const subjectHtml = `<span class="group-line">${escapeHtml(subjectLine1)}</span>${subjectLine2 ? `<span class="group-line">${escapeHtml(subjectLine2)}</span>` : ''}`;
+            group.forEach(assignment => {
+                serial += 1;
+                const type = paperTypes.find(item => item.id === assignment.questionPaperTypeId);
+                const sectionLines = [...(type?.sections || [])]
+                    .sort((a, b) => Number(a.marks) - Number(b.marks))
+                    .map(section => `<div class="type-line">${escapeHtml(section.marks)} Mark = ${escapeHtml(section.count)}</div>`)
+                    .join('');
+                const teacher = assignment.teacher;
+                const schoolLine = [teacher.schoolCode, teacher.schoolName].filter(Boolean).join(' ');
+                const email = teacher.emailSchool || teacher.email || '';
+                const mobile = teacher.mobile || teacher.phoneNumber || '';
+                const teacherHtml = `
+                    <div class="teacher-name">${escapeHtml(teacher.name)}</div>
+                    ${schoolLine ? `<div class="teacher-school">${escapeHtml(schoolLine)}</div>` : ''}
+                    ${email ? `<div class="teacher-contact">${escapeHtml(email)}</div>` : ''}
+                    ${mobile ? `<div class="teacher-contact">${escapeHtml(mobile)}</div>` : ''}`;
+                reportRows.push({
+                    groupKey: groupIndex,
+                    rowClass: serial % 2 === 0 ? 'row-alt' : '',
+                    serial,
+                    classHtml,
+                    subjectHtml,
+                    teacherHtml,
+                    typeHtml: `<div class="type-name">${escapeHtml(assignment.questionPaperTypeName)}</div>${sectionLines}`
+                });
+            });
+        });
 
-            if (index === 0) {
-                return `<tr><td class="group-cell class-name single-line" rowspan="${group.length}">Class ${escapeHtml(assignment.classLevel)}</td><td class="group-cell single-line" rowspan="${group.length}">${escapeHtml(assignment.subject)}</td>${cells}</tr>`;
+        const buildTable = (rows: typeof reportRows) => {
+            const bodyRows: string[] = [];
+            let index = 0;
+            while (index < rows.length) {
+                const groupKey = rows[index].groupKey;
+                let segmentEnd = index;
+                while (segmentEnd < rows.length && rows[segmentEnd].groupKey === groupKey) segmentEnd += 1;
+                const span = segmentEnd - index;
+                for (let rowIndex = index; rowIndex < segmentEnd; rowIndex += 1) {
+                    const row = rows[rowIndex];
+                    const groupCells = rowIndex === index
+                        ? `<td class="group-cell" rowspan="${span}">${row.classHtml}</td>`
+                        + `<td class="group-cell" rowspan="${span}">${row.subjectHtml}</td>`
+                        : '';
+                    bodyRows.push(`<tr class="${row.rowClass}">${groupCells}`
+                        + `<td class="serial-cell">${row.serial}</td>`
+                        + `<td class="teacher-cell">${row.teacherHtml}</td>`
+                        + `<td class="type-cell">${row.typeHtml}</td>`
+                        + `</tr>`);
+                }
+                index = segmentEnd;
             }
-            return `<tr>${cells}</tr>`;
-        }).join('')).join('');
+            return `
+                <table class="assignment-table">
+                    <colgroup><col style="width:10%"><col style="width:12%"><col style="width:7.5%"><col style="width:45.5%"><col style="width:25%"></colgroup>
+                    <thead>
+                        <tr>
+                            <th>Class</th>
+                            <th>Subject</th>
+                            <th>QP No:</th>
+                            <th>Teacher Name &amp; Contact Details</th>
+                            <th>Type Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>${bodyRows.join('')}</tbody>
+                </table>`;
+        };
 
         const terms = [...new Set(flatAssignments.map(assignment => assignment.examTerm))];
         const years = [...new Set(flatAssignments.map(assignment => assignment.academicYear))];
@@ -258,56 +322,112 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
             : years.length > 1
                 ? [...new Set(years.map(year => formatAcademicYearLabel(year)))].join(', ')
                 : getAcademicYearLabel();
-        const html = `<!doctype html>
+        const reportHeaderHtml = `
+                <h1 class="report-title">Question Paper Assignment List Details</h1>
+                <div class="report-subline">
+                    <div class="sub-left">${escapeHtml(reportTitle)} ${escapeHtml(reportYear)} <span class="sub-desc">Question Paper Workshop Participants List</span></div>
+                    <div class="report-total">Total<br>Assignments: ${flatAssignments.length}</div>
+                </div>
+                <hr class="report-rule">`;
+
+        const buildReportHtml = (pages: Array<typeof reportRows>) => `<!doctype html>
             <html>
             <head>
                 <meta charset="utf-8">
                 <style>
-                    @page { size: A4 portrait; margin: 12mm; }
-                    body { color: #17212b; font-family: 'Times New Roman', 'TAU-Paalai', serif; font-size: 9pt; }
-                    .report-header { margin: 0 0 7mm; padding-bottom: 4mm; border-bottom: 1px solid #9aa7b2; text-align: center; }
-                    h1 { margin: 0 0 2mm; color: #19344d; font-family: 'TAU-Urai', 'Times New Roman', serif; font-size: 17pt; }
-                    h2 { margin: 0 0 2mm; color: #35495b; font-size: 12pt; }
-                    .report-meta { display: flex; justify-content: space-between; color: #52616d; font-size: 8pt; }
-                    table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-                    table.assignment-directory { break-inside: auto !important; page-break-inside: auto !important; }
-                    table.assignment-directory tbody { display: table-row-group !important; break-inside: auto !important; page-break-inside: auto !important; }
+                    @page { size: A5 portrait; margin: 10mm 10mm 15mm 10mm; }
+                    * { box-sizing: border-box; }
+                    html, body { margin: 0; padding: 0; background: #ffffff; }
+                    body { color: #1e293b; font-family: 'Times New Roman', 'TAU-Paalai', serif; font-size: 9pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                    .report-page { display: flow-root; break-inside: avoid; page-break-inside: avoid; }
+                    .report-page + .report-page { break-before: page; page-break-before: always; }
+                    .report-title { margin: 2.2mm 0 0.4mm; color: #1e3a8a; font-size: 16pt; font-weight: 700; line-height: 1.15; }
+                    .report-subline { display: flex; align-items: flex-start; justify-content: space-between; gap: 4mm; color: #475569; font-size: 9pt; line-height: 1.42; }
+                    .report-subline .sub-left { flex: 1 1 auto; }
+                    .report-subline .sub-desc { color: #64748b; }
+                    .report-total { flex: 0 0 36mm; text-align: right; color: #334155; font-weight: 700; }
+                    .report-rule { border: 0; border-top: 1.4px solid #1e3a8a; margin: 0.9mm 0 3.4mm; }
+                    table.assignment-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
                     thead { display: table-header-group; }
-                    tr { break-inside: avoid; page-break-inside: avoid; }
-                    th, td { border: 1px solid #9eabb6; padding: 2mm 1.5mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-                    th { background: #23394e; color: #fff; font-size: 8pt; }
-                    tbody tr:nth-child(even) { background: #f2f5f7; }
-                    .group-cell { background: #eaf0f4; font-weight: bold; vertical-align: middle; }
-                    .serial { text-align: center; }
-                    col.class { width: 12%; }
-                    col.subject { width: 14%; }
-                    col.serial { width: 7%; }
-                    col.teacher { width: 34%; }
-                    col.type { width: 15%; }
-                    col.details { width: 18%; }
-                    thead th { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
-                    td.class-name { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
-                    td.single-line { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
-                    td.teacher-cell { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
+                    table.assignment-table tbody { break-inside: auto; page-break-inside: auto; }
+                    table.assignment-table tr { break-inside: avoid; page-break-inside: avoid; }
+                    table.assignment-table th { background: #1e3a8a; color: #ffffff; font-weight: 700; font-size: 9pt; line-height: 1.35; text-align: left; padding: 1.6mm 1.6mm; border: 1px solid #1e3a8a; vertical-align: middle; }
+                    table.assignment-table td { border: 1px solid #cbd5e1; padding: 1.8mm 1.6mm; vertical-align: middle; }
+                    table.assignment-table tbody tr.row-alt td { background: #f8fafc; }
+                    table.assignment-table td.group-cell { background: #eff6ff !important; color: #1e3a8a; text-align: center; font-weight: 700; font-size: 9.5pt; line-height: 1.5; }
+                    .group-line { display: block; }
+                    td.serial-cell { text-align: center; color: #1e293b; font-weight: 600; }
+                    .teacher-name { color: #0f172a; font-weight: 700; font-size: 9.5pt; line-height: 1.4; }
+                    .teacher-school { color: #334155; font-size: 8.5pt; line-height: 1.42; margin-top: 0.4mm; }
+                    .teacher-contact { color: #475569; font-size: 8.5pt; line-height: 1.42; }
+                    .type-name { color: #1e3a8a; font-weight: 700; font-size: 9pt; line-height: 1.38; }
+                    .type-line { color: #1e293b; font-size: 8.5pt; line-height: 1.38; }
                 </style>
             </head>
             <body>
-                <header class="report-header">
-                    <h1>Question Paper Assignment List Details</h1>
-                    <h2>${escapeHtml(reportTitle)}   ${escapeHtml(reportYear)}</h2>
-                    <div class="report-meta"><span>Question Paper Workshop Participants List</span><span>Total assignments: ${flatAssignments.length}</span></div>
-                </header>
-                <table class="assignment-directory">
-                    <colgroup><col class="class"><col class="subject"><col class="serial"><col class="teacher"><col class="type"><col class="details"></colgroup>
-                    <thead><tr><th>Class Name </th><th>Subject Name</th><th>QP No.</th><th>Teacher Name</th><th>Question Type</th><th>Type Details</th></tr></thead>
-                    <tbody>${rows}</tbody>
-                </table>
+                ${pages.map((pageRows, pageIndex) => `
+                <div class="report-page">
+                    ${pageIndex === 0 ? reportHeaderHtml : ''}
+                    ${buildTable(pageRows)}
+                </div>`).join('')}
             </body>
             </html>`;
 
+        const measureReportPages = async () => {
+            const frame = document.createElement('iframe');
+            frame.setAttribute('aria-hidden', 'true');
+            frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:128mm;height:2400px;border:0;visibility:hidden;';
+            try {
+                const loaded = new Promise<void>(resolve => {
+                    frame.onload = () => resolve();
+                });
+                frame.srcdoc = buildReportHtml([reportRows]);
+                document.body.appendChild(frame);
+                await Promise.race([loaded, new Promise<void>(resolve => window.setTimeout(resolve, 1500))]);
+                const frameDoc = frame.contentDocument;
+                if (!frameDoc) return [reportRows];
+                frameDoc.documentElement.style.overflow = 'hidden';
+                frameDoc.body.style.overflow = 'hidden';
+                await frameDoc.fonts?.ready;
+                const pageElement = frameDoc.querySelector('.report-page');
+                const tableElement = pageElement?.querySelector('table.assignment-table');
+                const headElement = tableElement?.querySelector('thead');
+                if (!pageElement || !tableElement || !headElement) return [reportRows];
+                const headerHeight = tableElement.getBoundingClientRect().top - pageElement.getBoundingClientRect().top;
+                const headHeight = headElement.getBoundingClientRect().height;
+                const rowHeights = Array.from(tableElement.querySelectorAll('tbody tr')).map(row => row.getBoundingClientRect().height);
+                const pageCapacity = (185 * 96) / 25.4 - 1;
+                const pages: Array<typeof reportRows> = [];
+                let currentRows: typeof reportRows = [];
+                let usedHeight = headerHeight + headHeight;
+                reportRows.forEach((row, rowIndex) => {
+                    const rowHeight = rowHeights[rowIndex] || 0;
+                    if (currentRows.length > 0 && usedHeight + rowHeight > pageCapacity) {
+                        pages.push(currentRows);
+                        currentRows = [];
+                        usedHeight = headHeight;
+                    }
+                    currentRows.push(row);
+                    usedHeight += rowHeight;
+                });
+                if (currentRows.length > 0) pages.push(currentRows);
+                return pages.length > 0 ? pages : [reportRows];
+            } finally {
+                frame.remove();
+            }
+        };
+
+        let reportPages: Array<typeof reportRows> = [reportRows];
+        try {
+            reportPages = await measureReportPages();
+        } catch (measureError) {
+            console.warn('Assignment report pagination measurement failed; falling back to a single table.', measureError);
+        }
+        const html = buildReportHtml(reportPages);
+
         Swal.fire({
             title: 'Generating PDF...',
-            text: 'Preparing the A4 portrait assignment report.',
+            text: 'Preparing the A5 portrait assignment report.',
             allowOutsideClick: false,
             showConfirmButton: false,
             didOpen: () => Swal.showLoading()
@@ -326,7 +446,17 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                     html,
                     orientation: 'portrait',
                     filename: 'Question_Paper_Assignment_Details.pdf',
-                    paperCode: 'Question Paper Assignment Details'
+                    paperCode: 'Question Paper Assignment Details',
+                    customPrintCss: true,
+                    footer: {
+                        padding: '10mm',
+                        paddingTop: '3.5mm',
+                        height: '9.5mm',
+                        color: '#64748b',
+                        fontSize: '8.5pt',
+                        boldTitle: false,
+                        ruleColor: '#e2e8f0'
+                    }
                 })
             });
 
@@ -370,7 +500,10 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     // Options
     const classOptions = [ClassLevel._8, ClassLevel._9, ClassLevel._10];
     const subjectOptions = Object.values(SubjectType);
-    const termOptions = Object.values(ExamTerm);
+    const termOptions = React.useMemo(() => {
+        const activeTerms = managedExams.filter(e => e.isActive).map(e => e.examTerm as ExamTerm);
+        return activeTerms.length > 0 ? Array.from(new Set(activeTerms)) : Object.values(ExamTerm);
+    }, [managedExams]);
     const availableExamSelections = React.useMemo(() => {
         const selections = new Map<string, { key: string; examTerm: string; academicYear: string }>();
         assignedPapers.forEach(bp => {
@@ -1078,7 +1211,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     onClick={handleExportAssignmentsPDF}
                                     disabled={flatAssignments.length === 0}
                                     className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                    title="Export the filtered assignments as an A4 portrait PDF"
+                                    title="Export the filtered assignments as an A5 portrait PDF"
                                 >
                                     <FileText size={16} />
                                     <span>Export PDF</span>

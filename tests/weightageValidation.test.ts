@@ -182,3 +182,51 @@ test('Non-SSLC First Term and Second Term enforce term-appropriate units and 100
   });
   assert.equal(invalidNegative.ok, false);
 });
+
+test('Admin-defined minPercentage/maxPercentage bounds allow decimal percentages (15.5, 17.5) summing to 100%', () => {
+  const units = makeUnits(6);
+  const adminWeightages = [
+    { unitNumber: 1, percentage: 15, minPercentage: 10, maxPercentage: 25 },
+    { unitNumber: 2, percentage: 15, minPercentage: 10, maxPercentage: 25 },
+    { unitNumber: 3, percentage: 15, minPercentage: 10, maxPercentage: 25 },
+    { unitNumber: 4, percentage: 17.5, minPercentage: 10, maxPercentage: 25 },
+    { unitNumber: 5, percentage: 17.5, minPercentage: 10, maxPercentage: 25 },
+    { unitNumber: 6, percentage: 20, minPercentage: 10, maxPercentage: 30 },
+  ];
+
+  const valid = validateUnitWeightages({
+    classLevel: ClassLevel._9,
+    subject: SubjectType.TAMIL_AT,
+    examTerm: ExamTerm.THIRD,
+    units,
+    adminWeightages,
+    weightages: [
+      { unitNumber: 1, percentage: 15.5 },
+      { unitNumber: 2, percentage: 14.5 },
+      { unitNumber: 3, percentage: 15 },
+      { unitNumber: 4, percentage: 17.5 },
+      { unitNumber: 5, percentage: 17.5 },
+      { unitNumber: 6, percentage: 20 },
+    ],
+  });
+  assert.equal(valid.ok, true, valid.reasons.join(' '));
+  assert.equal(valid.totalPercentage, 100);
+
+  const outOfRange = validateUnitWeightages({
+    classLevel: ClassLevel._9,
+    subject: SubjectType.TAMIL_AT,
+    examTerm: ExamTerm.THIRD,
+    units,
+    adminWeightages,
+    weightages: [
+      { unitNumber: 1, percentage: 5 },
+      { unitNumber: 2, percentage: 15 },
+      { unitNumber: 3, percentage: 15 },
+      { unitNumber: 4, percentage: 17.5 },
+      { unitNumber: 5, percentage: 17.5 },
+      { unitNumber: 6, percentage: 30 },
+    ],
+  });
+  assert.equal(outOfRange.ok, false);
+  assert.ok(outOfRange.reasons.some(r => r.includes('10%') && r.includes('25%')));
+});

@@ -4,7 +4,7 @@ import {
     FileText, Lock, Unlock, Eye, EyeOff, Search, Trash2, User as UserIcon, Calendar, BookOpen, Clock, Share2, X, Plus, UserPlus, Edit2, CheckCircle, RotateCcw, Loader2, ChevronLeft, ChevronRight, Download, Layers3
 } from 'lucide-react';
 import { Blueprint, User, ExamTerm } from '../types';
-import { getBlueprints, getUsers, deleteBlueprint, toggleBlueprintLock, toggleBlueprintHidden, getSharedWithUsers, removeShare, shareBlueprint, resetBlueprintConfirmation, saveBlueprint, getCurrentAcademicYear, getCurriculum } from '../services/db';
+import { getBlueprints, getUsers, deleteBlueprint, toggleBlueprintLock, toggleBlueprintHidden, getSharedWithUsers, removeShare, shareBlueprint, resetBlueprintConfirmation, saveBlueprint, getCurrentAcademicYear, getCurriculum, getManagedExams, isBlueprintExamActive } from '../services/db';
 import { runBulkExportAndMerge, runBulkExamExport, runBulkExamExportAndMerge } from '../services/pdfExportService';
 
 interface AdminQuestionPaperManagerProps {
@@ -66,10 +66,12 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     const loadData = async () => {
         setLoading(true);
         try {
-            const [allBlueprints, allUsers] = await Promise.all([
+            const [rawBlueprints, allUsers, managedExams] = await Promise.all([
                 getBlueprints('all'),
-                getUsers()
+                getUsers(),
+                getManagedExams().catch(() => [])
             ]);
+            const allBlueprints = rawBlueprints.filter(bp => isBlueprintExamActive(bp, managedExams));
             setBlueprints(allBlueprints);
             setUsers(allUsers);
 

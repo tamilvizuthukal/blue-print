@@ -20,7 +20,7 @@ if (fs.existsSync(serverEnvPath)) {
 const {
   User, Curriculum, ExamConfig, Blueprint, PaperType,
   Discourse, SystemSettings, SharedBlueprint, AppSettings,
-  GrammarRule, GrammarSettings
+  GrammarRule, GrammarSettings, ManagedExam
 } = require('./models');
 
 const EMAIL_PATTERN = /^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*@[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*\.[A-Za-z]{2,}$/;
@@ -1103,13 +1103,14 @@ app.put('/profile', auth, async (req, res, next) => {
 app.get('/init', async (req, res, next) => {
   try {
     console.log('API /init called');
-    const [curriculums, questionPaperTypes, examConfigs, discourses, systemSettings, appSettingsDoc] = await Promise.all([
+    const [curriculums, questionPaperTypes, examConfigs, discourses, systemSettings, appSettingsDoc, managedExams] = await Promise.all([
       Curriculum.find().lean(),
       PaperType.find().lean(),
       ExamConfig.find().lean(),
       Discourse.find().lean(),
       SystemSettings.findOne().lean(),
-      AppSettings.findOne().lean()
+      AppSettings.findOne().lean(),
+      ManagedExam.find().lean()
     ]);
     const appSettings = appSettingsDoc || { academicYear: '2026-27' };
     res.json({ 
@@ -1118,7 +1119,8 @@ app.get('/init', async (req, res, next) => {
       examConfigs: examConfigs || [], 
       discourses: discourses || [], 
       systemSettings: systemSettings || { cognitiveProcesses: [], knowledgeLevels: [], itemFormats: [] },
-      appSettings: { academicYear: appSettings.academicYear }
+      appSettings: { academicYear: appSettings.academicYear },
+      managedExams: managedExams || []
     });
   } catch (err) { next(err); }
 });
@@ -1250,6 +1252,139 @@ app.post('/admin/app-settings', auth, webmasterAuth, async (req, res, next) => {
     );
     const { geminiApiKey: storedKey, ...safeSettings } = settings.toObject();
     res.json({ success: true, settings: { ...safeSettings, geminiApiKeyConfigured: Boolean(storedKey) } });
+  } catch (err) { next(err); }
+});
+
+// --- Managed Exams Routes (Admin & Webmaster) ---
+const STANDARD_EXAM_TERMS = [
+  'First Term Summative',
+  'Second Term Summative',
+  'Third Term Summative',
+  'SSLC Exam'
+];
+
+const buildSyncedManagedExams = async () => {
+  const appSettingsDoc = await AppSettings.findOne().lean();
+  const currentYear = (appSettingsDoc && appSettingsDoc.academicYear) ? String(appSettingsDoc.academicYear).trim() : '2026-27';
+  const [bpPairs, cfgPairs, existing] = await Promise.all([
+    Blueprint.aggregate([
+      { $group: { _id: { academicYear: '$academicYear', examTerm: '$examTerm' } } }
+    ]),
+    ExamConfig.aggregate([
+      { $group: { _id: { term: '$term' } } }
+    ]),
+    ManagedExam.find().lean()
+  ]);
+
+  const seen = new Set(
+    existing.map(e => `${String(e.academicYear || '').trim().toLowerCase()}|${String(e.examTerm || '').trim().toLowerCase()}`)
+  );
+  const docs = [];
+
+  const addIfMissing = (yr, term, active) => {
+    const cleanYr = String(yr || currentYear).trim();
+    const cleanTerm = String(term || '').trim();
+    if (!cleanTerm) return;
+    const key = `${cleanYr.toLowerCase()}|${cleanTerm.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    docs.push({
+      id: `exam-${cleanYr.replace(/[^a-zA-Z0-9]/g, '')}-${cleanTerm.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      name: `${cleanTerm} (${cleanYr})`,
+      academicYear: cleanYr,
+      examTerm: cleanTerm,
+      isActive: active
+    });
+  };
+
+  for (const term of STANDARD_EXAM_TERMS) {
+    addIfMissing(currentYear, term, true);
+  }
+  for (const row of bpPairs) {
+    const term = row?._id?.examTerm;
+    const yr = row?._id?.academicYear || currentYear;
+    addIfMissing(yr, term, String(yr).trim() === currentYear);
+  }
+  for (const row of cfgPairs) {
+    addIfMissing(currentYear, row?._id?.term, true);
+  }
+
+  if (docs.length > 0) {
+    await ManagedExam.insertMany(docs, { ordered: false }).catch(() => {});
+  }
+  return await ManagedExam.find().sort({ academicYear: -1, createdAt: -1 }).lean();
+};
+
+const seedManagedExamsIfEmpty = async () => {
+  const existingCount = await ManagedExam.countDocuments();
+  if (existingCount > 0) return;
+  await buildSyncedManagedExams();
+};
+
+app.post(['/managed-exams/sync', '/api/managed-exams/sync'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const exams = await buildSyncedManagedExams();
+    res.json(exams);
+  } catch (err) { next(err); }
+});
+
+app.get(['/managed-exams', '/api/managed-exams'], auth, async (req, res, next) => {
+  try {
+    await seedManagedExamsIfEmpty();
+    const exams = await ManagedExam.find().sort({ academicYear: -1, createdAt: -1 }).lean();
+    res.json(exams);
+  } catch (err) { next(err); }
+});
+
+app.post(['/managed-exams', '/api/managed-exams'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const { id, name, academicYear, examTerm, isActive } = req.body;
+    if (!name || !academicYear || !examTerm) {
+      return res.status(400).json({ error: 'Name, academicYear, and examTerm are required' });
+    }
+    const examId = id || `exam-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const saved = await ManagedExam.findOneAndUpdate(
+      { id: examId },
+      {
+        id: examId,
+        name: String(name).trim(),
+        academicYear: String(academicYear).trim(),
+        examTerm: String(examTerm).trim(),
+        isActive: isActive !== false,
+      },
+      { upsert: true, new: true }
+    ).lean();
+    res.json(saved);
+  } catch (err) { next(err); }
+});
+
+app.patch(['/managed-exams/year-visibility', '/api/managed-exams/year-visibility'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const { academicYear, isActive } = req.body;
+    if (!academicYear) return res.status(400).json({ error: 'academicYear is required' });
+    await ManagedExam.updateMany(
+      { academicYear: String(academicYear).trim() },
+      { $set: { isActive: Boolean(isActive) } }
+    );
+    const exams = await ManagedExam.find().sort({ academicYear: -1, createdAt: -1 }).lean();
+    res.json(exams);
+  } catch (err) { next(err); }
+});
+
+app.patch(['/managed-exams/:id/toggle', '/api/managed-exams/:id/toggle'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const existing = await ManagedExam.findOne({ id: req.params.id });
+    if (!existing) return res.status(404).json({ error: 'Managed exam not found' });
+    existing.isActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : !existing.isActive;
+    await existing.save();
+    res.json(existing.toObject());
+  } catch (err) { next(err); }
+});
+
+app.delete(['/managed-exams/:id', '/api/managed-exams/:id'], auth, adminAuth, async (req, res, next) => {
+  try {
+    await ManagedExam.findOneAndDelete({ id: req.params.id });
+    res.json({ success: true });
   } catch (err) { next(err); }
 });
 
@@ -1685,8 +1820,20 @@ app.get('/live-users', auth, adminAuth, async (req, res, next) => {
 
 // 7. Export
 app.post('/generate-pdf', auth, async (req, res, next) => {
-  let { html, orientation = 'portrait', filename = 'report.pdf', paperCode = '', canonicalPaper = false } = req.body;
+  let { html, orientation = 'portrait', filename = 'report.pdf', paperCode = '', canonicalPaper = false, customPrintCss = false, footer = {} } = req.body;
   if (!html) return res.status(400).json({ error: '`html` field is required' });
+
+  // Optional footer overrides for standalone reports that manage their own print CSS.
+  const footerCfg = {
+    padding: '15mm',
+    paddingTop: '0',
+    height: '12mm',
+    color: '#000',
+    fontSize: '9pt',
+    boldTitle: true,
+    ruleColor: '#000000',
+    ...(footer && typeof footer === 'object' ? footer : {})
+  };
 
   let browser = null;
   let context = null;
@@ -1756,7 +1903,8 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
     });
 
     // Inject print-critical CSS including Font Fallback and spacing
-    if (!canonicalPaper) await page.addStyleTag({
+    // (`customPrintCss` lets standalone reports keep their own colours, borders and @page margins.)
+    if (!canonicalPaper && !customPrintCss) await page.addStyleTag({
       content: `
         * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         body { margin: 0 !important; padding: 0 !important; background: white !important; }
@@ -1825,10 +1973,10 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
       displayHeaderFooter: !canonicalPaper,
       headerTemplate: `<div></div>`,
       footerTemplate: `
-        <div style="width: 100%; font-size: 9pt; font-family: 'Times New Roman', serif; padding: 0 15mm; box-sizing: border-box; overflow: hidden; height: 12mm; display: flex; flex-direction: column; justify-content: flex-start; color: #000;">
-          <div style="border-top: 1px solid #000000; width: 100%; margin-bottom: 4px;"></div>
-          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-            <span style="font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${paperCode}</span>
+        <div style="width: 100%; font-size: ${footerCfg.fontSize}; font-family: 'Times New Roman', serif; padding: 0 ${footerCfg.padding}; box-sizing: border-box; overflow: hidden; height: ${footerCfg.height}; display: flex; flex-direction: column; justify-content: flex-start; color: ${footerCfg.color};">
+          <div style="border-top: 1px solid ${footerCfg.ruleColor}; width: 100%; margin-bottom: 4px;"></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: ${footerCfg.paddingTop};">
+            <span style="font-weight: ${footerCfg.boldTitle ? 'bold' : 'normal'}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${paperCode}</span>
             <span style="white-space: nowrap;">Page <span class="pageNumber"></span> / <span class="totalPages"></span></span>
           </div>
         </div>

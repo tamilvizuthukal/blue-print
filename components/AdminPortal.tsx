@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Swal from 'sweetalert2';
 import {
-    LayoutDashboard, BookOpen, Settings, FileType, List, Users, Menu, X, LogOut, FileText, ChevronLeft, ChevronRight, Save, Download, ClipboardList, RefreshCw, CheckCircle, Sliders, Book
+    LayoutDashboard, BookOpen, Settings, FileType, List, Users, Menu, X, LogOut, FileText, ChevronLeft, ChevronRight, Save, Download, ClipboardList, RefreshCw, CheckCircle, Sliders, Book, CalendarDays
 } from 'lucide-react';
 
 import { User, Blueprint, ClassLevel, SubjectType, ExamTerm, BlueprintItem, Curriculum, QuestionPaperType, Discourse, KnowledgeLevel } from '../types';
@@ -18,6 +18,7 @@ import AdminAssignmentManager from './AdminAssignmentManager';
 import AdminTeacherDetailsView from './AdminTeacherDetailsView';
 import AdminAppSettingsManager from './AdminAppSettingsManager';
 import AdminDictionaryManager from './AdminDictionaryManager';
+import AdminManageExams from './AdminManageExams';
 import { getCurriculum, getQuestionPaperTypes, saveBlueprint, getDB, initDB, filterCurriculumByTerm, getDiscourses, getBlueprintById, generateBlueprintTemplate } from '../services/db';
 import UniversalBlueprintView from './UniversalBlueprintView';
 import { useExport } from '@/hooks/useExport';
@@ -29,7 +30,7 @@ const GraduationCap = ({ size, className }: { size: number, className?: string }
 
 const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) => {
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'curriculum' | 'config' | 'papertype' | 'users' | 'discourses' | 'blueprints' | 'consolidated' | 'assignment' | 'teacher_details' | 'settings' | 'dictionary'>(() => {
+    const [activeTab, setActiveTab] = useState<'dashboard' | 'curriculum' | 'config' | 'papertype' | 'users' | 'discourses' | 'blueprints' | 'consolidated' | 'assignment' | 'teacher_details' | 'settings' | 'dictionary' | 'manage_exams'>(() => {
         const saved = localStorage.getItem('admin_active_tab');
         // Migrate old 'reports' tab to dashboard
         if (saved === 'reports') return 'dashboard';
@@ -276,7 +277,8 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                     db, 
                     curriculum, 
                     viewingBlueprint.examTerm, 
-                    viewingBlueprint.questionPaperTypeId
+                    viewingBlueprint.questionPaperTypeId,
+                    viewingBlueprint.weightages
                 );
                 
                 if (newItems.length > 0) {
@@ -333,11 +335,13 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
             case 'teacher_details': return <AdminTeacherDetailsView />;
             case 'settings': return <AdminAppSettingsManager />;
             case 'dictionary': return <AdminDictionaryManager />;
+            case 'manage_exams': return <AdminManageExams />;
         }
     };
 
     const navItems = [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'manage_exams', label: 'Manage Exams', icon: CalendarDays },
         { id: 'blueprints', label: 'Blue Print Config', icon: FileText },
         ...(user.role === 'WEBMASTER' ? [{ id: 'consolidated', label: 'Consolidated QP', icon: ClipboardList }] : []),
         { id: 'curriculum', label: 'Curriculum', icon: BookOpen },

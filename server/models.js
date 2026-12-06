@@ -174,6 +174,14 @@ const customSandhiRuleSchema = new mongoose.Schema({
 // Compound index to guarantee uniqueness of the preceding + succeeding pair
 customSandhiRuleSchema.index({ precedingWord: 1, succeedingWord: 1 }, { unique: true });
 
+const managedExamSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  name: { type: String, required: true, trim: true },
+  academicYear: { type: String, required: true, trim: true },
+  examTerm: { type: String, required: true, trim: true },
+  isActive: { type: Boolean, default: true }
+}, schemaOptions);
+
 module.exports = {
   User: mongoose.models.User || mongoose.model('User', userSchema),
   Curriculum: mongoose.models.Curriculum || mongoose.model('Curriculum', curriculumSchema),
@@ -188,6 +196,7 @@ module.exports = {
   GrammarRule: mongoose.models.GrammarRule || mongoose.model('GrammarRule', grammarRuleSchema),
   GrammarSettings: mongoose.models.GrammarSettings || mongoose.model('GrammarSettings', grammarSettingsSchema),
   SystemWord: mongoose.models.SystemWord || mongoose.model('SystemWord', systemWordSchema),
-  CustomSandhiRule: mongoose.models.CustomSandhiRule || mongoose.model('CustomSandhiRule', customSandhiRuleSchema)
+  CustomSandhiRule: mongoose.models.CustomSandhiRule || mongoose.model('CustomSandhiRule', customSandhiRuleSchema),
+  ManagedExam: mongoose.models.ManagedExam || mongoose.model('ManagedExam', managedExamSchema)
 };
 

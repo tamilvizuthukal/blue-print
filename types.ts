@@ -362,7 +362,9 @@ export interface User {
 // Configuration for Exam Weightage
 export interface UnitWeightage {
   unitNumber: number;
-  percentage: number; // 0.0 to 1.0
+  percentage: number; // 0 to 100
+  minPercentage?: number;
+  maxPercentage?: number;
 }
 
 export interface ExamConfiguration {
@@ -474,4 +476,14 @@ export interface CustomSandhiRule {
   succeedingWord: string;
   behavior: 'double' | 'no-double';
   reason?: string;
+}
+
+export interface ManagedExam {
+  id: string;
+  name: string;
+  academicYear: string;
+  examTerm: ExamTerm | string;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
