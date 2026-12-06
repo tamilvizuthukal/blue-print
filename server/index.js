@@ -1745,6 +1745,37 @@ app.post('/blueprints', auth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+app.post('/blueprints/:id/reset-confirmation', auth, adminAuth, async (req, res, next) => {
+  try {
+    const existing = await Blueprint.findOne({ id: req.params.id }).lean();
+    if (!existing) return res.status(404).json({ error: 'Blueprint not found' });
+
+    const updateFields = {
+      isConfirmed: false,
+      isQuestionConfirmed: false,
+      isAnswerKeyConfirmed: false,
+      confirmedReports: {},
+      updatedAt: new Date().toISOString()
+    };
+
+    // Preserve workspace accessibility if the blueprint or question paper was previously confirmed
+    if (existing.isConfirmed) {
+      updateFields.isWeightageConfigured = true;
+      updateFields.isBlueprintSaved = true;
+    }
+    if (existing.isQuestionConfirmed || existing.isAnswerKeyConfirmed) {
+      updateFields.isQuestionsSaved = true;
+    }
+
+    const bp = await Blueprint.findOneAndUpdate(
+      { id: req.params.id },
+      { $set: updateFields },
+      { new: true }
+    ).lean();
+    res.json(normalizeBlueprint(bp));
+  } catch (err) { next(err); }
+});
+
 
 app.delete('/blueprints/:id', auth, async (req, res, next) => {
   try {

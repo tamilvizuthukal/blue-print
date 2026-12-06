@@ -999,8 +999,8 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                 onChange={e => {
                                                     if (e.target.value === 'choose_statements') {
                                                         const mc = item.questionContent?.type === 'multiple_choice' && item.questionContent.multipleChoice
-                                                            ? { ...item.questionContent.multipleChoice, selectionMode: 'multiple' as const }
-                                                            : { prompt: readPlainText(item.questionText), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'multiple' as const, optionsPerLine: 2 as const };
+                                                            ? { ...item.questionContent.multipleChoice, selectionMode: 'multiple' as const, optionsPerLine: 1 as const }
+                                                            : { prompt: readPlainText(item.questionText), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'multiple' as const, optionsPerLine: 1 as const };
                                                         handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: mc }, false);
                                                     } else {
                                                         const mp = item.questionContent?.type === 'match_pairs' && item.questionContent.matchPairs
@@ -1166,8 +1166,8 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                     onChange={e => {
                                                         if (e.target.value === 'choose_statements') {
                                                             const mc = item.questionContentB?.type === 'multiple_choice' && item.questionContentB.multipleChoice
-                                                                ? { ...item.questionContentB.multipleChoice, selectionMode: 'multiple' as const }
-                                                                : { prompt: readPlainText(item.questionTextB), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'multiple' as const, optionsPerLine: 2 as const };
+                                                                ? { ...item.questionContentB.multipleChoice, selectionMode: 'multiple' as const, optionsPerLine: 1 as const }
+                                                                : { prompt: readPlainText(item.questionTextB), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'multiple' as const, optionsPerLine: 1 as const };
                                                             handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: mc }, true);
                                                         } else {
                                                             const mp = item.questionContentB?.type === 'match_pairs' && item.questionContentB.matchPairs

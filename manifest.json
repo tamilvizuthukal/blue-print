@@ -2,6 +2,7 @@
   "name": "Blueprint Generator",
   "short_name": "Blueprint",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#ffffff",

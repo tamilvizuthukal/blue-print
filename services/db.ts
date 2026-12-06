@@ -697,13 +697,10 @@ export const toggleBlueprintHidden = async (id: string): Promise<void> => {
 };
 
 export const resetBlueprintConfirmation = async (id: string): Promise<void> => {
-    const res = await fetch(`${API_URL}/blueprints/all`, { headers: getAuthHeaders() });
-    const all: Blueprint[] = await handleResponse(res);
-    const bp = all.find(b => b.id === id);
-    if (bp) {
-      bp.isConfirmed = false;
-      await saveBlueprint(bp);
-    }
+  await fetch(`${API_URL}/blueprints/${encodeURIComponent(id)}/reset-confirmation`, {
+    method: 'POST',
+    headers: getAuthHeaders()
+  }).then(handleResponse);
 };
 
 export const getQuestionPaperTypes = async (): Promise<QuestionPaperType[]> => {

@@ -71,7 +71,9 @@ export default function StructuredQuestionEditor({ item, contentValue, onChange,
     const options = value?.options?.length ? value.options : Array.from({ length: 4 }, () => ({ id: makeId(), text: '' }));
     const ids = value?.correctOptionIds?.length ? value.correctOptionIds : (value?.correctOptionId ? [value.correctOptionId] : []);
     const selectionMode = value?.selectionMode || (ids.length > 1 ? 'multiple' : 'single');
-    const optionsPerLine = value?.optionsPerLine === 1 ? 1 : 2;
+    const optionsPerLine = value?.optionsPerLine === 1 || value?.optionsPerLine === 2
+      ? value.optionsPerLine
+      : (selectionMode === 'multiple' ? 1 : 2);
     return { prompt: value?.prompt || '', options, correctOptionId: value?.correctOptionId || ids[0] || '', correctOptionIds: ids, selectionMode, optionsPerLine } as NonNullable<StructuredQuestionContent['multipleChoice']>;
   };
   const [mcqDraft, setMcqDraft] = useState(makeMcqDraft(content.multipleChoice));

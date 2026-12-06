@@ -214,9 +214,11 @@ input[type=number] {
   border-color: #000 !important;
 }
 
-/* Disable pull-to-refresh on mobile & ensure white PWA backdrop */
+/* Disable pull-to-refresh on mobile & ensure white PWA backdrop + light system bars */
+:root,
 html,
 body {
+  color-scheme: light;
   background-color: #ffffff;
   overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent;

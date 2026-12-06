@@ -136,13 +136,18 @@ function getMC(item: BlueprintItem, optionB = false): MCData {
         : [...existing.options, { id: `${item.id}-${optionB ? 'b' : 'a'}-mc-2`, text: '' }])
     : Array.from({ length: 4 }, (_, i) => ({ id: `${item.id}-${optionB ? 'b' : 'a'}-mc-${i + 1}`, text: '' }));
   const ids = existing?.correctOptionIds;
+  const mode = optionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
+  const selectionMode = existing?.selectionMode || (ids && ids.length > 1 ? 'multiple' : 'single');
+  const optionsPerLine = existing?.optionsPerLine === 1 || existing?.optionsPerLine === 2
+    ? existing.optionsPerLine
+    : (mode === 'choose_statements' || selectionMode === 'multiple' ? 1 : 2);
   return {
     prompt: existing?.prompt || (optionB ? item.questionTextB : item.questionText) || '',
     options,
     correctOptionId: existing?.correctOptionId || ids?.[0] || '',
     correctOptionIds: ids || (existing?.correctOptionId ? [existing.correctOptionId] : []),
-    selectionMode: existing?.selectionMode || (ids && ids.length > 1 ? 'multiple' : 'single'),
-    optionsPerLine: existing?.optionsPerLine === 1 ? 1 : 2
+    selectionMode,
+    optionsPerLine
   };
 }
 
@@ -1220,7 +1225,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
             if (nextMode === 'match_pairs') syncMatch(activeItem, getMatch(activeItem, optionB), optionB);
             else {
               const current = getMC(activeItem, optionB);
-              syncMC(activeItem, { ...current, selectionMode: 'multiple' }, 'multi', optionB);
+              syncMC(activeItem, { ...current, selectionMode: 'multiple', optionsPerLine: 1 }, 'multi', optionB);
             }
           }}><option value="match_pairs">பொருத்துக (Matching)</option><option value="choose_statements">சரியான கூற்று</option></select></label>;
         })()}
@@ -1452,7 +1457,6 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                   <h1 className="tm-hero-subject">{blueprint.subject} · {blueprint.setId || 'Set A'}</h1>
                   <div className="tm-hero-meta-line">
                     <span className="tm-hero-type">{blueprint.questionPaperTypeName}</span>
-                    <span className="tm-hero-badge">{blueprint.examTerm}</span>
                     <span className="tm-hero-badge">{formatMobileMark(blueprint.totalMarks)} Mark</span>
                   </div>
                 </div>

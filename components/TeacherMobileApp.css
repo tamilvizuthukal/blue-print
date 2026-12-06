@@ -1,5 +1,6 @@
 /* Separate, mobile-only teacher workspace. All selectors are scoped to .tm-mobile-root. */
 .tm-mobile-root {
+  color-scheme: light;
   --tm-bg: #f4f5f9;
   --tm-card: #ffffff;
   --tm-text: #171923;

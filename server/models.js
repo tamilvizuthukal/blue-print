@@ -78,6 +78,7 @@ const blueprintSchema = new mongoose.Schema({
   isQuestionsSaved: { type: Boolean, default: false },
   isQuestionConfirmed: { type: Boolean, default: false },
   isAnswerKeyConfirmed: { type: Boolean, default: false },
+  confirmedReports: { type: mongoose.Schema.Types.Mixed, default: {} },
   weightages: Array,
   isAdminAssigned: { type: Boolean, default: false },
   massViewHeader: String,

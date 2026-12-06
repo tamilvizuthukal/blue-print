@@ -139,7 +139,6 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
                             <h1 className="tm-hero-subject">{blueprint.subject} · {blueprint.setId || 'Set A'}</h1>
                             <div className="tm-hero-meta-line">
                                 <span className="tm-hero-type">{blueprint.questionPaperTypeName}</span>
-                                <span className="tm-hero-badge">{blueprint.examTerm}</span>
                                 <span className="tm-hero-badge">{blueprint.totalMarks} Mark</span>
                             </div>
                         </div>

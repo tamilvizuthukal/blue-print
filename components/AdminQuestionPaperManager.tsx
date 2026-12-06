@@ -303,6 +303,9 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         }
     };
 
+    const hasAnyConfirmation = (bp: Blueprint) =>
+        !!(bp.isConfirmed || bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed || Object.values(bp.confirmedReports || {}).some(Boolean));
+
     const handleResetConfirmation = async (ids: string[]) => {
         const group = blueprints.filter(b => ids.includes(b.id));
         let targetIds = ids;
@@ -329,7 +332,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         } else {
             const result = await Swal.fire({
                 title: "Reset Confirmation?",
-                text: "This will allow the user to edit the pattern again. Continue?",
+                text: "This will reset blueprint and question paper confirmations so they can be edited and confirmed again without losing any data. Continue?",
                 icon: "warning",
                 showCancelButton: true,
                 confirmButtonColor: "#f59e0b",
@@ -662,7 +665,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                         const bp = group[0];
                         const ids = group.map(b => b.id);
                         const allConfirmed = group.every(b => b.isConfirmed);
-                        const anyConfirmed = group.some(b => b.isConfirmed);
+                        const anyConfirmed = group.some(hasAnyConfirmation);
                         const anyLocked = group.some(b => b.isLocked);
                         const anyHidden = group.some(b => b.isHidden);
                         const setLabel = (() => { const sVal = bp.setId || 'A'; if (sVal.startsWith('SET')) return sVal; if (sVal === 'GENERAL') return 'GENERAL'; return `SET ${sVal}`; })();
@@ -851,7 +854,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                         const bp = group[0];
                                         const ids = group.map(b => b.id);
                                         const allConfirmed = group.every(b => b.isConfirmed);
-                                        const anyConfirmed = group.some(b => b.isConfirmed);
+                                        const anyConfirmed = group.some(hasAnyConfirmation);
                                         const anyLocked = group.some(b => b.isLocked);
                                         const anyHidden = group.some(b => b.isHidden);
 
@@ -1077,7 +1080,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                             const bp = group[0];
                             const ids = group.map(b => b.id);
                             const allConfirmed = group.every(b => b.isConfirmed);
-                            const anyConfirmed = group.some(b => b.isConfirmed);
+                            const anyConfirmed = group.some(hasAnyConfirmation);
                             const anyLocked = group.some(b => b.isLocked);
                             const anyHidden = group.some(b => b.isHidden);
                             return (
