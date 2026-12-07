@@ -1954,7 +1954,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
                   <div className="min-[440px]:col-span-2 text-[10px] font-bold text-indigo-700 uppercase tracking-wider">
                     அலகு & துணை அலகு மாற்றம் (Move Unit / Sub-Unit)
                   </div>
-                  <div>
+                  <div className={item.hasInternalChoice ? 'min-[440px]:col-span-2' : ''}>
                     <label className="block text-[10px] text-slate-600 font-semibold uppercase mb-1">Unit (அலகு)</label>
                     <RelativeSelect
                       value={item.unitId}
@@ -1963,13 +1963,33 @@ const ItemCard: React.FC<ItemCardProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-600 font-semibold uppercase mb-1">Sub-Unit (துணை அலகு)</label>
+                    <label className="block text-[10px] text-slate-600 font-semibold uppercase mb-1">
+                      {item.hasInternalChoice ? 'அ - துணை அலகு (Option A Sub-Unit)' : 'Sub-Unit (துணை அலகு)'}
+                    </label>
                     <RelativeSelect
                       value={item.subUnitId}
                       onChange={handleSubUnitChangeInModal}
                       options={optionSubUnits.map(su => ({ value: su.id, label: su.name }))}
                     />
                   </div>
+                  {item.hasInternalChoice && (
+                    <div>
+                      <label className="block text-[10px] text-purple-700 font-semibold uppercase mb-1">
+                        ஆ - துணை அலகு (Option B Sub-Unit)
+                      </label>
+                      <RelativeSelect
+                        value={item.subUnitIdB || item.subUnitId}
+                        onChange={val => {
+                          onUpdate(item.id, {
+                            unitIdB: item.unitId,
+                            subUnitIdB: val,
+                          });
+                        }}
+                        options={optionSubUnits.map(su => ({ value: su.id, label: su.name }))}
+                        themeColor="purple"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Question Number */}
@@ -2249,17 +2269,32 @@ const ItemCard: React.FC<ItemCardProps> = ({
               className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3 custom-scrollbar pb-8"
               style={{ WebkitOverflowScrolling: 'touch' }}
             >
-              <div>
-                <label className="block text-[10px] text-slate-500 mb-1 font-semibold uppercase">Option B Sub-unit (துணை அலகு)</label>
-                <RelativeSelect
-                  value={item.subUnitIdB || item.subUnitId}
-                  onChange={val => {
-                    onUpdate(item.id, 'unitIdB', item.unitIdB || item.unitId);
-                    onUpdate(item.id, 'subUnitIdB', val);
-                  }}
-                  options={optionBSubUnits.map(v => ({ value: v.id, label: v.name }))}
-                  themeColor="purple"
-                />
+              <div className="p-2.5 rounded-xl bg-purple-50/60 border border-purple-100 space-y-2.5">
+                <div className="text-[10px] font-bold text-purple-700 uppercase tracking-wider">
+                  துணை அலகு மாற்றம் (Sub-Unit)
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-600 mb-1 font-semibold uppercase">அ - துணை அலகு (Option A Sub-Unit)</label>
+                  <RelativeSelect
+                    value={item.subUnitId}
+                    onChange={handleSubUnitChangeInModal}
+                    options={optionSubUnits.map(su => ({ value: su.id, label: su.name }))}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-purple-700 mb-1 font-semibold uppercase">ஆ - துணை அலகு (Option B Sub-Unit)</label>
+                  <RelativeSelect
+                    value={item.subUnitIdB || item.subUnitId}
+                    onChange={val => {
+                      onUpdate(item.id, {
+                        unitIdB: item.unitId,
+                        subUnitIdB: val,
+                      });
+                    }}
+                    options={optionSubUnits.map(v => ({ value: v.id, label: v.name }))}
+                    themeColor="purple"
+                  />
+                </div>
               </div>
 
               <div>

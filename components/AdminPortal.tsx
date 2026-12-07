@@ -273,7 +273,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                     unitId: newUnitId,
                     subUnitId: newSubUnitId || newUnit.subUnits[0]?.id || 'unknown',
                     unitIdB: item.hasInternalChoice ? newUnitId : undefined,
-                    subUnitIdB: item.hasInternalChoice ? (item.unitId === newUnitId ? (item.subUnitIdB || newSubUnitId || newUnit.subUnits[0]?.id || 'unknown') : (newSubUnitId || newUnit.subUnits[0]?.id || 'unknown')) : undefined,
+                    subUnitIdB: item.hasInternalChoice ? (item.unitId === newUnitId ? (item.subUnitIdB || item.subUnitId || newSubUnitId || newUnit.subUnits[0]?.id || 'unknown') : (newSubUnitId || newUnit.subUnits[0]?.id || 'unknown')) : undefined,
                 };
             }
             return item;

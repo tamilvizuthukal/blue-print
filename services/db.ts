@@ -980,10 +980,7 @@ export const generateBlueprintTemplate = (
   const subUnitPrefMap = new Map<number, Record<string, number[]>>();
   for (const cw of customWeightages || []) {
     const unitNum = Number(cw.unitNumber);
-    const unitMarks = new Set<number>();
-    if (Array.isArray(cw.preferredMarks)) {
-      cw.preferredMarks.map(Number).filter(n => Number.isFinite(n) && n > 0).forEach(m => unitMarks.add(m));
-    }
+    const unitMarksList: number[] = [];
     if (cw.preferredSubUnitMarks && typeof cw.preferredSubUnitMarks === 'object') {
       const cleanedSubMap: Record<string, number[]> = {};
       for (const [suId, marks] of Object.entries(cw.preferredSubUnitMarks)) {
@@ -991,15 +988,18 @@ export const generateBlueprintTemplate = (
         const validMarks = marks.map(Number).filter(n => Number.isFinite(n) && n > 0);
         if (validMarks.length > 0) {
           cleanedSubMap[suId] = validMarks;
-          validMarks.forEach(m => unitMarks.add(m));
+          unitMarksList.push(...validMarks);
         }
       }
       if (Object.keys(cleanedSubMap).length > 0) {
         subUnitPrefMap.set(unitNum, cleanedSubMap);
       }
     }
-    if (unitMarks.size > 0) {
-      prefMap.set(unitNum, Array.from(unitMarks));
+    if (unitMarksList.length === 0 && Array.isArray(cw.preferredMarks)) {
+      cw.preferredMarks.map(Number).filter(n => Number.isFinite(n) && n > 0).forEach(m => unitMarksList.push(m));
+    }
+    if (unitMarksList.length > 0) {
+      prefMap.set(unitNum, unitMarksList);
     }
   }
 

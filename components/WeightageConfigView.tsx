@@ -52,7 +52,9 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
             const found = raw.find(w => w.u === unit.unitNumber);
             return {
                 unitNumber: unit.unitNumber,
-                percentage: found ? normalizePct(found.w * 100) : 0
+                percentage: found ? normalizePct(found.w * 100) : 0,
+                preferredMarks: [],
+                preferredSubUnitMarks: {},
             };
         });
     }, [db, blueprint.examTerm, curriculum.subject, curriculum.classLevel, curriculum.units]);
@@ -68,46 +70,25 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
 
     const currentEffective = useMemo<UnitWeightage[]>(() => {
         const allowedSet = new Set(preferenceMarksList);
-        const buildInitialSubPrefs = (unitId: string, saved?: UnitWeightage): Record<string, number[]> => {
-            if (saved?.preferredSubUnitMarks && Object.keys(saved.preferredSubUnitMarks).length > 0) {
-                const cleaned: Record<string, number[]> = {};
-                for (const [suId, marks] of Object.entries(saved.preferredSubUnitMarks)) {
-                    const valid = Array.isArray(marks)
-                        ? marks.map(Number).filter(n => Number.isFinite(n) && n > 0 && allowedSet.has(n))
-                        : [];
-                    if (valid.length > 0) cleaned[suId] = Array.from(new Set(valid)).sort((a, b) => a - b);
-                }
-                return cleaned;
+        const buildSavedSubPrefs = (saved?: UnitWeightage): Record<string, number[]> => {
+            if (!saved?.preferredSubUnitMarks || Object.keys(saved.preferredSubUnitMarks).length === 0) {
+                return {};
             }
-            // Pre-select marks already assigned to each sub-unit in the blueprint
-            const fromItems: Record<string, Set<number>> = {};
-            for (const item of blueprint.items || []) {
-                if (item.unitId !== unitId || !item.subUnitId) continue;
-                const m = Number(item.marksPerQuestion);
-                if (allowedSet.has(m)) {
-                    if (!fromItems[item.subUnitId]) fromItems[item.subUnitId] = new Set<number>();
-                    fromItems[item.subUnitId].add(m);
-                }
+            const cleaned: Record<string, number[]> = {};
+            for (const [suId, marks] of Object.entries(saved.preferredSubUnitMarks)) {
+                const valid = Array.isArray(marks)
+                    ? marks.map(Number).filter(n => Number.isFinite(n) && n > 0 && allowedSet.has(n))
+                    : [];
+                if (valid.length > 0) cleaned[suId] = Array.from(new Set(valid)).sort((a, b) => a - b);
             }
-            const out: Record<string, number[]> = {};
-            for (const [suId, set] of Object.entries(fromItems)) {
-                out[suId] = Array.from(set).sort((a, b) => a - b);
-            }
-            return out;
+            return cleaned;
         };
 
         if (blueprint.weightages && blueprint.weightages.length > 0) {
             const savedMapped = curriculum.units.map(unit => {
                 const found = blueprint.weightages!.find(w => Number(w.unitNumber) === unit.unitNumber);
-                const subPrefs = buildInitialSubPrefs(unit.id, found);
-                const unionMarks = Array.from(
-                    new Set(
-                        Object.values(subPrefs)
-                            .flat()
-                            .concat(Array.isArray(found?.preferredMarks) ? found!.preferredMarks.map(Number) : [])
-                            .filter(n => Number.isFinite(n) && n > 0)
-                    )
-                ).sort((a, b) => a - b);
+                const subPrefs = buildSavedSubPrefs(found);
+                const unionMarks = Object.values(subPrefs).flat().sort((a, b) => a - b);
                 return {
                     unitNumber: unit.unitNumber,
                     percentage: found ? normalizePct(Number(found.percentage)) : 0,
@@ -138,32 +119,8 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
             }
             return savedMapped;
         }
-        return adminDefaults.map(d => {
-            const unit = curriculum.units.find(u => u.unitNumber === d.unitNumber);
-            if (!unit) return d;
-            const fromItems: Record<string, Set<number>> = {};
-            for (const item of blueprint.items || []) {
-                if (item.unitId !== unit.id || !item.subUnitId) continue;
-                const m = Number(item.marksPerQuestion);
-                if (allowedSet.has(m)) {
-                    if (!fromItems[item.subUnitId]) fromItems[item.subUnitId] = new Set<number>();
-                    fromItems[item.subUnitId].add(m);
-                }
-            }
-            const subPrefs: Record<string, number[]> = {};
-            const union = new Set<number>();
-            for (const [suId, set] of Object.entries(fromItems)) {
-                const arr = Array.from(set).sort((a, b) => a - b);
-                subPrefs[suId] = arr;
-                arr.forEach(m => union.add(m));
-            }
-            return {
-                ...d,
-                preferredMarks: Array.from(union).sort((a, b) => a - b),
-                preferredSubUnitMarks: subPrefs,
-            };
-        });
-    }, [blueprint.weightages, blueprint.items, blueprint.classLevel, blueprint.examTerm, curriculum.subject, curriculum.units, adminDefaults, adminExamConfig, preferenceMarksList]);
+        return adminDefaults;
+    }, [blueprint.weightages, blueprint.classLevel, blueprint.examTerm, curriculum.subject, curriculum.units, adminDefaults, adminExamConfig, preferenceMarksList]);
 
     const [draft, setDraft] = useState<UnitWeightage[]>(currentEffective);
     const [pctDrafts, setPctDrafts] = useState<Record<number, string>>({});
@@ -212,6 +169,54 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
         });
     }, [draft, blueprint.weightages]);
 
+    const unitMaxMarkMap = useMemo(() => {
+        const map: Record<number, number> = {};
+        const positive = draft.filter(w => Number(w.percentage) > 0);
+        if (positive.length > 0 && blueprint.totalMarks > 0) {
+            const targets = computeRoundedUnitTargets(
+                blueprint.totalMarks,
+                positive.map(w => ({
+                    id: String(w.unitNumber),
+                    fraction: Number(w.percentage) / 100,
+                }))
+            );
+            targets.forEach(t => {
+                map[Number(t.id)] = t.maxAllowed;
+            });
+        }
+        curriculum.units.forEach(u => {
+            if (!(u.unitNumber in map)) {
+                const entry = draft.find(w => w.unitNumber === u.unitNumber);
+                const pct = entry ? Number(entry.percentage) || 0 : 0;
+                map[u.unitNumber] = Math.round((blueprint.totalMarks * pct) / 100);
+            }
+        });
+        return map;
+    }, [draft, blueprint.totalMarks, curriculum.units]);
+
+    const globalSelectedMarkCounts = useMemo(() => {
+        const counts: Record<number, number> = {};
+        for (const item of draft) {
+            for (const marks of Object.values(item.preferredSubUnitMarks || {})) {
+                for (const m of marks) {
+                    const num = Number(m);
+                    if (Number.isFinite(num) && num > 0) {
+                        counts[num] = (counts[num] || 0) + 1;
+                    }
+                }
+            }
+        }
+        return counts;
+    }, [draft]);
+
+    const sectionCountByMark = useMemo(() => {
+        const map: Record<number, number> = {};
+        for (const s of paperType?.sections || []) {
+            map[s.marks] = (map[s.marks] || 0) + (Number(s.count) || 0);
+        }
+        return map;
+    }, [paperType]);
+
     const allocationCheck = useMemo(() => {
         if (!ruleValidation.ok) {
             return {
@@ -220,6 +225,39 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                 reasons: ruleValidation.reasons
             };
         }
+
+        // Validate Preference limits per unit and per mark section
+        const prefErrors: string[] = [];
+        for (const item of draft) {
+            const selectedTotal = Object.values(item.preferredSubUnitMarks || {})
+                .flat()
+                .reduce((sum, m) => sum + (Number(m) || 0), 0);
+            const maxAllowed = unitMaxMarkMap[item.unitNumber] ?? 0;
+            if (selectedTotal > maxAllowed) {
+                prefErrors.push(
+                    `அலகு ${item.unitNumber}: தேர்வு செய்யப்பட்ட Preference (${selectedTotal} Mark) அதிகபட்ச மதிப்பெண்ணை (${maxAllowed} Mark) விட அதிகமாக உள்ளது.`
+                );
+            }
+        }
+        if (paperType) {
+            for (const [markStr, count] of Object.entries(globalSelectedMarkCounts)) {
+                const mark = Number(markStr);
+                const maxCount = sectionCountByMark[mark] ?? 0;
+                if (count > maxCount) {
+                    prefErrors.push(
+                        `${mark}M பிரிவில் அதிகபட்சம் ${maxCount} வினாக்கள் மட்டுமே அனுமதிக்கப்படும் (தற்போது ${count} தேர்வு செய்யப்பட்டுள்ளது).`
+                    );
+                }
+            }
+        }
+        if (prefErrors.length > 0) {
+            return {
+                ok: false,
+                reason: prefErrors[0],
+                reasons: prefErrors
+            };
+        }
+
         if (!paperType) return { ok: true, reason: '', reasons: [] as string[] };
 
         const positive = draft.filter(w => Number(w.percentage) > 0);
@@ -244,7 +282,10 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                     fraction: Number(w.percentage) / 100,
                 };
             })
-        );
+        ).map((rt, idx) => ({
+            ...rt,
+            preferredMarks: Object.values(positive[idx].preferredSubUnitMarks || {}).flat(),
+        }));
 
         const key = `${paperType.id}:${paperType.totalMarks}:${paperType.sections.map(s => `${s.id}:${s.marks}:${s.count}`).sort().join(';')}|${positive.map(w => `${w.unitNumber}:${w.percentage / 100}`).sort().join(',')}`;
         const alloc = allocateWithRoundedFallback(tokenPool, roundedTargets, key);
@@ -257,33 +298,70 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
             };
         }
         return { ok: true, reason: '', reasons: [] as string[] };
-    }, [ruleValidation, draft, paperType, curriculum.units]);
+    }, [ruleValidation, draft, paperType, curriculum.units, unitMaxMarkMap, globalSelectedMarkCounts, sectionCountByMark]);
 
     const handleTogglePreferredSubUnitMark = (unitNumber: number, subUnitId: string, mark: number) => {
         if (readOnly || isSaving) return;
-        setDraft(prev =>
-            prev.map(item => {
+        const maxUnitMark = unitMaxMarkMap[unitNumber] ?? 0;
+        if (maxUnitMark < mark) {
+            setErrorMsg(`அலகு ${unitNumber}: குறைந்தபட்சம் ${mark} Mark தேவை.`);
+            return;
+        }
+
+        setDraft(prev => {
+            const targetItem = prev.find(d => d.unitNumber === unitNumber);
+            const alreadySelected = (targetItem?.preferredSubUnitMarks?.[subUnitId] || []).includes(mark);
+
+            // Clicking an already-selected (Green) button unselects it (no color)
+            if (alreadySelected) {
+                return prev.map(item => {
+                    if (item.unitNumber !== unitNumber) return item;
+                    const currentMap = { ...(item.preferredSubUnitMarks || {}) };
+                    const nextList = (currentMap[subUnitId] || []).filter(m => m !== mark);
+                    if (nextList.length > 0) {
+                        currentMap[subUnitId] = nextList;
+                    } else {
+                        delete currentMap[subUnitId];
+                    }
+                    return {
+                        ...item,
+                        preferredMarks: Object.values(currentMap).flat().sort((a, b) => a - b),
+                        preferredSubUnitMarks: currentMap,
+                    };
+                });
+            }
+
+            // Clicking an unselected button selects it (Green)
+            const currentSelectedTotal = Object.values(targetItem?.preferredSubUnitMarks || {})
+                .flat()
+                .reduce((sum, m) => sum + (Number(m) || 0), 0);
+            if (currentSelectedTotal + mark > maxUnitMark) {
+                setErrorMsg(`அலகு ${unitNumber}: அதிகபட்சம் ${maxUnitMark} Mark வரை மட்டுமே தேர்வு செய்ய முடியும்.`);
+                return prev;
+            }
+            if (paperType) {
+                const maxSectionCount = sectionCountByMark[mark] ?? 0;
+                const currentGlobalCount = prev.reduce(
+                    (sum, it) => sum + Object.values(it.preferredSubUnitMarks || {}).flat().filter(m => m === mark).length,
+                    0
+                );
+                if (currentGlobalCount + 1 > maxSectionCount) {
+                    setErrorMsg(`${mark}M பிரிவில் அதிகபட்சம் ${maxSectionCount} வினாக்கள் மட்டுமே தேர்வு செய்ய முடியும்.`);
+                    return prev;
+                }
+            }
+
+            return prev.map(item => {
                 if (item.unitNumber !== unitNumber) return item;
                 const currentMap = { ...(item.preferredSubUnitMarks || {}) };
-                const currentList = currentMap[subUnitId] || [];
-                const nextList = currentList.includes(mark)
-                    ? currentList.filter(m => m !== mark)
-                    : [...currentList, mark].sort((a, b) => a - b);
-                if (nextList.length > 0) {
-                    currentMap[subUnitId] = nextList;
-                } else {
-                    delete currentMap[subUnitId];
-                }
-                const unionMarks = Array.from(
-                    new Set(Object.values(currentMap).flat())
-                ).sort((a, b) => a - b);
+                currentMap[subUnitId] = [...(currentMap[subUnitId] || []), mark].sort((a, b) => a - b);
                 return {
                     ...item,
-                    preferredMarks: unionMarks,
+                    preferredMarks: Object.values(currentMap).flat().sort((a, b) => a - b),
                     preferredSubUnitMarks: currentMap,
                 };
-            })
-        );
+            });
+        });
         setErrorMsg('');
     };
 
@@ -382,6 +460,24 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                     </span>
                 )}
             </div>
+
+            {/* Paper Type Section Counts Strip (அ & ஆ counted together as 1 question) */}
+            {paperType && paperType.sections.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200/80 rounded-2xl px-3.5 py-2 text-[11px] font-bold text-slate-700">
+                    <span className="text-slate-500 mr-1">{paperType.name}:</span>
+                    {[...paperType.sections]
+                        .sort((a, b) => a.marks - b.marks)
+                        .map(s => (
+                            <span
+                                key={s.id}
+                                className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-800"
+                            >
+                                {s.marks}M: {s.count}Q
+                                {s.optionCount ? ` (OR:${s.optionCount})` : ''}
+                            </span>
+                        ))}
+                </div>
+            )}
 
             {/* Info banner & Active Rule */}
             <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs sm:text-sm text-indigo-900 leading-relaxed space-y-1.5">
@@ -512,26 +608,34 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
 
                             <div className="pt-2.5 border-t border-slate-200/80 space-y-2">
                                 {(() => {
-                                    const selectedTotalMarks = Object.values(currentItem?.preferredSubUnitMarks || {})
+                                    const maxUnitMark = unitMaxMarkMap[unit.unitNumber] ?? Math.round(targetMarks);
+                                    const selectedTotal = Object.values(currentItem?.preferredSubUnitMarks || {})
                                         .flat()
                                         .reduce((sum, m) => sum + (Number(m) || 0), 0);
+                                    const isExactMatch = selectedTotal === maxUnitMark;
+                                    const isOver = selectedTotal > maxUnitMark;
                                     return (
-                                        <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap">
                                             <span className="text-[11px] font-bold text-slate-500">Preference :</span>
                                             <span
                                                 className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border ${
-                                                    selectedTotalMarks > 0
-                                                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                                    isOver
+                                                        ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                                        : isExactMatch
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : selectedTotal > 0
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                                         : 'bg-slate-50 text-slate-500 border-slate-200'
                                                 }`}
                                             >
-                                                Selected: {selectedTotalMarks} / {targetMarks} Mark
+                                                Selected: {selectedTotal} / {targetMarks} Mark
                                             </span>
                                         </div>
                                     );
                                 })()}
                                 <div className="space-y-1.5">
                                     {(unit.subUnits || []).map(su => {
+                                        const maxUnitMark = unitMaxMarkMap[unit.unitNumber] ?? Math.round(targetMarks);
                                         const subPrefs = currentItem?.preferredSubUnitMarks?.[su.id] || [];
                                         return (
                                             <div
@@ -543,9 +647,9 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                                                 </span>
                                                 <div className="flex items-center gap-1 flex-wrap shrink-0">
                                                     {preferenceMarksList.map(mark => {
-                                                        const label = `${mark}M`;
                                                         const isSelected = subPrefs.includes(mark);
-                                                        const isDisabled = readOnly || isSaving || targetMarks < mark;
+                                                        const label = `${mark}M`;
+                                                        const isDisabled = readOnly || isSaving || maxUnitMark < mark;
                                                         return (
                                                             <button
                                                                 key={mark}
@@ -553,14 +657,16 @@ export const WeightageConfigView: React.FC<WeightageConfigViewProps> = ({
                                                                 disabled={isDisabled}
                                                                 onClick={() => handleTogglePreferredSubUnitMark(unit.unitNumber, su.id, mark)}
                                                                 title={
-                                                                    targetMarks < mark
+                                                                    maxUnitMark < mark
                                                                         ? `குறைந்தபட்சம் ${mark} Mark தேவை`
-                                                                        : `${su.name} பாடத்தில் ${label} வினா அமைக்கவும்`
+                                                                        : isSelected
+                                                                        ? `${su.name}: ${label} தேர்வு செய்யப்பட்டது (மீண்டும் கிளிக் செய்தால் நீங்கும்)`
+                                                                        : `${su.name} பாடத்தில் ${label} தேர்வு செய்யவும்`
                                                                 }
                                                                 className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                                                                     isSelected
-                                                                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200'
+                                                                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
                                                                 }`}
                                                             >
                                                                 {label}

@@ -650,7 +650,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         unitIdB: item.hasInternalChoice ? newUnitId : undefined,
         subUnitIdB: item.hasInternalChoice
           ? (item.unitId === newUnitId
-              ? (item.subUnitIdB || newSubUnitId || unit.subUnits[0]?.id || item.subUnitId)
+              ? (item.subUnitIdB || item.subUnitId || newSubUnitId || unit.subUnits[0]?.id)
               : (newSubUnitId || unit.subUnits[0]?.id || item.subUnitIdB))
           : undefined
       } : item), updatedAt: new Date().toISOString()

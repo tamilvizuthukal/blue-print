@@ -87,6 +87,13 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
   const ordered = [...tokens].sort((a, b) => b.mark - a.mark);
   const buckets = units.map(() => [] as AllocationToken[]);
   const deficits = units.map(u => u.target);
+  const remainingPrefs = units.map(u => {
+    const counts = new Map<number, number>();
+    for (const m of u.preferredMarks || []) {
+      counts.set(m, (counts.get(m) || 0) + 1);
+    }
+    return counts;
+  });
   const seen = usedSignatures.get(cycleKey) || new Set<string>();
   let answer: ExactAllocation[] | null = null;
   const visit = (idx: number, minUnitIdx: number): boolean => {
@@ -105,27 +112,24 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
       nextToken.mark === token.mark &&
       nextToken.sectionId === token.sectionId;
 
-    const hasPreferredForMark = units.some(
-      u => Array.isArray(u.preferredMarks) && u.preferredMarks.includes(token.mark)
-    );
+    const hasPreferredForMark = remainingPrefs.some(counts => (counts.get(token.mark) || 0) > 0);
     const matching = units
-      .map((u, n) => ({ u, n }))
-      .filter(({ n }) => n >= minUnitIdx && deficits[n] >= token.mark);
+      .map((_, n) => n)
+      .filter(n => n >= minUnitIdx && deficits[n] >= token.mark);
     const preferred = shuffle(
-      matching
-        .filter(({ u }) => Array.isArray(u.preferredMarks) && u.preferredMarks.includes(token.mark))
-        .map(({ n }) => n)
+      matching.filter(n => (remainingPrefs[n].get(token.mark) || 0) > 0)
     );
     const others = shuffle(
-      matching
-        .filter(({ u }) => !Array.isArray(u.preferredMarks) || !u.preferredMarks.includes(token.mark))
-        .map(({ n }) => n)
+      matching.filter(n => (remainingPrefs[n].get(token.mark) || 0) === 0)
     );
     const candidates = [...preferred, ...others];
     for (const i of candidates) {
+      const prevPrefCount = remainingPrefs[i].get(token.mark) || 0;
+      if (prevPrefCount > 0) remainingPrefs[i].set(token.mark, prevPrefCount - 1);
       deficits[i] -= token.mark; buckets[i].push(token);
       if (visit(idx + 1, sameAsNext && !hasPreferredForMark ? i : 0)) return true;
       buckets[i].pop(); deficits[i] += token.mark;
+      if (prevPrefCount > 0) remainingPrefs[i].set(token.mark, prevPrefCount);
     }
     return false;
   };
