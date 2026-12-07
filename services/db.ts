@@ -976,16 +976,46 @@ export const generateBlueprintTemplate = (
     throw new Error(`Exam weightage percentages must total 100% for class ${curriculum.classLevel}, ${curriculum.subject}, ${term}.`);
   }
 
+  const prefMap = new Map<number, number[]>();
+  const subUnitPrefMap = new Map<number, Record<string, number[]>>();
+  for (const cw of customWeightages || []) {
+    const unitNum = Number(cw.unitNumber);
+    const unitMarks = new Set<number>();
+    if (Array.isArray(cw.preferredMarks)) {
+      cw.preferredMarks.map(Number).filter(n => Number.isFinite(n) && n > 0).forEach(m => unitMarks.add(m));
+    }
+    if (cw.preferredSubUnitMarks && typeof cw.preferredSubUnitMarks === 'object') {
+      const cleanedSubMap: Record<string, number[]> = {};
+      for (const [suId, marks] of Object.entries(cw.preferredSubUnitMarks)) {
+        if (!Array.isArray(marks)) continue;
+        const validMarks = marks.map(Number).filter(n => Number.isFinite(n) && n > 0);
+        if (validMarks.length > 0) {
+          cleanedSubMap[suId] = validMarks;
+          validMarks.forEach(m => unitMarks.add(m));
+        }
+      }
+      if (Object.keys(cleanedSubMap).length > 0) {
+        subUnitPrefMap.set(unitNum, cleanedSubMap);
+      }
+    }
+    if (unitMarks.size > 0) {
+      prefMap.set(unitNum, Array.from(unitMarks));
+    }
+  }
+
   const matchedUnits = weightages.map(w => {
     const unit = curriculum.units.find(u => u.unitNumber === w.u);
     if (!unit) throw new Error(`Exam weightage references missing unit ${w.u} for ${curriculum.subject}, class ${curriculum.classLevel}.`);
-    return { unit, fraction: w.w };
+    return { unit, fraction: w.w, preferredMarks: prefMap.get(w.u) };
   });
 
   const roundedTargets = computeRoundedUnitTargets(
     paperType.totalMarks,
     matchedUnits.map(({ unit, fraction }) => ({ id: unit.id, fraction }))
-  );
+  ).map((rt, idx) => ({
+    ...rt,
+    preferredMarks: matchedUnits[idx].preferredMarks,
+  }));
 
   const unitTargets: { unit: Unit, target: number }[] = matchedUnits.map(({ unit }, idx) => ({
     unit,
@@ -997,10 +1027,16 @@ export const generateBlueprintTemplate = (
     for (let i = 0; i < section.count; i++) tokenPool.push({ mark: section.marks, sectionId: section.id });
   });
 
+  const prefKey = matchedUnits
+    .filter(m => m.preferredMarks && m.preferredMarks.length > 0)
+    .map(m => `${m.unit.unitNumber}:${m.preferredMarks!.slice().sort().join('+')}`)
+    .sort()
+    .join(',');
+
   const exactAllocation = allocateWithRoundedFallback(
     tokenPool,
     roundedTargets,
-    `${paperType.id}:${paperType.totalMarks}:${paperType.sections.map(s => `${s.id}:${s.marks}:${s.count}`).sort().join(';')}|${weightages.map(w => `${w.u}:${w.w}`).sort().join(',')}`
+    `${paperType.id}:${paperType.totalMarks}:${paperType.sections.map(s => `${s.id}:${s.marks}:${s.count}`).sort().join(';')}|${weightages.map(w => `${w.u}:${w.w}`).sort().join(',')}|pref:${prefKey}`
   );
   const unitAllocation = exactAllocation?.map(allocation => ({
     unit: unitTargets.find(target => target.unit.id === allocation.unitId)!.unit,
@@ -1028,18 +1064,43 @@ export const generateBlueprintTemplate = (
     const subUnitMarkDeficits: Record<string, number> = {};
     const shuffledSubUnits = shuffle(alloc.unit.subUnits);
     shuffledSubUnits.forEach(su => { subUnitMarkDeficits[su.id] = 0; });
+
+    const unitSubUnitPrefs = subUnitPrefMap.get(alloc.unit.unitNumber) || {};
+    const remainingSubUnitPrefs: Record<string, number[]> = {};
+    for (const [suId, marks] of Object.entries(unitSubUnitPrefs)) {
+      remainingSubUnitPrefs[suId] = [...marks];
+    }
     
     orderedTokens.forEach(token => {
       let subUnitId = 'general';
       if (shuffledSubUnits.length > 0) {
-        subUnitId = shuffledSubUnits[0].id;
-        let minMarks = subUnitMarkDeficits[subUnitId] || 0;
-        
-        for (const su of shuffledSubUnits) {
-          const currentMarks = subUnitMarkDeficits[su.id] || 0;
-          if (currentMarks < minMarks) {
-            minMarks = currentMarks;
-            subUnitId = su.id;
+        const preferredCandidates = shuffledSubUnits.filter(su =>
+          remainingSubUnitPrefs[su.id]?.includes(token.mark)
+        );
+        if (preferredCandidates.length > 0) {
+          subUnitId = preferredCandidates[0].id;
+          let minPrefMarks = subUnitMarkDeficits[subUnitId] || 0;
+          for (const su of preferredCandidates) {
+            const currentMarks = subUnitMarkDeficits[su.id] || 0;
+            if (currentMarks < minPrefMarks) {
+              minPrefMarks = currentMarks;
+              subUnitId = su.id;
+            }
+          }
+          const idxToRemove = remainingSubUnitPrefs[subUnitId].indexOf(token.mark);
+          if (idxToRemove >= 0) {
+            remainingSubUnitPrefs[subUnitId].splice(idxToRemove, 1);
+          }
+        } else {
+          subUnitId = shuffledSubUnits[0].id;
+          let minMarks = subUnitMarkDeficits[subUnitId] || 0;
+
+          for (const su of shuffledSubUnits) {
+            const currentMarks = subUnitMarkDeficits[su.id] || 0;
+            if (currentMarks < minMarks) {
+              minMarks = currentMarks;
+              subUnitId = su.id;
+            }
           }
         }
       }

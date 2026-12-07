@@ -18,7 +18,9 @@ import {
   Pencil,
   GripVertical,
   ArrowLeft,
+  FileText,
 } from 'lucide-react';
+import { BlueprintLogModal } from './BlueprintLogModal';
 import Swal from 'sweetalert2';
 import {
   KnowledgeLevel,
@@ -730,8 +732,8 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
       orStatus[s.id] = { filled: orQCount, required: s.optionCount, label: `${s.marks}M` };
       orItems.filter(i => i.unitIdB && i.unitIdB !== i.unitId).forEach(item => pushError({
         type: 'error', code: `OR_CROSS_UNIT_${item.id}`,
-        message: `${s.marks}M OR வினாவின் A/B மாற்றுகள் ஒரே யூனிட்டில் இருக்க வேண்டும்`,
-        detail: 'Internal choice என்பது ஒரே unit-இன் மாற்று வினா; வேறு unit-க்கு மாற்ற வேண்டாம்.',
+        message: `${s.marks}M OR வினாவின் அ / ஆ இரண்டும் ஒரே யூனிட்டில் இருக்க வேண்டும்`,
+        detail: 'ஆ வினாவை மட்டும் வேறு யூனிட்டுக்கு மாற்ற முடியாது; அ வினாவை மாற்றினால் இரண்டும் ஒரே நேரத்தில் மாறும்.',
       }));
       if (items.length > 0) {
         if (orQCount === 0) {
@@ -766,8 +768,8 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
         hasOrUnitOrKlError = true;
         pushError({
           type: 'error', code: `OPTION_UNIT_MISMATCH_${item.id}`,
-          message: `${item.marksPerQuestion}M OR: Option B வேறு unit-க்கு நகர்ந்துள்ளது`,
-          detail: 'OR வினாவின் Option A மற்றும் Option B இரண்டும் கட்டாயம் ஒரே அலகிற்குள் (எந்த துணைப்பாடத்திலும்) இருக்க வேண்டும்.'
+          message: `${item.marksPerQuestion}M OR: ஆ வினா வேறு unit-இல் உள்ளது`,
+          detail: 'ஆ வினாவை மட்டும் வேறு அலகிற்கு மாற்ற முடியாது. அ (Option A) வினாவை மாற்றினால் இரண்டும் ஒரே அலகிற்கு மாறும்.'
         });
       }
       if (item.knowledgeLevelB && item.knowledgeLevel !== item.knowledgeLevelB) {
@@ -1651,12 +1653,11 @@ const ItemCard: React.FC<ItemCardProps> = ({
 
     if (onMoveItem) {
       onMoveItem(item.id, newUnitId, item.sectionId, firstSubUnitId);
+    } else if (item.hasInternalChoice) {
+      const altSubUnit = targetUnit?.subUnits?.[1]?.id || firstSubUnitId;
+      onUpdate(item.id, { unitId: newUnitId, subUnitId: firstSubUnitId, unitIdB: newUnitId, subUnitIdB: altSubUnit });
     } else {
       onUpdate(item.id, { unitId: newUnitId, subUnitId: firstSubUnitId });
-    }
-    if (item.hasInternalChoice) {
-      const altSubUnit = targetUnit?.subUnits?.[1]?.id || firstSubUnitId;
-      onUpdate(item.id, { unitIdB: newUnitId, subUnitIdB: altSubUnit });
     }
   };
 
@@ -2103,11 +2104,21 @@ const ItemCard: React.FC<ItemCardProps> = ({
                       <RelativeSelect
                         value={item.unitIdB || item.unitId}
                         onChange={val => {
-                          const targetU = curriculum.units.find(u => u.id === val);
-                          onUpdate(item.id, 'unitIdB', val);
-                          if (targetU?.subUnits?.[0]) {
-                            onUpdate(item.id, 'subUnitIdB', targetU.subUnits[0].id);
+                          if (val !== item.unitId) {
+                            Swal.fire({
+                              title: 'ஆ வினாவை மட்டும் யூனிட் மாற்ற முடியாது!',
+                              text: 'ஆ (Option B) வினாவை மட்டும் வேறு அலகிற்கு மாற்ற முடியாது. அ (Option A) வினாவை மாற்றினால் அ மற்றும் ஆ இரண்டும் ஒரே நேரத்தில் அந்த அலகிற்கு மாறும்.',
+                              icon: 'warning',
+                              confirmButtonColor: '#4f46e5',
+                              confirmButtonText: 'சரி',
+                            });
+                            return;
                           }
+                          const targetU = curriculum.units.find(u => u.id === val);
+                          onUpdate(item.id, {
+                            unitIdB: val,
+                            subUnitIdB: targetU?.subUnits?.[0]?.id || item.subUnitId,
+                          });
                         }}
                         options={curriculum.units.map(u => ({ value: u.id, label: `${u.unitNumber}. ${u.name}` }))}
                         themeColor="purple"
@@ -2119,8 +2130,10 @@ const ItemCard: React.FC<ItemCardProps> = ({
                       <RelativeSelect
                         value={item.subUnitIdB || item.subUnitId}
                         onChange={val => {
-                          onUpdate(item.id, 'unitIdB', item.unitIdB || item.unitId);
-                          onUpdate(item.id, 'subUnitIdB', val);
+                          onUpdate(item.id, {
+                            unitIdB: item.unitId,
+                            subUnitIdB: val,
+                          });
                         }}
                         options={optionBSubUnits.map(v => ({ value: v.id, label: v.name }))}
                         themeColor="purple"
@@ -2316,9 +2329,11 @@ interface SummaryBarProps {
   readOnly?: boolean;
   isAdmin?: boolean;
   isConfirmed?: boolean;
+  isBlueprintSaved?: boolean;
   onRegenerate?: () => void;
   onConfirm?: () => void;
   onSave?: () => void;
+  onOpenLog?: () => void;
   onBack?: () => void;
   isSaving?: boolean;
 }
@@ -2328,9 +2343,11 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
   readOnly,
   isAdmin = false,
   isConfirmed = false,
+  isBlueprintSaved = false,
   onRegenerate,
   onConfirm,
   onSave,
+  onOpenLog,
   onBack,
   isSaving
 }) => {
@@ -2372,6 +2389,16 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
               </button>
             )}
           </>
+        )}
+
+        {isBlueprintSaved && onOpenLog && (
+          <button
+            type="button"
+            onClick={onOpenLog}
+            className="bg-slate-800 text-white px-2.5 py-1 rounded-full font-bold hover:bg-slate-900 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer"
+          >
+            <FileText size={11} /> Log
+          </button>
         )}
 
         {onBack && (
@@ -2628,6 +2655,15 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [touchGhost, setTouchGhost] = useState<{ x: number; y: number; label: string; isOptionB: boolean } | null>(null);
+  const [showLogModal, setShowLogModal] = useState(false);
+  const [hasSavedLocally, setHasSavedLocally] = useState(false);
+
+  useEffect(() => {
+    setHasSavedLocally(false);
+    setShowLogModal(false);
+  }, [blueprint.id]);
+
+  const isBlueprintSaved = !!(blueprint.isBlueprintSaved || blueprint.isConfirmed || hasSavedLocally);
 
   // Mobile & Landscape Orientation State
   const [isMobileDevice, setIsMobileDevice] = useState(false);
@@ -2788,6 +2824,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     if (reviewItems.length > 0) await showValidationAlert('மற்ற validation குறிப்புகள் — சேமிக்கலாம்', reviewItems, 'warning');
     try {
       await onSave();
+      setHasSavedLocally(true);
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'தெரியாத சேமிப்பு பிழை';
       await Swal.fire({ title: 'சேமிக்க முடியவில்லை', text: `காரணம்: ${reason}`, icon: 'error', confirmButtonText: 'சரி' });
@@ -2810,6 +2847,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       await Swal.fire({ title: 'உறுதிப்படுத்த முடியவில்லை', text: `காரணம்: ${reason}`, icon: 'error', confirmButtonText: 'சரி' });
     }
   };
+
+  const sortedItemsForLog = useMemo(
+    () => sortBlueprintItems(blueprint.items, curriculum, paperType),
+    [blueprint.items, curriculum, paperType]
+  );
 
   const questionNumbersMap = useMemo(
     () => computeQuestionNumbersMap(blueprint.items, sections, curriculum, paperType),
@@ -2874,8 +2916,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     }
 
     if (isOptionB) {
-      onUpdateItem(itemId, 'unitIdB', unitId);
-      onUpdateItem(itemId, 'subUnitIdB', subUnitId);
+      onUpdateItem(itemId, { unitIdB: unitId, subUnitIdB: subUnitId });
     } else {
       onMoveItem(itemId, unitId, sectionId, subUnitId);
     }
@@ -3125,9 +3166,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         readOnly={readOnly}
         isAdmin={isAdmin}
         isConfirmed={blueprint.isConfirmed}
+        isBlueprintSaved={isBlueprintSaved}
         onRegenerate={onRegenerate}
         onConfirm={onConfirm ? handleValidatedConfirm : undefined}
         onSave={onSave ? handleValidatedSave : undefined}
+        onOpenLog={() => setShowLogModal(true)}
         onBack={onBack}
         isSaving={isSaving}
       />
@@ -3574,6 +3617,16 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
           </div>
         </div>
       )}
+      <BlueprintLogModal
+        isOpen={showLogModal}
+        onClose={() => setShowLogModal(false)}
+        blueprint={blueprint}
+        curriculum={curriculum}
+        paperType={paperType}
+        discourses={effectiveDiscourses}
+        sortedItems={sortedItemsForLog}
+        questionNumbersMap={questionNumbersMap}
+      />
     </div>
   );
 };

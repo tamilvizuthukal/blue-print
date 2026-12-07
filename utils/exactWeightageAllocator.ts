@@ -1,5 +1,5 @@
 export interface AllocationToken { mark: number; sectionId: string; }
-export interface AllocationUnit { id: string; target: number; }
+export interface AllocationUnit { id: string; target: number; preferredMarks?: number[]; }
 export interface ExactAllocation { unitId: string; tokens: AllocationToken[]; }
 export interface ChoiceCandidate { unitId: string; subUnitId: string; }
 export interface RoundedUnitTarget {
@@ -9,6 +9,7 @@ export interface RoundedUnitTarget {
   minAllowed: number;
   maxAllowed: number;
   isExactInteger: boolean;
+  preferredMarks?: number[];
 }
 
 const EPS = 1e-6;
@@ -104,12 +105,26 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
       nextToken.mark === token.mark &&
       nextToken.sectionId === token.sectionId;
 
-    const candidates = shuffle(
-      units.map((_, n) => n).filter(n => n >= minUnitIdx && deficits[n] >= token.mark)
+    const hasPreferredForMark = units.some(
+      u => Array.isArray(u.preferredMarks) && u.preferredMarks.includes(token.mark)
     );
+    const matching = units
+      .map((u, n) => ({ u, n }))
+      .filter(({ n }) => n >= minUnitIdx && deficits[n] >= token.mark);
+    const preferred = shuffle(
+      matching
+        .filter(({ u }) => Array.isArray(u.preferredMarks) && u.preferredMarks.includes(token.mark))
+        .map(({ n }) => n)
+    );
+    const others = shuffle(
+      matching
+        .filter(({ u }) => !Array.isArray(u.preferredMarks) || !u.preferredMarks.includes(token.mark))
+        .map(({ n }) => n)
+    );
+    const candidates = [...preferred, ...others];
     for (const i of candidates) {
       deficits[i] -= token.mark; buckets[i].push(token);
-      if (visit(idx + 1, sameAsNext ? i : 0)) return true;
+      if (visit(idx + 1, sameAsNext && !hasPreferredForMark ? i : 0)) return true;
       buckets[i].pop(); deficits[i] += token.mark;
     }
     return false;
@@ -134,7 +149,7 @@ export function allocateWithRoundedFallback(
 ): ExactAllocation[] | null {
   const primary = allocateExactWeightage(
     tokens,
-    roundedTargets.map(u => ({ id: u.id, target: u.roundedTarget })),
+    roundedTargets.map(u => ({ id: u.id, target: u.roundedTarget, preferredMarks: u.preferredMarks })),
     cycleKey
   );
   if (primary) return primary;
@@ -173,7 +188,7 @@ export function allocateWithRoundedFallback(
   for (const cand of candidates) {
     const attempt = allocateExactWeightage(
       tokens,
-      roundedTargets.map((u, idx) => ({ id: u.id, target: cand.targets[idx] })),
+      roundedTargets.map((u, idx) => ({ id: u.id, target: cand.targets[idx], preferredMarks: u.preferredMarks })),
       `${cycleKey}|alt:${cand.targets.join(',')}`
     );
     if (attempt) return attempt;

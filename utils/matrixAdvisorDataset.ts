@@ -205,18 +205,17 @@ export function validateMatrixDrop(params: {
 }): DropValidationResult {
   const { item, isOptionB, targetUnitId, targetSectionId, sections, allItems } = params;
 
-  const isInternalChoice = Boolean(item.hasInternalChoice || isOptionB);
-  if (isInternalChoice && item.unitId !== targetUnitId) {
+  if (isOptionB && item.unitId !== targetUnitId) {
     return {
       allowed: false,
-      title: 'யூனிட் மாற்ற முடியாது!',
+      title: 'ஆ வினாவை மட்டும் யூனிட் மாற்ற முடியாது!',
       message:
-        'கண்டிப்பாக ஆப்ஷன் வினாக்கள் (A & B) ஒரே யூனிட்டில் அமைக்கப்பட வேண்டும். சப்யூனிட்டுகள் மாறலாம், ஆனால் யூனிட் மாறக்கூடாது.',
+        'ஆ (Option B) வினாவை மட்டும் வேறு அலகிற்கு (Unit) மாற்ற முடியாது. அ (Option A) வினாவை மாற்றினால் அ மற்றும் ஆ இரண்டும் ஒரே நேரத்தில் அந்த அலகிற்கு மாறும்.',
       strategyTip: MATRIX_STRATEGY_DATASET.OR_MISSING.strategy,
     };
   }
 
-  if (!isOptionB && item.sectionId && item.sectionId !== targetSectionId) {
+  if (item.sectionId && item.sectionId !== targetSectionId) {
     const sourceSection = sections.find(s => s.id === item.sectionId);
     const targetSection = sections.find(s => s.id === targetSectionId);
     const targetMarks = targetSection?.marks ?? '?';

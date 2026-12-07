@@ -648,7 +648,11 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       items: previous.items.map(item => item.id === itemId ? {
         ...item, unitId: newUnitId, subUnitId: newSubUnitId || unit.subUnits[0]?.id || item.subUnitId,
         unitIdB: item.hasInternalChoice ? newUnitId : undefined,
-        subUnitIdB: item.hasInternalChoice ? (newSubUnitId || unit.subUnits[0]?.id || item.subUnitIdB) : undefined
+        subUnitIdB: item.hasInternalChoice
+          ? (item.unitId === newUnitId
+              ? (item.subUnitIdB || newSubUnitId || unit.subUnits[0]?.id || item.subUnitId)
+              : (newSubUnitId || unit.subUnits[0]?.id || item.subUnitIdB))
+          : undefined
       } : item), updatedAt: new Date().toISOString()
     }) : previous);
   }, [curriculum]);

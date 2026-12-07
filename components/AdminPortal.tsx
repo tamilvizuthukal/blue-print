@@ -56,7 +56,31 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
     const [paperTypes, setPaperTypes] = useState<QuestionPaperType[]>([]);
     const [discourses, setDiscourses] = useState<Discourse[]>([]);
     const [isSaving, setIsSaving] = useState(false);
+    const [isUserMenuOpen, setUserMenuOpen] = useState(false);
     const blueprintRef = useRef<Blueprint | null>(null);
+    const userMenuRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (!isUserMenuOpen) return;
+        const handleClickOutside = (event: MouseEvent | TouchEvent) => {
+            if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+                setUserMenuOpen(false);
+            }
+        };
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setUserMenuOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        document.addEventListener('touchstart', handleClickOutside);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('touchstart', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [isUserMenuOpen]);
 
     useEffect(() => {
         blueprintRef.current = viewingBlueprint;
@@ -490,21 +514,47 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                             <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-100">
                                 {user.role === 'WEBMASTER' ? 'WEBMASTER' : 'ADMIN'}
                             </span>
-                            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/70 rounded-full pl-1 pr-1.5 py-1">
-                                <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white font-black text-xs">
-                                    {user.name.charAt(0)}
-                                </div>
-                                <span className="hidden md:inline text-xs font-bold text-slate-700 max-w-[140px] truncate">{user.name}</span>
-                                {(user.role === 'ADMIN' || user.role === 'WEBMASTER') && (
-                                    <button
-                                        type="button"
-                                        onClick={onLogout}
-                                        title="Logout"
-                                        aria-label="Logout"
-                                        className="p-1.5 rounded-full text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            <div className="relative" ref={userMenuRef}>
+                                <button
+                                    type="button"
+                                    onClick={() => setUserMenuOpen(prev => !prev)}
+                                    aria-haspopup="menu"
+                                    aria-expanded={isUserMenuOpen}
+                                    aria-label="User menu"
+                                    title={user.name}
+                                    className="flex items-center gap-2 bg-slate-50 hover:bg-slate-100 border border-slate-200/70 rounded-full p-1 md:pl-3 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                >
+                                    <span className="hidden md:inline text-xs font-bold text-slate-700 max-w-[140px] truncate">{user.name}</span>
+                                    <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white font-black text-xs shrink-0">
+                                        {user.name.charAt(0)}
+                                    </div>
+                                </button>
+
+                                {isUserMenuOpen && (
+                                    <div
+                                        role="menu"
+                                        aria-label="User options"
+                                        className="absolute right-0 mt-2 w-52 bg-white rounded-2xl shadow-lg border border-slate-200/80 py-1.5 z-50"
                                     >
-                                        <LogOut size={14} />
-                                    </button>
+                                        <div className="px-3.5 py-2 border-b border-slate-100">
+                                            <p className="text-xs font-bold text-slate-900 truncate">{user.name}</p>
+                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">
+                                                {user.role === 'WEBMASTER' ? 'Webmaster' : 'System Admin'}
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                                setUserMenuOpen(false);
+                                                onLogout();
+                                            }}
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                        >
+                                            <LogOut size={14} />
+                                            <span>Logout</span>
+                                        </button>
+                                    </div>
                                 )}
                             </div>
                         </div>

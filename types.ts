@@ -366,6 +366,8 @@ export interface UnitWeightage {
   percentage: number; // 0 to 100
   minPercentage?: number;
   maxPercentage?: number;
+  preferredMarks?: number[]; // Preferred question marks (e.g. [3, 5, 6]) for this unit
+  preferredSubUnitMarks?: Record<string, number[]>; // Sub-unit ID -> preferred marks (e.g. { su1: [6] })
 }
 
 export interface ExamConfiguration {

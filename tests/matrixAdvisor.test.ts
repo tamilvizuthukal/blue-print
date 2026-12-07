@@ -68,6 +68,20 @@ test('validateMatrixDrop blocks OR cross-unit drop', () => {
   assert.ok(res.title?.includes('யூனிட்'));
 });
 
+test('validateMatrixDrop allows Option A cross-unit drop on OR item so both options move together', () => {
+  const orItem = makeItem('q3', 'u1', 'u1-s1', 's3', 3, true);
+  const res = validateMatrixDrop({
+    item: orItem,
+    isOptionB: false,
+    targetUnitId: 'u2',
+    targetSectionId: 's3',
+    sections,
+    allItems: [orItem],
+  });
+
+  assert.equal(res.allowed, true);
+});
+
 test('detectSubUnitOverConcentration flags >=60% concentration on high-weightage units and exempts low-weightage units', () => {
   const curriculum: Curriculum = {
     id: 'c1',
