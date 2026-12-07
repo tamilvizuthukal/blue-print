@@ -490,11 +490,22 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                             <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-100">
                                 {user.role === 'WEBMASTER' ? 'WEBMASTER' : 'ADMIN'}
                             </span>
-                            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/70 rounded-full pl-1 pr-2.5 py-1">
+                            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/70 rounded-full pl-1 pr-1.5 py-1">
                                 <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-white font-black text-xs">
                                     {user.name.charAt(0)}
                                 </div>
                                 <span className="hidden md:inline text-xs font-bold text-slate-700 max-w-[140px] truncate">{user.name}</span>
+                                {(user.role === 'ADMIN' || user.role === 'WEBMASTER') && (
+                                    <button
+                                        type="button"
+                                        onClick={onLogout}
+                                        title="Logout"
+                                        aria-label="Logout"
+                                        className="p-1.5 rounded-full text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                    >
+                                        <LogOut size={14} />
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </div>

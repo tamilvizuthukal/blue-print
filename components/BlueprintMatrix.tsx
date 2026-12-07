@@ -809,8 +809,16 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
 
   curriculum.units.forEach(unit => {
     const configuredWeightage = configuredWeightages.find(w => w.u === unit.unitNumber);
-    const hasExplicitZeroWeightage = !configuredWeightage && Array.isArray(blueprint.weightages) &&
-      blueprint.weightages.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0);
+    const hasExplicitZeroWeightage = !configuredWeightage && (
+      (Array.isArray(blueprint.weightages) &&
+        blueprint.weightages.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0)) ||
+      (!blueprint.weightages?.length && (db.examConfigs || []).some(
+        c =>
+          String(c.subject).trim() === String(curriculum.subject).trim() &&
+          String(c.term).trim() === String(blueprint.examTerm).trim() &&
+          c.weightages?.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0)
+      ))
+    );
     const roundedInfo = roundedUnitTargetMap.get(unit.id);
     const idealUnitMarks = roundedInfo ? roundedInfo.roundedTarget : 0;
     const minUnitMarks = roundedInfo ? roundedInfo.minAllowed : 0;
@@ -1140,6 +1148,7 @@ interface ValidationPanelProps {
   paperType: PaperType;
   onAutoFill?: () => void;
   onHighlightSubUnit?: (subUnitId: string) => void;
+  onOpenGuide?: () => void;
 }
 
 const getStrategyForCode = (code?: string) => {
@@ -1148,9 +1157,8 @@ const getStrategyForCode = (code?: string) => {
   return matchedKey ? MATRIX_STRATEGY_DATASET[matchedKey] : undefined;
 };
 
-const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, onHighlightSubUnit }) => {
+const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, onHighlightSubUnit, onOpenGuide }) => {
   const [checked, setChecked] = useState(true);
-  const [showStrategyGuide, setShowStrategyGuide] = useState(false);
 
   const orIssues = result.errors.filter(e => isOrDistributionError(e) && e.type !== 'info');
   const errors = result.errors.filter(e => e.type === 'error' && !isOrDistributionError(e));
@@ -1395,25 +1403,14 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({ result, onAutoFill, o
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowStrategyGuide(v => !v)}
-              className="w-full py-1.5 border border-indigo-200 bg-indigo-50/70 text-indigo-700 text-[11px] font-bold rounded-lg hover:bg-indigo-100 transition-colors"
-            >
-              {showStrategyGuide ? 'வழிகாட்டி & உத்திகளை மறை' : '💡 வழிகாட்டி & மேம்படுத்தல் உத்திகள்'}
-            </button>
-
-            {showStrategyGuide && (
-              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                {Object.values(MATRIX_STRATEGY_DATASET).map(entry => (
-                  <div key={entry.code} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] space-y-0.5">
-                    <div className="font-extrabold text-slate-800">{entry.title}</div>
-                    <div className="text-slate-600"><strong>காரணம்:</strong> {entry.whyItHappens}</div>
-                    <div className="text-indigo-700"><strong>சரிசெய்ய:</strong> {entry.howToFix}</div>
-                    <div className="text-emerald-700"><strong>உத்தி:</strong> {entry.strategy}</div>
-                  </div>
-                ))}
-              </div>
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="w-full py-1.5 border border-indigo-200 bg-indigo-50/70 text-indigo-700 text-[11px] font-bold rounded-lg hover:bg-indigo-100 transition-colors cursor-pointer"
+              >
+                💡 வழிகாட்டி &amp; மேம்படுத்தல் உத்திகள்
+              </button>
             )}
           </div>
         )}
@@ -2322,6 +2319,7 @@ interface SummaryBarProps {
   onRegenerate?: () => void;
   onConfirm?: () => void;
   onSave?: () => void;
+  onBack?: () => void;
   isSaving?: boolean;
 }
 
@@ -2333,54 +2331,78 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
   onRegenerate,
   onConfirm,
   onSave,
+  onBack,
   isSaving
 }) => {
   const showActions = !readOnly && (!isConfirmed || isAdmin);
   const showResetAndConfirm = !isConfirmed;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 text-[10px] md:text-xs bg-slate-50/90 px-2.5 py-1.5 sm:p-2 rounded-xl border border-slate-200/80 shadow-xs">
-      {showResetAndConfirm && ([KnowledgeLevel.BASIC, KnowledgeLevel.AVERAGE, KnowledgeLevel.PROFOUND] as KnowledgeLevel[]).map(kl => {
-        const { marks, target } = result.klSummary[kl] || { marks: 0, target: 0 };
-        const c = KL_COLORS[kl];
-        const ok = marks === target;
-        return (
-          <div key={kl} className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full border font-bold text-[9px] sm:text-[10px] ${ok && marks > 0 ? c.badge : 'bg-white text-gray-400 border-gray-200'}`}>
-            {kl.substring(0, 3).toUpperCase()}: {marks}/{target}M
-          </div>
-        );
-      })}
+    <div className="no-print flex flex-wrap items-center justify-between gap-1.5 bg-slate-50/90 px-2.5 py-1.5 rounded-xl border border-slate-200/80 shadow-xs">
+      {/* Left Side: Compact pill action buttons (Reset, Save, Confirm, Back) */}
+      <div className="flex flex-wrap items-center justify-start gap-1.5">
+        {showActions && (
+          <>
+            {showResetAndConfirm && (
+              <button
+                type="button"
+                onClick={() => onRegenerate?.()}
+                disabled={!onRegenerate}
+                className="bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 rounded-full font-bold hover:bg-amber-100 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={11} /> Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSave?.()}
+              disabled={isSaving || !onSave}
+              className="bg-emerald-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-emerald-700 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
+            >
+              {isSaving ? <RefreshCw size={11} className="animate-spin" /> : <Save size={11} />} {isSaving ? 'Saving' : 'Save'}
+            </button>
+            {showResetAndConfirm && (
+              <button
+                type="button"
+                onClick={() => onConfirm?.()}
+                disabled={!onConfirm}
+                className="bg-blue-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-blue-700 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle size={11} /> Confirm
+              </button>
+            )}
+          </>
+        )}
 
-      {showActions && (
-        <div className="flex items-center gap-1.5 sm:ml-1 sm:border-l sm:pl-2.5 border-gray-200">
-          {showResetAndConfirm && (
-            <button
-              onClick={() => onRegenerate?.()}
-              disabled={!onRegenerate}
-              className="bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 rounded-lg font-bold hover:bg-amber-100 flex items-center gap-1 transition-all text-[10px]"
-            >
-              <RefreshCw size={11} /> Reset
-            </button>
-          )}
+        {onBack && (
           <button
-            onClick={() => onSave?.()}
-            disabled={isSaving || !onSave}
-            className="bg-emerald-600 text-white px-2.5 py-1 rounded-lg font-bold hover:bg-emerald-700 flex items-center gap-1 transition-all text-[10px] disabled:opacity-50"
+            type="button"
+            onClick={onBack}
+            className="bg-white text-gray-600 hover:text-gray-800 border border-gray-200 px-2.5 py-1 rounded-full font-semibold hover:bg-gray-100 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer"
           >
-            {isSaving ? <RefreshCw size={11} className="animate-spin" /> : <Save size={11} />} {isSaving ? 'Saving' : 'Save'}
+            <ArrowLeft size={11} /> Back
           </button>
-          {showResetAndConfirm && (
-            <button
-              onClick={() => onConfirm?.()}
-              disabled={!onConfirm}
-              className="bg-blue-600 text-white px-2.5 py-1 rounded-lg font-bold hover:bg-blue-700 flex items-center gap-1 transition-all text-[10px]"
-            >
-              <CheckCircle size={11} /> Confirm
-            </button>
-          )}
+        )}
+      </div>
+
+      {/* Right Side: Compact, smaller Basic, Average, Profound pills */}
+      {showResetAndConfirm && (
+        <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
+          {([KnowledgeLevel.BASIC, KnowledgeLevel.AVERAGE, KnowledgeLevel.PROFOUND] as KnowledgeLevel[]).map(kl => {
+            const { marks, target } = result.klSummary[kl] || { marks: 0, target: 0 };
+            const c = KL_COLORS[kl];
+            const ok = marks === target;
+            return (
+              <div
+                key={kl}
+                className={`px-1.5 py-0.5 rounded-full border font-bold text-[9px] leading-tight ${ok && marks > 0 ? c.badge : 'bg-white text-gray-500 border-gray-200'}`}
+              >
+                {kl.substring(0, 3).toUpperCase()}: {marks}/{target}M
+              </div>
+            );
+          })}
         </div>
       )}
-
     </div>
   );
 };
@@ -2395,7 +2417,7 @@ const escapeAlertHtml = (value: string) => value
   .replace(/'/g, '&#39;');
 
 const isStrictUnitWeightageError = (entry: ValidationError) =>
-  /^(UNIT_BALANCE_|UNIT_WEIGHTAGE_MISSING_|WEIGHTAGE_CONFIG_MISSING$|WEIGHTAGE_TOTAL_INVALID$|SR_FORMAT_WEIGHTAGE_10$)/.test(entry.code);
+  /^(UNIT_BALANCE_|UNIT_WEIGHTAGE_MISSING_|WEIGHTAGE_CONFIG_MISSING$|WEIGHTAGE_TOTAL_INVALID$|WEIGHTAGE_RULE_INVALID$|SR_FORMAT_WEIGHTAGE_10$)/.test(entry.code);
 const isOrDistributionError = (entry: ValidationError) => /OR_|_OR_|OPTION_/.test(entry.code);
 
 const showValidationAlert = (title: string, entries: ValidationError[], icon: 'error' | 'warning') => Swal.fire({
@@ -2612,6 +2634,35 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const [isPortrait, setIsPortrait] = useState(false);
   const [dismissedRotateBanner, setDismissedRotateBanner] = useState(false);
   const rootWrapperRef = useRef<HTMLDivElement>(null);
+
+  const GUIDE_DISMISSED_KEY = 'bp_matrix_guide_dismissed';
+  const [dontShowGuideAgain, setDontShowGuideAgain] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(GUIDE_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showGuideModal, setShowGuideModal] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem(GUIDE_DISMISSED_KEY) !== '1' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleCloseGuideModal = () => {
+    try {
+      if (dontShowGuideAgain) {
+        window.localStorage.setItem(GUIDE_DISMISSED_KEY, '1');
+      } else {
+        window.localStorage.removeItem(GUIDE_DISMISSED_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setShowGuideModal(false);
+  };
 
   const touchDragRef = useRef<{
     itemId: string;
@@ -3069,19 +3120,6 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         document.body
       )}
 
-      {onBack && (
-        <div className="no-print flex justify-end mb-1">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 border border-gray-200 text-[11px] font-semibold transition-colors cursor-pointer"
-          >
-            <ArrowLeft size={12} />
-            <span>Back</span>
-          </button>
-        </div>
-      )}
-
       <SummaryBar
         result={validation}
         readOnly={readOnly}
@@ -3090,6 +3128,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         onRegenerate={onRegenerate}
         onConfirm={onConfirm ? handleValidatedConfirm : undefined}
         onSave={onSave ? handleValidatedSave : undefined}
+        onBack={onBack}
         isSaving={isSaving}
       />
 
@@ -3165,7 +3204,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                   <div className="font-bold sm:font-black text-indigo-800 [writing-mode:vertical-rl] rotate-180 max-h-[76px] sm:max-h-[88px] overflow-hidden text-ellipsis whitespace-nowrap text-[9px] sm:text-[10.5px] leading-none tracking-tight">
                                     {unit.name}
                                   </div>
-                                  <div className="text-[6px] sm:text-[7px] font-black text-indigo-600 bg-indigo-50 px-0.5 sm:px-1 rounded leading-tight max-w-full truncate">
+                                  <div className="[writing-mode:vertical-rl] rotate-180 text-[10px] sm:text-[11px] font-black text-red-700 bg-red-50 border border-red-200 px-0.5 py-1 rounded leading-none shrink-0">
                                     {unitPct}%
                                   </div>
                                 </div>
@@ -3199,7 +3238,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                         style={{ width: `${Math.min(subPct, 100)}%` }}
                                       />
                                     </div>
-                                    <span className="text-[7px] font-black px-1 rounded leading-tight shrink-0 text-indigo-600 bg-indigo-50">
+                                    <span className="text-[10px] sm:text-[11px] font-black px-1.5 py-0.5 rounded leading-tight shrink-0 text-red-700 bg-red-50 border border-red-200">
                                       {subPct}%
                                     </span>
                                   </div>
@@ -3382,9 +3421,159 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
             paperType={paperType}
             onAutoFill={onAutoFill}
             onHighlightSubUnit={handleHighlightSubUnit}
+            onOpenGuide={() => setShowGuideModal(true)}
           />
         </div>
       </div>
+
+      {/* Full-Screen Blueprint Guide & Validation Summary Modal */}
+      {showGuideModal && (
+        <div
+          className="no-print fixed inset-0 z-[120] bg-slate-900/65 backdrop-blur-xs p-2 sm:p-3 flex items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bp-guide-modal-title"
+        >
+          <div className="w-full h-full lg:max-w-xl lg:h-auto lg:max-h-[78vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+            {/* Sticky Header */}
+            <div className="px-4 sm:px-6 py-3.5 bg-gradient-to-r from-indigo-700 via-indigo-600 to-violet-600 text-white flex items-start sm:items-center justify-between gap-3 shrink-0">
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  <Info size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h2 id="bp-guide-modal-title" className="text-sm sm:text-base font-extrabold leading-snug">
+                    வினாத்தாள் உருவாக்க வழிகாட்டி
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-indigo-100 mt-0.5 leading-snug">
+                    துணைப்பாடப் பரவல், மதிப்பெண் பகிர்வு மற்றும் Validation விதிகள்
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseGuideModal}
+                aria-label="மூடு"
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 bg-slate-50/60">
+              {/* Highlight: Student-Centric Sub-Unit Distribution */}
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-emerald-900 font-extrabold text-sm">
+                  <CheckCircle size={17} className="text-emerald-600 shrink-0" />
+                  <span>துணைப்பாடங்கள் (Sub-units) பரவல் — அனைவருக்குமான சம வாய்ப்பு</span>
+                </div>
+                <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed text-justify indent-6">
+                  ஒவ்வொரு அலகிலும் பொதுவாக <strong>3 துணைப்பாடங்கள்</strong> இருக்கும். முடிந்தவரை <strong>3 பாடங்களையும் உள்ளடக்கும்படி</strong> வினாக்களைப் பகிர்ந்தளிக்கவும்.
+                  மாணவர்கள் நாம் வினா எடுக்கும் குறிப்பிட்ட ஒரு பாடத்தை மட்டும் படித்திருக்க வேண்டும் என்ற கட்டாயம் இல்லை.
+                  குறைந்த மதிப்பெண் கொண்ட வினாக்களையும் (1M, 2M) பிரித்து அனைத்துப் பாடங்களிலும் இடம்பெறச் செய்தால்,
+                  தங்களுக்குப் பிடித்த தலைப்பில் படித்த <strong>அனைத்து மாணவர்களுக்கும்</strong> விடையளிக்கும் வாய்ப்பு கிடைத்து சிறந்த வினாத்தாள் உருவாகும்.
+                </p>
+              </div>
+
+              {/* Practical Sub-unit Mark Distribution Tips (Not Errors) */}
+              <div className="grid grid-cols-1 gap-3">
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-1.5">
+                  <div className="text-xs sm:text-sm font-extrabold text-amber-900">
+                    1) 4 மதிப்பெண் உள்ள அலகு — ஏன் ஒரு பாடம் 0M ஆகலாம்?
+                  </div>
+                  <p className="text-xs text-amber-950 leading-relaxed text-justify indent-6">
+                    வினாத்தாள் மதிப்பெண் பிரிவுகள் <strong>1, 2, 3, 5, 6</strong> ஆகும். எனவே 4 மதிப்பெண்களை 3 பாடங்களுக்கும் சமமாகப் பிரிக்க முடியாது.
+                    இரண்டு <strong>2M</strong> வினாக்கள் அமைத்தால் 4M முழுமையாகி ஒரு பாடம் <strong>0M</strong> ஆக இருக்கும் (அல்லது <strong>3M + 1M</strong> என அமைக்கலாம்).
+                    இது <strong>பிழையாக (Error) கருதப்படாது</strong>.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-4 space-y-1.5">
+                  <div className="text-xs sm:text-sm font-extrabold text-sky-900">
+                    2) 2 மதிப்பெண் (5%) உள்ள அலகு — 1M வினாக்களின் பயன்
+                  </div>
+                  <p className="text-xs text-sky-950 leading-relaxed text-justify indent-6">
+                    ஒரு அலகிற்கு <strong>2M (5%)</strong> மட்டும் இருந்தால், ஒரே ஒரு <strong>2M</strong> வினா எடுப்பதற்குப் பதிலாக இரண்டு <strong>1M</strong> வினாக்களாக அமைத்தால்
+                    <strong> 2 துணைப்பாடங்களுக்கு</strong> வெயிட்டேஜ் பரவலாகக் கிடைக்கும். இதுவும் பிழையல்ல — முடிந்தவரை பரவலாக அமைப்பதற்கான அறிவுரை மட்டுமே.
+                  </p>
+                </div>
+              </div>
+
+              {/* Consolidated Validation & Rules Summary */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-xs">
+                <div className="flex items-center gap-2 text-slate-900 font-extrabold text-sm border-b border-slate-100 pb-2">
+                  <AlertTriangle size={16} className="text-indigo-600 shrink-0" />
+                  <span>Blueprint Validation &amp; தரக்கட்டுப்பாட்டு விதிகள் (ஒருங்கிணைந்த சுருக்கம்)</span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                    <div className="font-extrabold text-indigo-800">1. Admin Weightage &amp; ரேஞ்ச் (100%)</div>
+                    <p className="text-slate-700 leading-relaxed text-justify indent-6">
+                      Admin நிர்ணயித்த <strong>Min% – Max%</strong> வரம்பிற்குள் ஆசிரியர் வெயிட்டேஜை நெகிழ்வாக அமைக்கலாம் (மொத்தம் 100%).
+                      ரேஞ்ச் இல்லாத அலகுகளுக்கு Admin-இன் நிலையான சதவீதமும், அனுமதிக்கப்பட்ட Section Combo-க்களும் பொருந்தும்.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                    <div className="font-extrabold text-indigo-800">2. அறிவு நிலை (KL: 30% / 50% / 20%)</div>
+                    <p className="text-slate-700 leading-relaxed text-justify indent-6">
+                      <strong>எளிமை (Basic):</strong> 30%, <strong>சராசரி (Average):</strong> 50%, <strong>உயர்சிந்தனை (Profound):</strong> 20% என்ற விகிதத்தில்
+                      மொத்த மதிப்பெண்ணிற்கு ஏற்ப வினாக்கள் பகிரப்பட வேண்டும்.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                    <div className="font-extrabold text-indigo-800">3. OR (உள்விருப்ப வினா) விதிகள்</div>
+                    <p className="text-slate-700 leading-relaxed text-justify indent-6">
+                      ஒவ்வொரு Section-லும் தேவையான OR எண்ணிக்கை முழுமையடைய வேண்டும். Option A &amp; Option B இரண்டும்
+                      <strong> ஒரே அலகில்</strong> இருக்க வேண்டும்; ஆனால் <strong>வெவ்வேறு அறிவு நிலைகளில் (KL)</strong> இருக்க வேண்டும்.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                    <div className="font-extrabold text-indigo-800">4. SR1 / SR2 (10% வடிவ விதி)</div>
+                    <p className="text-slate-700 leading-relaxed text-justify indent-6">
+                      <strong>SR1 (MCI)</strong> மற்றும் <strong>SR2 (MI)</strong> வடிவ வினாக்களின் மொத்த மதிப்பெண் வினாத்தாளின் மொத்த மதிப்பெண்ணில்
+                      சரியாக <strong>10%</strong> இருக்க வேண்டும்.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-1">
+                    <div className="font-extrabold text-indigo-900">5. துணைப்பாட Alert நிலை</div>
+                    <p className="text-indigo-950 leading-relaxed text-justify indent-6">
+                      துணைப்பாடப் பகிர்வுகள் அனைத்தும் <strong>தகவல் / அறிவுரை (Info)</strong> மட்டுமே — சேமிப்பதையோ உறுதிப்படுத்துவதையோ தடுக்காது.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="px-4 py-2.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={dontShowGuideAgain}
+                  onChange={(e) => setDontShowGuideAgain(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                />
+                <span>மீண்டும் காட்டாதே</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={handleCloseGuideModal}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer shrink-0"
+              >
+                <CheckCircle size={14} />
+                <span>சரி, தொடரவும்</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
