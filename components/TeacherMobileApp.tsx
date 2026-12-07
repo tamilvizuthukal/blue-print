@@ -679,7 +679,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     }
     const toSave: Blueprint = {
       ...blueprint,
-      isBlueprintSaved: screen === 'blueprint' ? true : blueprint.isBlueprintSaved,
+      isBlueprintSaved: (screen === 'blueprint' || screen === 'questions') ? true : blueprint.isBlueprintSaved,
       isQuestionsSaved: screen === 'questions' ? true : blueprint.isQuestionsSaved,
       updatedAt: new Date().toISOString()
     };

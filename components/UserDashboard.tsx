@@ -618,9 +618,9 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         }
     };
 
-    const handleSaveToDB = () => saveWithPatch({}, "Blueprint saved successfully!");
+    const handleSaveToDB = () => saveWithPatch({ isBlueprintSaved: true }, "Blueprint saved successfully!");
     const handleSaveBlueprint = () => saveWithPatch({ isBlueprintSaved: true }, "Blueprint saved successfully!");
-    const handleSaveQuestions = () => saveWithPatch({ isQuestionsSaved: true }, "Question Paper saved successfully!");
+    const handleSaveQuestions = () => saveWithPatch({ isQuestionsSaved: true, isBlueprintSaved: true }, "Question Paper saved successfully!");
 
     const handleSaveWeightages = async (weightages: UnitWeightage[], shouldRegenerate: boolean) => {
         const latestBlueprint = blueprintRef.current;

@@ -226,6 +226,11 @@ export const getUsers = async (): Promise<User[]> => {
   return await handleResponse(res) || [];
 };
 
+export const getShareableUsers = async (): Promise<User[]> => {
+  const res = await fetch(`${API_URL}/share-users`, { headers: getAuthHeaders() });
+  return await handleResponse(res) || [];
+};
+
 export const saveUsers = async (users: User[]): Promise<void> => {
   await fetch(`${API_URL}/users`, {
     method: 'POST',
@@ -978,9 +983,11 @@ export const generateBlueprintTemplate = (
 
   const prefMap = new Map<number, number[]>();
   const subUnitPrefMap = new Map<number, Record<string, number[]>>();
+  const subUnitChoicePrefMap = new Map<number, Record<string, number[]>>();
   for (const cw of customWeightages || []) {
     const unitNum = Number(cw.unitNumber);
-    const unitMarksList: number[] = [];
+    const regCounts = new Map<number, number>();
+    const choiceCounts = new Map<number, number>();
     if (cw.preferredSubUnitMarks && typeof cw.preferredSubUnitMarks === 'object') {
       const cleanedSubMap: Record<string, number[]> = {};
       for (const [suId, marks] of Object.entries(cw.preferredSubUnitMarks)) {
@@ -988,12 +995,32 @@ export const generateBlueprintTemplate = (
         const validMarks = marks.map(Number).filter(n => Number.isFinite(n) && n > 0);
         if (validMarks.length > 0) {
           cleanedSubMap[suId] = validMarks;
-          unitMarksList.push(...validMarks);
+          validMarks.forEach(m => regCounts.set(m, (regCounts.get(m) || 0) + 1));
         }
       }
       if (Object.keys(cleanedSubMap).length > 0) {
         subUnitPrefMap.set(unitNum, cleanedSubMap);
       }
+    }
+    if (cw.preferredChoiceSubUnitMarks && typeof cw.preferredChoiceSubUnitMarks === 'object') {
+      const cleanedChoiceMap: Record<string, number[]> = {};
+      for (const [suId, marks] of Object.entries(cw.preferredChoiceSubUnitMarks)) {
+        if (!Array.isArray(marks)) continue;
+        const validMarks = marks.map(Number).filter(n => Number.isFinite(n) && n > 0);
+        if (validMarks.length > 0) {
+          cleanedChoiceMap[suId] = validMarks;
+          validMarks.forEach(m => choiceCounts.set(m, (choiceCounts.get(m) || 0) + 1));
+        }
+      }
+      if (Object.keys(cleanedChoiceMap).length > 0) {
+        subUnitChoicePrefMap.set(unitNum, cleanedChoiceMap);
+      }
+    }
+    const unitMarksList: number[] = [];
+    const allMarks = new Set([...regCounts.keys(), ...choiceCounts.keys()]);
+    for (const m of allMarks) {
+      const needed = Math.max(regCounts.get(m) || 0, choiceCounts.get(m) || 0);
+      for (let k = 0; k < needed; k++) unitMarksList.push(m);
     }
     if (unitMarksList.length === 0 && Array.isArray(cw.preferredMarks)) {
       cw.preferredMarks.map(Number).filter(n => Number.isFinite(n) && n > 0).forEach(m => unitMarksList.push(m));
@@ -1070,14 +1097,17 @@ export const generateBlueprintTemplate = (
     for (const [suId, marks] of Object.entries(unitSubUnitPrefs)) {
       remainingSubUnitPrefs[suId] = [...marks];
     }
+    const unitChoicePrefs = subUnitChoicePrefMap.get(alloc.unit.unitNumber) || {};
     
     orderedTokens.forEach(token => {
       let subUnitId = 'general';
+      let selectionSource: 'user' | 'system' = 'system';
       if (shuffledSubUnits.length > 0) {
         const preferredCandidates = shuffledSubUnits.filter(su =>
           remainingSubUnitPrefs[su.id]?.includes(token.mark)
         );
         if (preferredCandidates.length > 0) {
+          selectionSource = 'user';
           subUnitId = preferredCandidates[0].id;
           let minPrefMarks = subUnitMarkDeficits[subUnitId] || 0;
           for (const su of preferredCandidates) {
@@ -1092,10 +1122,14 @@ export const generateBlueprintTemplate = (
             remainingSubUnitPrefs[subUnitId].splice(idxToRemove, 1);
           }
         } else {
-          subUnitId = shuffledSubUnits[0].id;
+          const nonChoiceSubUnits = shuffledSubUnits.filter(
+            su => !(unitChoicePrefs[su.id] || []).includes(token.mark)
+          );
+          const candidatePool = nonChoiceSubUnits.length > 0 ? nonChoiceSubUnits : shuffledSubUnits;
+          subUnitId = candidatePool[0].id;
           let minMarks = subUnitMarkDeficits[subUnitId] || 0;
 
-          for (const su of shuffledSubUnits) {
+          for (const su of candidatePool) {
             const currentMarks = subUnitMarkDeficits[su.id] || 0;
             if (currentMarks < minMarks) {
               minMarks = currentMarks;
@@ -1124,6 +1158,7 @@ export const generateBlueprintTemplate = (
         itemFormat: token.mark === 1 ? ItemFormat.CRS1 : getDefaultFormat(token.mark),
         questionType: token.mark === 1 ? QuestionType.SR1 : token.mark === 2 ? QuestionType.CRS1 : token.mark === 3 ? QuestionType.CRS2 : token.mark === 4 ? QuestionType.CRS3 : QuestionType.CRL,
         hasInternalChoice: false,
+        selectionSource,
         unitIdB: undefined,
         subUnitIdB: undefined,
         cognitiveProcessB: cp,
@@ -1173,28 +1208,67 @@ export const generateBlueprintTemplate = (
     const requiredORCount = Math.min(s.optionCount || 0, sectionItems.length);
     if (requiredORCount <= 0) return;
 
-    const preferredPool = shuffle(sectionItems).filter(
+    const userChosen: { item: BlueprintItem; choiceSubUnitId: string }[] = [];
+    for (const [unitNum, choiceMap] of subUnitChoicePrefMap.entries()) {
+      const unitObj = unitAllocation.find(a => a.unit.unitNumber === unitNum)?.unit;
+      if (!unitObj) continue;
+      for (const [choiceSuId, marks] of Object.entries(choiceMap)) {
+        for (const m of marks) {
+          if (m !== s.marks || userChosen.length >= requiredORCount) continue;
+          const usedIds = new Set(userChosen.map(u => u.item.id));
+          const candidates = sectionItems.filter(
+            it => it.unitId === unitObj.id && !it.hasInternalChoice && !usedIds.has(it.id)
+          );
+          if (candidates.length === 0) continue;
+          const picked =
+            candidates.find(it => it.subUnitId !== choiceSuId && it.selectionSource === 'user') ||
+            candidates.find(it => it.subUnitId !== choiceSuId) ||
+            candidates[0];
+          userChosen.push({ item: picked, choiceSubUnitId: choiceSuId });
+        }
+      }
+    }
+
+    userChosen.forEach(({ item, choiceSubUnitId }) => {
+      applyInternalChoiceMetadata(item);
+      item.subUnitIdB = choiceSubUnitId;
+      item.choiceSelectionSource = 'user';
+      item.knowledgeLevelB = item.knowledgeLevel;
+      item.cognitiveProcessB = cpList[cpIdx % cpList.length];
+      item.itemFormatB = item.itemFormat;
+      usedOrUnitIds.add(item.unitId);
+      usedOrSubUnitIds.add(item.subUnitId);
+      if (item.subUnitIdB) usedOrSubUnitIds.add(item.subUnitIdB);
+      cpIdx++;
+    });
+
+    const remainingORCount = requiredORCount - userChosen.length;
+    if (remainingORCount <= 0) return;
+
+    const remainingSectionItems = sectionItems.filter(i => !i.hasInternalChoice);
+    const preferredPool = shuffle(remainingSectionItems).filter(
       item => !usedOrUnitIds.has(item.unitId) && !usedOrSubUnitIds.has(item.subUnitId)
     );
     const chosen: BlueprintItem[] = [];
     if (preferredPool.length > 0) {
-      chosen.push(...selectInternalChoiceCandidates(preferredPool, requiredORCount, weightByUnitId));
+      chosen.push(...selectInternalChoiceCandidates(preferredPool, remainingORCount, weightByUnitId));
     }
-    if (chosen.length < requiredORCount) {
+    if (chosen.length < remainingORCount) {
       const chosenIds = new Set(chosen.map(c => c.id));
-      const secondaryPool = shuffle(sectionItems).filter(
+      const secondaryPool = shuffle(remainingSectionItems).filter(
         item => !chosenIds.has(item.id) && !usedOrSubUnitIds.has(item.subUnitId)
       );
-      chosen.push(...selectInternalChoiceCandidates(secondaryPool, requiredORCount - chosen.length, weightByUnitId));
+      chosen.push(...selectInternalChoiceCandidates(secondaryPool, remainingORCount - chosen.length, weightByUnitId));
     }
-    if (chosen.length < requiredORCount) {
+    if (chosen.length < remainingORCount) {
       const chosenIds = new Set(chosen.map(c => c.id));
-      const fallbackPool = shuffle(sectionItems).filter(item => !chosenIds.has(item.id));
-      chosen.push(...selectInternalChoiceCandidates(fallbackPool, requiredORCount - chosen.length, weightByUnitId));
+      const fallbackPool = shuffle(remainingSectionItems).filter(item => !chosenIds.has(item.id));
+      chosen.push(...selectInternalChoiceCandidates(fallbackPool, remainingORCount - chosen.length, weightByUnitId));
     }
 
     chosen.forEach(item => {
       applyInternalChoiceMetadata(item);
+      item.choiceSelectionSource = 'system';
       const unit = unitAllocation.find(allocation => allocation.unit.id === item.unitId)?.unit;
       const otherSubUnits = shuffle((unit?.subUnits || []).filter(su => su.id !== item.subUnitId));
       const freshSubUnit = otherSubUnits.find(su => !usedOrSubUnitIds.has(su.id));

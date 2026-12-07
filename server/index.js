@@ -1730,12 +1730,19 @@ app.post('/blueprints', auth, async (req, res, next) => {
     if (existing) {
       // Always preserve the original ownerId on updates (never allow re-assignment via save)
       bpData.ownerId = existing.ownerId;
+      if (bpData.isBlueprintSaved === undefined && existing.isBlueprintSaved) {
+        bpData.isBlueprintSaved = true;
+      }
     } else if ((req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER') && req.body.isAdminAssigned && req.body.ownerId) {
       // Admin assigning a blueprint to a specific teacher: trust the ownerId from the body
       bpData.ownerId = req.body.ownerId;
     } else {
       // Default: new blueprint created by the requesting user themselves
       bpData.ownerId = req.user.id;
+    }
+
+    if (bpData.isConfirmed || bpData.isQuestionsSaved) {
+      bpData.isBlueprintSaved = true;
     }
 
     bpData.updatedAt = new Date().toISOString();
@@ -1785,6 +1792,16 @@ app.delete('/blueprints/:id', auth, async (req, res, next) => {
 });
 
 // 5. Sharing
+app.get('/share-users', auth, async (req, res, next) => {
+  try {
+    const users = await User.find(
+      { role: { $ne: 'ADMIN' }, status: { $ne: 'blocked' } },
+      { id: 1, name: 1, username: 1, role: 1, schoolName: 1, _id: 0 }
+    ).lean();
+    res.json(users);
+  } catch (err) { next(err); }
+});
+
 app.post('/share', auth, async (req, res, next) => {
   try {
     const s = new SharedBlueprint(req.body);

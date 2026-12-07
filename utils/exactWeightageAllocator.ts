@@ -81,7 +81,7 @@ const shuffle = <T,>(values: T[]): T[] => {
 const keyFor = (tokens: AllocationToken[]) => tokens.map(t => `${t.sectionId}:${t.mark}`).sort().join(',');
 
 /** Exact bounded subset search. Tokens are never split or duplicated. */
-export function allocateExactWeightage(tokens: AllocationToken[], units: AllocationUnit[], cycleKey: string): ExactAllocation[] | null {
+export function allocateExactWeightage(tokens: AllocationToken[], units: AllocationUnit[], cycleKey: string, deterministic = false): ExactAllocation[] | null {
   if (units.some(u => !Number.isInteger(u.target) || u.target < 0) ||
       units.reduce((sum, u) => sum + u.target, 0) !== tokens.reduce((sum, t) => sum + t.mark, 0)) return null;
   const ordered = [...tokens].sort((a, b) => b.mark - a.mark);
@@ -94,15 +94,18 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
     }
     return counts;
   });
-  const seen = usedSignatures.get(cycleKey) || new Set<string>();
+  const seen = deterministic ? new Set<string>() : (usedSignatures.get(cycleKey) || new Set<string>());
   let answer: ExactAllocation[] | null = null;
   const visit = (idx: number, minUnitIdx: number): boolean => {
     if (idx === ordered.length) {
       if (deficits.some(d => d !== 0)) return false;
       const signature = buckets.map(keyFor).join('|');
-      if (seen.has(signature)) return false;
+      if (!deterministic && seen.has(signature)) return false;
       answer = buckets.map((items, i) => ({ unitId: units[i].id, tokens: [...items] }));
-      seen.add(signature); usedSignatures.set(cycleKey, seen);
+      if (!deterministic) {
+        seen.add(signature);
+        usedSignatures.set(cycleKey, seen);
+      }
       return true;
     }
     const token = ordered[idx];
@@ -116,12 +119,10 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
     const matching = units
       .map((_, n) => n)
       .filter(n => n >= minUnitIdx && deficits[n] >= token.mark);
-    const preferred = shuffle(
-      matching.filter(n => (remainingPrefs[n].get(token.mark) || 0) > 0)
-    );
-    const others = shuffle(
-      matching.filter(n => (remainingPrefs[n].get(token.mark) || 0) === 0)
-    );
+    const prefMatching = matching.filter(n => (remainingPrefs[n].get(token.mark) || 0) > 0);
+    const otherMatching = matching.filter(n => (remainingPrefs[n].get(token.mark) || 0) === 0);
+    const preferred = deterministic ? prefMatching : shuffle(prefMatching);
+    const others = deterministic ? otherMatching : shuffle(otherMatching);
     const candidates = [...preferred, ...others];
     for (const i of candidates) {
       const prevPrefCount = remainingPrefs[i].get(token.mark) || 0;
@@ -134,6 +135,7 @@ export function allocateExactWeightage(tokens: AllocationToken[], units: Allocat
     return false;
   };
   if (visit(0, 0)) return answer;
+  if (deterministic) return null;
   // Every exact partition was exhausted; start a fresh randomized cycle.
   seen.clear();
   return visit(0, 0) ? answer : null;
@@ -149,12 +151,14 @@ export function resetAllocationHistory(): void { usedSignatures.clear(); }
 export function allocateWithRoundedFallback(
   tokens: AllocationToken[],
   roundedTargets: RoundedUnitTarget[],
-  cycleKey: string
+  cycleKey: string,
+  deterministic = false
 ): ExactAllocation[] | null {
   const primary = allocateExactWeightage(
     tokens,
     roundedTargets.map(u => ({ id: u.id, target: u.roundedTarget, preferredMarks: u.preferredMarks })),
-    cycleKey
+    cycleKey,
+    deterministic
   );
   if (primary) return primary;
 
@@ -193,7 +197,8 @@ export function allocateWithRoundedFallback(
     const attempt = allocateExactWeightage(
       tokens,
       roundedTargets.map((u, idx) => ({ id: u.id, target: cand.targets[idx], preferredMarks: u.preferredMarks })),
-      `${cycleKey}|alt:${cand.targets.join(',')}`
+      `${cycleKey}|alt:${cand.targets.join(',')}`,
+      deterministic
     );
     if (attempt) return attempt;
   }

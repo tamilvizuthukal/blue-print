@@ -1759,6 +1759,14 @@ const ItemCard: React.FC<ItemCardProps> = ({
         }}
         style={{ touchAction: 'manipulation', WebkitUserSelect: 'none', userSelect: 'none' }}
         className={`pb-1.5 pt-1 px-1 lg:p-1.5 rounded-md border shadow-xs w-full min-w-0 relative transition-all overflow-hidden select-none group/item ${markColor} ${
+          renderAsOptionB
+            ? 'border-l-4 border-l-amber-500'
+            : item.selectionSource === 'user'
+            ? 'border-l-4 border-l-emerald-600'
+            : item.selectionSource === 'system'
+            ? 'border-l-4 border-l-indigo-600'
+            : ''
+        } ${
           !readOnly ? 'hover:shadow-md cursor-pointer active:scale-[0.98]' : 'cursor-default'
         } ${isActive ? 'ring-2 ring-indigo-500 shadow-sm' : ''} ${isDragging ? 'opacity-35 ring-2 ring-indigo-500 scale-95' : ''}`}
       >
@@ -1801,10 +1809,10 @@ const ItemCard: React.FC<ItemCardProps> = ({
               </span>
             )}
             {item.hasInternalChoice && !renderAsOptionB && (
-              <span className="bg-purple-600 text-white px-0.5 rounded text-[7px] font-bold shrink-0 leading-tight">அ</span>
+              <span className="bg-amber-600 text-white px-0.5 rounded text-[7px] font-bold shrink-0 leading-tight" title="இன்டர்னல் சாய்ஸ் (Option அ)">அ</span>
             )}
             {renderAsOptionB && (
-              <span className="bg-fuchsia-600 text-white px-0.5 rounded text-[7px] font-bold shrink-0 leading-tight">ஆ</span>
+              <span className="bg-amber-500 text-white px-0.5 rounded text-[7px] font-bold shrink-0 leading-tight" title="இன்டர்னல் சாய்ஸ் (Option ஆ - OR)">ஆ</span>
             )}
           </div>
 
@@ -2698,7 +2706,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     setShowLogModal(false);
   }, [blueprint.id]);
 
-  const isBlueprintSaved = !!(blueprint.isBlueprintSaved || blueprint.isConfirmed || hasSavedLocally);
+  const isBlueprintSaved = !!(blueprint.isBlueprintSaved || blueprint.isConfirmed || blueprint.isQuestionsSaved || hasSavedLocally);
 
   // Mobile & Landscape Orientation State
   const [isMobileDevice, setIsMobileDevice] = useState(false);

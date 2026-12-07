@@ -183,6 +183,8 @@ export interface BlueprintItem {
   hasInternalChoice?: boolean; // Toggle for "Either/Or" options
   unitIdB?: string;
   subUnitIdB?: string;
+  selectionSource?: 'user' | 'system';
+  choiceSelectionSource?: 'user' | 'system';
   questionTextB?: string; // For Option B
   answerTextB?: string;   // For Option B
   structuredAnswers?: AnswerMark[]; // New structured answer field
@@ -368,6 +370,7 @@ export interface UnitWeightage {
   maxPercentage?: number;
   preferredMarks?: number[]; // Preferred question marks (e.g. [3, 5, 6]) for this unit
   preferredSubUnitMarks?: Record<string, number[]>; // Sub-unit ID -> preferred marks (e.g. { su1: [6] })
+  preferredChoiceSubUnitMarks?: Record<string, number[]>; // Sub-unit ID -> preferred internal choice (OR) marks
 }
 
 export interface ExamConfiguration {

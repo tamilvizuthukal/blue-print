@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Users, Share2, Check, Trash2, Loader2 } from 'lucide-react';
 import { User, Blueprint } from '../types';
-import { getUsers, shareBlueprint, removeShare, getSharedWithUsers } from '../services/db';
+import { getShareableUsers, shareBlueprint, removeShare, getSharedWithUsers } from '../services/db';
 
 interface BlueprintSharingModalProps {
     blueprint: Blueprint;
@@ -31,7 +31,7 @@ const BlueprintSharingModal: React.FC<BlueprintSharingModalProps> = ({
         setLoading(true);
         try {
             const [users, shared] = await Promise.all([
-                getUsers(),
+                getShareableUsers(),
                 getSharedWithUsers(blueprint.id)
             ]);
             
@@ -92,8 +92,8 @@ const BlueprintSharingModal: React.FC<BlueprintSharingModalProps> = ({
 
     const filteredUsers = allUsers.filter(u =>
         !sharedUsers.some(su => su.id === u.id) &&
-        (u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            u.username.toLowerCase().includes(searchTerm.toLowerCase()))
+        ((u.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+            (u.username || '').toLowerCase().includes(searchTerm.toLowerCase()))
     );
 
     return (
