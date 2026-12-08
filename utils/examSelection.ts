@@ -22,7 +22,7 @@ export const getDefaultExamSelection = (date = new Date()): DefaultExamSelection
 };
 
 export const normalizeAcademicYear = (academicYear: string) =>
-    academicYear.replace(/^(\d{4})-(\d{2}|\d{4})$/, (_match, start: string, end: string) => `${start}-${end.slice(-2)}`);
+    String(academicYear || '').trim().replace(/^(\d{4})-(\d{2}|\d{4})$/, (_match, start: string, end: string) => `${start}-${end.slice(-2)}`);
 
 export const getExamSelectionKey = (examTerm: string, academicYear: string) =>
-    `${examTerm}|${normalizeAcademicYear(academicYear)}`;
+    `${String(examTerm || '').trim()}|${normalizeAcademicYear(academicYear)}`;

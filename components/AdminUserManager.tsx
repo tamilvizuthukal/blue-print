@@ -1,8 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Swal from 'sweetalert2';
 import {
-    Trash2, Plus, Edit2, Eye, EyeOff, Shield, ShieldOff, X
+    Trash2, Plus, Edit2, Eye, EyeOff, Shield, ShieldOff, X, Search, Users
 } from 'lucide-react';
 import {
     User, Role
@@ -19,6 +19,9 @@ const AdminUserManager = () => {
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [editingUser, setEditingUser] = useState<User | null>(null);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [roleFilter, setRoleFilter] = useState<'ALL' | 'USER' | 'ADMIN'>('ALL');
+    const [statusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'blocked'>('ALL');
     const [formData, setFormData] = useState<Partial<User>>({
         username: '',
         password: '',
@@ -144,24 +147,97 @@ const AdminUserManager = () => {
         });
     };
 
+    const filteredUsers = useMemo(() => {
+        const q = searchTerm.trim().toLowerCase();
+        return userList.filter(u => {
+            if (roleFilter === 'USER' && u.role !== Role.USER) return false;
+            if (roleFilter === 'ADMIN' && u.role !== Role.ADMIN && u.role !== Role.WEBMASTER) return false;
+            const st = u.status || 'active';
+            if (statusFilter !== 'ALL' && st !== statusFilter) return false;
+            if (!q) return true;
+            return (
+                (u.name || '').toLowerCase().includes(q) ||
+                (u.username || '').toLowerCase().includes(q) ||
+                (u.email || '').toLowerCase().includes(q) ||
+                (u.schoolName || '').toLowerCase().includes(q)
+            );
+        });
+    }, [userList, searchTerm, roleFilter, statusFilter]);
+
+    const activeCount = useMemo(() => userList.filter(u => (u.status || 'active') === 'active').length, [userList]);
+    const blockedCount = useMemo(() => userList.filter(u => u.status === 'blocked').length, [userList]);
+
     return (
-        <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-gray-100 pb-0">
-                <div>
-                    <h2 className="text-3xl font-bold text-gray-900 font-display tracking-tight">User Management</h2>
-                    <p className="text-gray-500 mt-1 font-medium italic">Control access and roles for the blueprint system.</p>
+        <div className="space-y-4 sm:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* Native App Header */}
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center shadow-md shadow-indigo-100 shrink-0">
+                            <Users size={21} />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight truncate">User Management</h2>
+                            <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate">Control access, roles & accounts</p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setEditingUser(null);
+                            setFormData({ username: '', password: '', name: '', email: '', pen: '', schoolName: '', schoolCode: '', basicPay: 0, role: Role.USER, status: 'active' });
+                            setIsFormOpen(true);
+                        }}
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-sm shadow-indigo-100 transition-all flex items-center gap-1.5 active:scale-95 shrink-0 cursor-pointer"
+                    >
+                        <Plus size={17} />
+                        <span>New User</span>
+                    </button>
                 </div>
-                <button
-                    onClick={() => {
-                        setEditingUser(null);
-                        setFormData({ username: '', password: '', name: '', email: '', pen: '', schoolName: '', schoolCode: '', basicPay: 0, role: Role.USER });
-                        setIsFormOpen(true);
-                    }}
-                    className="w-full sm:w-auto bg-blue-600 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all flex items-center justify-center gap-2 active:scale-95"
-                >
-                    <Plus size={20} />
-                    <span>Create New User</span>
-                </button>
+
+                {/* Search + Filter Pills */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t border-slate-100">
+                    <div className="relative flex-1 min-w-0">
+                        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                        <input
+                            type="text"
+                            value={searchTerm}
+                            onChange={e => setSearchTerm(e.target.value)}
+                            placeholder="Search name, username, email, school..."
+                            className="w-full h-10 pl-10 pr-4 rounded-2xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition-all"
+                        />
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0">
+                        <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50 shrink-0">
+                            {(['ALL', 'USER', 'ADMIN'] as const).map(r => (
+                                <button
+                                    key={r}
+                                    type="button"
+                                    onClick={() => setRoleFilter(r)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                                        roleFilter === r ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500 hover:text-slate-700'
+                                    }`}
+                                >
+                                    {r === 'ALL' ? `All (${userList.length})` : r === 'USER' ? 'Teachers' : 'Admins'}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50 shrink-0">
+                            {(['ALL', 'active', 'blocked'] as const).map(st => (
+                                <button
+                                    key={st}
+                                    type="button"
+                                    onClick={() => setStatusFilter(st)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                                        statusFilter === st ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-700'
+                                    }`}
+                                >
+                                    {st === 'ALL' ? 'All Status' : st === 'active' ? `Active (${activeCount})` : `Blocked (${blockedCount})`}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
             </div>
 
             {isFormOpen && (
@@ -356,47 +432,47 @@ const AdminUserManager = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-50">
-                                    {userList.map(u => (
+                                    {filteredUsers.map(u => (
                                         <tr key={u.id} className="hover:bg-blue-50/30 transition-colors group">
-                                            <td className="p-5">
+                                            <td className="p-4">
                                                 <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm shadow-md shadow-blue-100 group-hover:scale-110 transition-transform">
-                                                        {u.name.charAt(0)}
+                                                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center text-white font-bold text-sm shadow-xs shrink-0">
+                                                        {(u.name || 'U').charAt(0).toUpperCase()}
                                                     </div>
-                                                    <div>
-                                                        <div className="font-bold text-gray-900 font-display">{u.name}</div>
-                                                        <div className="text-[11px] text-gray-400 font-medium italic">{u.email || 'No email associated'}</div>
+                                                    <div className="min-w-0">
+                                                        <div className="font-bold text-slate-900 text-sm truncate">{u.name}</div>
+                                                        <div className="text-[11px] text-slate-400 font-medium truncate">{u.email || u.schoolName || 'No email'}</div>
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td className="p-5 text-gray-600 font-mono text-xs font-bold">{u.username}</td>
-                                            <td className="p-5">
-                                                <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider ${(u.role === Role.ADMIN || u.role === Role.WEBMASTER) ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>
+                                            <td className="p-4 text-slate-700 font-mono text-xs font-bold">{u.username}</td>
+                                            <td className="p-4">
+                                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${(u.role === Role.ADMIN || u.role === Role.WEBMASTER) ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'}`}>
                                                     {u.role}
                                                 </span>
                                             </td>
-                                            <td className="p-5 text-center">
-                                                <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider ${u.status === 'blocked' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
+                                            <td className="p-4 text-center">
+                                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${u.status === 'blocked' ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700'}`}>
                                                     {u.status || 'active'}
                                                 </span>
                                             </td>
-                                            <td className="p-5">
-                                                <div className="flex justify-end gap-2">
+                                            <td className="p-4">
+                                                <div className="flex justify-end gap-1.5">
                                                     {u.username !== 'admin' && (
                                                         <button 
                                                             onClick={() => toggleStatus(u)} 
-                                                            className={`p-2 rounded-xl transition-all ${u.status === 'blocked' ? 'text-green-400 hover:text-green-600 hover:bg-green-50' : 'text-orange-400 hover:text-orange-600 hover:bg-orange-50'}`} 
+                                                            className={`p-2 rounded-xl transition-all cursor-pointer ${u.status === 'blocked' ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-amber-600 bg-amber-50 hover:bg-amber-100'}`} 
                                                             title={u.status === 'blocked' ? "Activate User" : "Block User"}
                                                         >
-                                                            {u.status === 'blocked' ? <Shield size={18} /> : <ShieldOff size={18} />}
+                                                            {u.status === 'blocked' ? <Shield size={16} /> : <ShieldOff size={16} />}
                                                         </button>
                                                     )}
-                                                    <button onClick={() => handleEdit(u)} className="p-2 text-blue-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all" title="Edit User">
-                                                        <Edit2 size={18} />
+                                                    <button onClick={() => handleEdit(u)} className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-xl transition-all cursor-pointer" title="Edit User">
+                                                        <Edit2 size={16} />
                                                     </button>
                                                     {u.username !== 'admin' && (
-                                                        <button onClick={() => handleDelete(u.id)} className="p-2 text-red-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all" title="Delete User">
-                                                            <Trash2 size={18} />
+                                                        <button onClick={() => handleDelete(u.id)} className="p-2 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-all cursor-pointer" title="Delete User">
+                                                            <Trash2 size={16} />
                                                         </button>
                                                     )}
                                                 </div>
@@ -407,53 +483,49 @@ const AdminUserManager = () => {
                             </table>
                         </div>
 
-                        {/* Mobile Card View */}
-                        <div className="md:hidden divide-y divide-gray-50">
-                            {userList.map(u => (
-                                <div key={u.id} className="p-5 space-y-4 hover:bg-blue-50/20 transition-colors">
-                                    <div className="flex justify-between items-start">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">
-                                                {u.name.charAt(0)}
-                                            </div>
-                                            <div>
-                                                <div className="font-bold text-gray-900 font-display">{u.name}</div>
-                                                <div className="text-[11px] text-gray-400">{u.email || 'No email provided'}</div>
-                                            </div>
+                        {/* Mobile Native App Card List */}
+                        <div className="md:hidden divide-y divide-slate-100">
+                            {filteredUsers.map(u => (
+                                <div key={u.id} className="p-3.5 flex items-center justify-between gap-3 active:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white font-black text-base shadow-xs shrink-0">
+                                            {(u.name || 'U').charAt(0).toUpperCase()}
                                         </div>
-                                        <div className="flex flex-col items-end gap-1">
-                                            <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${(u.role === Role.ADMIN || u.role === Role.WEBMASTER) ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>
-                                                {u.role}
-                                            </span>
-                                            <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${u.status === 'blocked' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
-                                                {u.status || 'active'}
-                                            </span>
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <span className="font-extrabold text-slate-900 text-sm truncate">{u.name}</span>
+                                                <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase ${(u.role === Role.ADMIN || u.role === Role.WEBMASTER) ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                                                    {u.role}
+                                                </span>
+                                                {u.status === 'blocked' && (
+                                                    <span className="px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase bg-rose-100 text-rose-700">
+                                                        Blocked
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                                @{u.username}{u.email ? ` · ${u.email}` : ''}
+                                            </div>
                                         </div>
                                     </div>
-
-                                    <div className="flex justify-between items-center pt-2">
-                                        <div className="text-gray-600">
-                                            <span className="text-[9px] font-black text-gray-300 uppercase tracking-widest block mb-0.5">Username</span>
-                                            <span className="font-mono text-sm font-bold text-gray-500">{u.username}</span>
-                                        </div>
-                                        <div className="flex gap-2">
-                                            {u.username !== 'admin' && (
-                                                <button 
-                                                    onClick={() => toggleStatus(u)} 
-                                                    className={`p-2.5 rounded-xl ${u.status === 'blocked' ? 'text-green-500 bg-green-50' : 'text-orange-500 bg-orange-50'}`}
-                                                >
-                                                    {u.status === 'blocked' ? <Shield size={18} /> : <ShieldOff size={18} />}
-                                                </button>
-                                            )}
-                                            <button onClick={() => handleEdit(u)} className="p-2.5 text-blue-500 bg-blue-50 rounded-xl">
-                                                <Edit2 size={18} />
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        {u.username !== 'admin' && (
+                                            <button 
+                                                onClick={() => toggleStatus(u)} 
+                                                className={`w-9 h-9 flex items-center justify-center rounded-xl active:scale-95 transition ${u.status === 'blocked' ? 'text-emerald-600 bg-emerald-50' : 'text-amber-600 bg-amber-50'}`}
+                                                aria-label={u.status === 'blocked' ? "Activate User" : "Block User"}
+                                            >
+                                                {u.status === 'blocked' ? <Shield size={16} /> : <ShieldOff size={16} />}
                                             </button>
-                                            {u.username !== 'admin' && (
-                                                <button onClick={() => handleDelete(u.id)} className="p-2.5 text-red-500 bg-red-50 rounded-xl">
-                                                    <Trash2 size={18} />
-                                                </button>
-                                            )}
-                                        </div>
+                                        )}
+                                        <button onClick={() => handleEdit(u)} className="w-9 h-9 flex items-center justify-center text-blue-600 bg-blue-50 rounded-xl active:scale-95 transition" aria-label="Edit User">
+                                            <Edit2 size={16} />
+                                        </button>
+                                        {u.username !== 'admin' && (
+                                            <button onClick={() => handleDelete(u.id)} className="w-9 h-9 flex items-center justify-center text-rose-600 bg-rose-50 rounded-xl active:scale-95 transition" aria-label="Delete User">
+                                                <Trash2 size={16} />
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             ))}
@@ -462,9 +534,9 @@ const AdminUserManager = () => {
                 )}
             </div>
 
-            {userList.length === 0 && !isFormOpen && (
-                <div className="py-20 text-center ap-card border-dashed border-2 flex flex-col items-center gap-4">
-                    <p className="text-gray-400 font-medium italic">No users registered in the system.</p>
+            {!loading && filteredUsers.length === 0 && !isFormOpen && (
+                <div className="py-14 text-center ap-card border-dashed border-2 flex flex-col items-center gap-2">
+                    <p className="text-slate-400 text-sm font-semibold">No matching users found.</p>
                 </div>
             )}
         </div>

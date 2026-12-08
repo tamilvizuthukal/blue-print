@@ -1,0 +1,62 @@
+[
+  {
+    "id": "8_at",
+    "classLevel": "8",
+    "subject": "Tamil AT",
+    "title": "தமிழ் (AT) - வகுப்பு 8",
+    "subtitle": "கேரளப் பாடநூல் · பகுதி 1 & 2 (ஒருங்கிணைக்கப்பட்டது)",
+    "unitCount": 6,
+    "lessonCount": 54,
+    "glossaryCount": 118
+  },
+  {
+    "id": "8_bt",
+    "classLevel": "8",
+    "subject": "Tamil BT",
+    "title": "தமிழ் (BT) - வகுப்பு 8",
+    "subtitle": "கேரளப் பாடநூல் · அடிப்படைத் தமிழ்",
+    "unitCount": 3,
+    "lessonCount": 27,
+    "glossaryCount": 76
+  },
+  {
+    "id": "9_at",
+    "classLevel": "9",
+    "subject": "Tamil AT",
+    "title": "தமிழ் (AT) - வகுப்பு 9",
+    "subtitle": "கேரளப் பாடநூல் · பகுதி 1 & 2 (ஒருங்கிணைக்கப்பட்டது)",
+    "unitCount": 6,
+    "lessonCount": 50,
+    "glossaryCount": 98
+  },
+  {
+    "id": "9_bt",
+    "classLevel": "9",
+    "subject": "Tamil BT",
+    "title": "தமிழ் (BT) - வகுப்பு 9",
+    "subtitle": "கேரளப் பாடநூல் · அடிப்படைத் தமிழ்",
+    "unitCount": 3,
+    "lessonCount": 27,
+    "glossaryCount": 72
+  },
+  {
+    "id": "10_at",
+    "classLevel": "10",
+    "subject": "Tamil AT",
+    "title": "தமிழ் (AT) - வகுப்பு 10",
+    "subtitle": "கேரளப் பாடநூல் · பகுதி 1 & 2 (ஒருங்கிணைக்கப்பட்டது)",
+    "unitCount": 5,
+    "lessonCount": 45,
+    "glossaryCount": 99
+  },
+  {
+    "id": "10_bt",
+    "classLevel": "10",
+    "subject": "Tamil BT",
+    "title": "தமிழ் (BT) - வகுப்பு 10",
+    "subtitle": "கேரளப் பாடநூல் · அடிப்படைத் தமிழ்",
+    "unitCount": 3,
+    "lessonCount": 27,
+    "glossaryCount": 88
+  }
+]

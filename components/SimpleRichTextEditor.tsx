@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Plus, Trash2, ListChecks, Sparkles, ClipboardPaste, AlignLeft, AlignCenter, AlignRight, Type, Maximize, Settings } from 'lucide-react';
+import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Plus, Trash2, ListChecks, Sparkles, ClipboardPaste, AlignLeft, AlignCenter, AlignRight, Type, Maximize, Settings, IndentIncrease, IndentDecrease, RemoveFormatting } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
 import { runSpellCheck, SpellCheckIssue, improveAIText } from '../services/db';
@@ -735,9 +735,26 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 <div className={`w-px h-5 mx-1 ${isDarkMode ? 'bg-slate-700' : 'bg-slate-200'}`}></div>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertUnorderedList'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Bullet List"><List size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertOrderedList'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Numbered List"><ListOrdered size={14} /></button>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('indent'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Indent"><IndentIncrease size={14} /></button>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('outdent'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Outdent"><IndentDecrease size={14} /></button>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertHTML', '\u00a0\u00a0\u00a0\u00a0'); }} className={`px-2 py-1.5 rounded-xl text-[11px] font-bold transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Tab Space">⇥ Tab</button>
                 <div className={`w-px h-5 mx-1 ${isDarkMode ? 'bg-slate-700' : 'bg-slate-200'}`}></div>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); handleImageUpload(); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Image"><Image size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); handleInsertTable(); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Table"><TableIcon size={14} /></button>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('removeFormat'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Clear Formatting"><RemoveFormatting size={14} /></button>
+                {!isAnswerTab && (
+                    <button
+                        type="button"
+                        onMouseDown={(e) => {
+                            e.preventDefault();
+                            exec('insertHTML', '<p>கூற்று : &nbsp;</p><p>காரணம் : &nbsp;</p>');
+                        }}
+                        className={`px-2 py-1.5 rounded-xl text-[10px] font-bold border transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'border-indigo-700 bg-indigo-950/60 text-indigo-300 hover:bg-indigo-900/60' : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
+                        title="Insert கூற்று / காரணம் template"
+                    >
+                        + கூற்று / காரணம்
+                    </button>
+                )}
                 
                 {showAIAnalysisButton && !hideAIButtons && (
                     <div className="ai-analysis-btn-wrapper">
@@ -792,7 +809,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 value={value}
                 onChange={onChange}
                 placeholder={placeholder}
-                className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-6' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-sm prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
+                className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-5' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-[12px] font-['TAU-Paalai',serif] prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
                 onKeyDown={handleKeyDown}
                 onContextMenu={handleContextMenu}
                 onPaste={handlePaste}

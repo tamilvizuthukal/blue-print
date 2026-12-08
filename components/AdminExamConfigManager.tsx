@@ -347,64 +347,67 @@ const AdminExamConfigManager = () => {
                                                                 {pct}%
                                                             </span>
                                                         </div>
-                                                        <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-gray-500">
-                                                            <span className="font-semibold">Min:</span>
-                                                            <input
-                                                                type="number"
-                                                                min="0"
-                                                                max="100"
-                                                                step="any"
-                                                                placeholder="0"
-                                                                value={getInputDisplayValue(idx, 'minPercentage', w.minPercentage)}
-                                                                onChange={(e) => handleNumericDraftChange(idx, 'minPercentage', e.target.value)}
-                                                                onBlur={() => clearInputDraft(idx, 'minPercentage')}
-                                                                className="w-12 rounded-lg border border-gray-200 bg-white/90 px-1.5 py-0.5 text-center font-bold text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                                                aria-label={`Unit ${w.unitNumber} Min Percentage`}
-                                                            />
-                                                            <span>%</span>
-                                                            <span className="font-semibold ml-1">Max:</span>
-                                                            <input
-                                                                type="number"
-                                                                min="0"
-                                                                max="100"
-                                                                step="any"
-                                                                placeholder="100"
-                                                                value={getInputDisplayValue(idx, 'maxPercentage', w.maxPercentage)}
-                                                                onChange={(e) => handleNumericDraftChange(idx, 'maxPercentage', e.target.value)}
-                                                                onBlur={() => clearInputDraft(idx, 'maxPercentage')}
-                                                                className="w-12 rounded-lg border border-gray-200 bg-white/90 px-1.5 py-0.5 text-center font-bold text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                                                aria-label={`Unit ${w.unitNumber} Max Percentage`}
-                                                            />
-                                                            <span>%</span>
-                                                        </div>
                                                     </div>
 
                                                     {/* Right Side: Compact % Input + Red Delete Button */}
                                                     <div className="flex items-center gap-1.5 shrink-0">
-                                                        <div className="relative">
+                                                        <div className="flex items-center bg-white/90 border border-gray-200 rounded-lg px-1.5 py-0.5 h-7 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition-all">
                                                             <input
                                                                 type="number"
                                                                 min="0"
                                                                 max="100"
                                                                 step="any"
                                                                 placeholder="0"
-                                                                className="bg-white/90 border border-gray-200 rounded-xl py-1.5 pl-2 pr-5 w-16 text-center font-black text-sm text-gray-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                className="bg-transparent !w-8 !h-5 !min-h-0 !p-0 text-center font-black text-xs text-gray-800 outline-none font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                                 value={getInputDisplayValue(idx, 'percentage', w.percentage)}
                                                                 onChange={(e) => handleNumericDraftChange(idx, 'percentage', e.target.value)}
                                                                 onBlur={() => clearInputDraft(idx, 'percentage')}
+                                                                aria-label={`Unit ${w.unitNumber} Percentage`}
                                                             />
-                                                            <span className="absolute right-2 top-1/2 -translate-y-1/2 font-black text-gray-400 text-[11px] pointer-events-none">%</span>
+                                                            <span className="font-black text-gray-400 text-[10px] select-none">%</span>
                                                         </div>
 
                                                         <button
                                                             onClick={() => removeWeightage(idx)}
-                                                            className="w-8 h-8 flex items-center justify-center rounded-xl bg-red-50 text-red-500 border border-red-100 hover:bg-red-500 hover:text-white hover:border-red-500 active:scale-95 transition-all shrink-0"
+                                                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-red-50 text-red-500 border border-red-100 hover:bg-red-500 hover:text-white hover:border-red-500 active:scale-95 transition-all shrink-0"
                                                             title="Delete Rule"
                                                             aria-label="Delete Rule"
                                                         >
-                                                            <Trash2 size={15} />
+                                                            <Trash2 size={14} />
                                                         </button>
                                                     </div>
+                                                </div>
+
+                                                {/* Bottom Row: Compact Min / Max Range */}
+                                                <div className="mt-2.5 pt-2 border-t border-gray-100 pl-1.5 flex items-center gap-2 text-[10px] text-gray-500">
+                                                    <span className="font-semibold">Min:</span>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        step="any"
+                                                        placeholder="0"
+                                                        value={getInputDisplayValue(idx, 'minPercentage', w.minPercentage)}
+                                                        onChange={(e) => handleNumericDraftChange(idx, 'minPercentage', e.target.value)}
+                                                        onBlur={() => clearInputDraft(idx, 'minPercentage')}
+                                                        className="!w-10 !h-6 !min-h-0 !py-0 !px-1 rounded-md border border-gray-200 bg-white/90 text-center font-bold text-[11px] text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        aria-label={`Unit ${w.unitNumber} Min Percentage`}
+                                                    />
+                                                    <span>%</span>
+                                                    <span className="font-semibold ml-1">Max:</span>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        step="any"
+                                                        placeholder="100"
+                                                        value={getInputDisplayValue(idx, 'maxPercentage', w.maxPercentage)}
+                                                        onChange={(e) => handleNumericDraftChange(idx, 'maxPercentage', e.target.value)}
+                                                        onBlur={() => clearInputDraft(idx, 'maxPercentage')}
+                                                        className="!w-10 !h-6 !min-h-0 !py-0 !px-1 rounded-md border border-gray-200 bg-white/90 text-center font-bold text-[11px] text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        aria-label={`Unit ${w.unitNumber} Max Percentage`}
+                                                    />
+                                                    <span>%</span>
                                                 </div>
                                             </div>
                                         );

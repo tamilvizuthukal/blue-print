@@ -392,6 +392,16 @@ export const syncManagedExams = async (): Promise<ManagedExam[]> => {
   return list;
 };
 
+export const restoreTermExams = async (): Promise<ManagedExam[]> => {
+  const res = await fetch(`${API_URL}/managed-exams/restore-terms`, {
+    method: 'POST',
+    headers: getAuthHeaders()
+  });
+  const list: ManagedExam[] = (await handleResponse(res)) || [];
+  if (cachedDB) cachedDB = { ...cachedDB, managedExams: list };
+  return list;
+};
+
 export const toggleManagedExamActive = async (id: string, isActive?: boolean): Promise<ManagedExam> => {
   const res = await fetch(`${API_URL}/managed-exams/${encodeURIComponent(id)}/toggle`, {
     method: 'PATCH',
@@ -443,9 +453,10 @@ const normalizeExamYear = (value?: string) => {
 
 export const isBlueprintExamActive = (
   bp: Pick<Blueprint, 'examTerm' | 'academicYear' | 'isHidden'>,
-  managedExams?: ManagedExam[]
+  managedExams?: ManagedExam[],
+  options?: { includeHidden?: boolean }
 ): boolean => {
-  if (bp.isHidden) return false;
+  if (!options?.includeHidden && bp.isHidden) return false;
   const list = managedExams ?? cachedDB?.managedExams ?? [];
   if (list.length === 0) return true;
   const norm = (v?: string) => String(v || '').trim().toLowerCase();

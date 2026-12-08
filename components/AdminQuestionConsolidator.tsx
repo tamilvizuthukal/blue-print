@@ -6,6 +6,9 @@ import { Blueprint, ManagedExam, QuestionPaperType, User } from '../types';
 import { buildFullQuestionPaperHTML } from './pdfEngine';
 import { buildMeasuredQuestionPaperDocument } from '../questionPaper/questionPaperDocument';
 import type { QuestionPaperDocument } from '../questionPaper/questionPaperDocument';
+import { buildQuestionSequence } from '../questionPaper/questionSequence';
+import { buildHeaderMeta, buildIdentity } from '../questionPaper/questionRenderer';
+import { normalizeQuestionPaperLayout } from '../questionPaper/layoutTypes';
 import { getDefaultExamSelection, getExamSelectionKey, normalizeAcademicYear } from '../utils/examSelection';
 
 const removeScriptsFromHtml = (html: string) => {
@@ -25,6 +28,7 @@ const AdminQuestionConsolidator = () => {
     const [copied, setCopied] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isExportingPdf, setIsExportingPdf] = useState(false);
+    const [isExportingDocx, setIsExportingDocx] = useState(false);
     const [workingText, setWorkingText] = useState('');
     const [questionPaperLayoutDraft, setQuestionPaperLayoutDraft] = useState<Record<string, any>>({});
     const [massViewDocument, setMassViewDocument] = useState<QuestionPaperDocument | null>(null);
@@ -43,7 +47,7 @@ const AdminQuestionConsolidator = () => {
     }, [templateMenuOpen]);
 
     const activeRawBlueprints = useMemo(
-        () => rawBlueprints.filter(bp => isBlueprintExamActive(bp, managedExams)),
+        () => rawBlueprints.filter(bp => isBlueprintExamActive(bp, managedExams, { includeHidden: true })),
         [rawBlueprints, managedExams]
     );
 
@@ -486,6 +490,68 @@ const AdminQuestionConsolidator = () => {
         });
     };
 
+    const updateSectionLayout = (sectionId: string, key: string, value: number | boolean | undefined) => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => {
+            const sectionOverrides = { ...(current.sectionOverrides || {}) };
+            const nextOverride = { ...(sectionOverrides[sectionId] || {}) };
+            if (value === undefined) delete nextOverride[key];
+            else nextOverride[key] = value;
+            if (Object.keys(nextOverride).length) sectionOverrides[sectionId] = nextOverride;
+            else delete sectionOverrides[sectionId];
+            return { ...current, sectionOverrides };
+        });
+    };
+
+    const layoutSequence = useMemo(
+        () => selectedBlueprint ? buildQuestionSequence(selectedBlueprint, selectedPaperType) : null,
+        [selectedBlueprint, selectedPaperType]
+    );
+
+    const pageByBlockId = useMemo(() => {
+        const map = new Map<string, number>();
+        (massViewDocument?.pages || []).forEach(pg => {
+            pg.blocks.forEach(blk => {
+                if (blk.id) map.set(blk.id, pg.pageNumber);
+            });
+        });
+        return map;
+    }, [massViewDocument]);
+
+    const updatePageRule = (pageNumber: number, field: 'maxQuestions' | 'spacing', value: number | undefined) => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => {
+            const existingRules: Array<{ page: number; maxQuestions?: number; spacing?: number }> = Array.isArray(current.pageRules)
+                ? [...current.pageRules]
+                : [];
+            const idx = existingRules.findIndex(r => r.page === pageNumber);
+            const base = idx >= 0 ? { ...existingRules[idx] } : { page: pageNumber };
+            if (value === undefined) delete base[field];
+            else base[field] = value;
+
+            let nextRules = idx >= 0
+                ? existingRules.map((r, i) => (i === idx ? base : r))
+                : [...existingRules, base];
+            nextRules = nextRules
+                .filter(r => r.maxQuestions !== undefined || r.spacing !== undefined)
+                .sort((a, b) => a.page - b.page);
+
+            const hasMax = nextRules.some(r => r.maxQuestions !== undefined);
+            return {
+                ...current,
+                mode: hasMax ? 'manual' : (nextRules.length > 0 ? 'hybrid' : 'smart'),
+                allowManualOverflow: true,
+                pageRules: nextRules,
+            };
+        });
+    };
+
+    const resetPageRules = () => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => ({
+            ...current,
+            mode: 'smart',
+            pageRules: [],
+        }));
+    };
+
     const handleSaveQuestionLayout = async () => {
         if (!selectedBlueprint) return;
         try {
@@ -547,6 +613,83 @@ const AdminQuestionConsolidator = () => {
             Swal.fire("PDF Export Failed", error instanceof Error ? error.message : "Could not render the PDF.", "error");
         } finally {
             setIsExportingPdf(false);
+        }
+    };
+
+    const handleExportDocx = async () => {
+        if (!selectedBlueprint) return;
+        setIsExportingDocx(true);
+        Swal.fire({ title: 'Generating Word (.docx)…', text: 'Building A4 question paper in Word format.', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        try {
+            const savedLayout = JSON.stringify((selectedBlueprint as any).questionPaperLayout || {});
+            const currentLayout = JSON.stringify(questionPaperLayoutDraft || {});
+            if (savedLayout !== currentLayout) {
+                await saveBlueprint({ ...selectedBlueprint, questionPaperLayout: questionPaperLayoutDraft } as any);
+                setRawBlueprints(current => current.map(bp => bp.id === selectedBlueprint.id
+                    ? { ...bp, questionPaperLayout: questionPaperLayoutDraft }
+                    : bp));
+            }
+            const normalizedLayout = normalizeQuestionPaperLayout(questionPaperLayout);
+            const sequence = buildQuestionSequence(selectedBlueprint, selectedPaperType);
+            const headerMeta = buildHeaderMeta(selectedBlueprint);
+            const identity = buildIdentity(selectedBlueprint);
+            const payload = {
+                blueprint: selectedBlueprint,
+                layout: normalizedLayout,
+                identity: { ...identity, ...headerMeta },
+                sections: sequence.sections.map(sec => {
+                    const rawInstr = (sec.instruction || '')
+                        .replace(/\(\s*\d+(\.5)?\s*மதிப்பெண்\s*வீதம்\s*\)/g, '')
+                        .replace(/\(\s*\d+\s*[xX*]\s*\d+(\.5)?\s*=\s*\d+(\.5)?\s*\)/g, '')
+                        .replace(/^(?:[IVX]+)\s*[.)]\s*/i, '')
+                        .replace(/ஓரிரு\s+வரிகளில்\s+விடையளிக்க(?!வும்)\.?/g, 'ஓரிரு வரிகளில் விடையளிக்கவும்.')
+                        .trim();
+                    const title = rawInstr || (sec.isUnmatched ? 'மேலும் வினாக்கள்' : sec.rangeLabel);
+                    const totalFormula = sec.isUnmatched
+                        ? ''
+                        : `(${sec.declaredCount} × ${sec.marks} = ${sec.declaredMarksTotal})`;
+                    return {
+                        id: sec.id,
+                        roman: sec.roman,
+                        title,
+                        marks: sec.marks,
+                        totalFormula,
+                        items: sec.items.map(it => ({
+                            itemId: it.itemId,
+                            displayNumber: it.displayNumber,
+                            numberLabel: it.displayNumber === it.endNumber ? String(it.displayNumber) : `${it.displayNumber}-${it.endNumber}`,
+                            hasInternalChoice: it.hasInternalChoice,
+                            marks: Number(it.item.marksPerQuestion ?? it.item.marksPerItem ?? 0),
+                            item: it.item,
+                        })),
+                    };
+                }),
+            };
+            const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+            const apiUrl = isLocal ? 'http://localhost:5001/api' : `${window.location.origin}/api`;
+            const token = localStorage.getItem('blueprint_token');
+            const filename = `QuestionPaper_${selectedBlueprint.classLevel}_${selectedBlueprint.subject}_${selectedBlueprint.setId || 'A'}.docx`.replace(/[^\w.-]+/g, '_');
+            const response = await fetch(`${apiUrl}/export-docx`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ payload, filename }),
+            });
+            if (!response.ok) throw new Error(`Word export failed (${response.status}): ${await response.text()}`);
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = filename;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            URL.revokeObjectURL(url);
+            Swal.fire({ title: 'Word (.docx) ready', text: 'A4 portrait Word document downloaded.', icon: 'success', timer: 1800, showConfirmButton: false });
+        } catch (error) {
+            console.error('Word export failed:', error);
+            Swal.fire('Word Export Failed', error instanceof Error ? error.message : 'Could not render the Word document.', 'error');
+        } finally {
+            setIsExportingDocx(false);
         }
     };
 
@@ -641,12 +784,13 @@ const AdminQuestionConsolidator = () => {
 
                         <button
                             type="button"
-                            onClick={() => handleDownloadWord(workingText)}
-                            disabled={!selectedBlueprint || !workingText}
+                            onClick={handleExportDocx}
+                            disabled={!selectedBlueprint || isExportingDocx}
                             className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-blue-700 hover:to-indigo-700 transition-all shadow-md shadow-blue-500/20 disabled:opacity-45 disabled:shadow-none"
+                            title="Export question paper as A4 portrait Word (.docx)"
                         >
                             <FileDown size={16} className="shrink-0" />
-                            <span>Word</span>
+                            <span>{isExportingDocx ? 'Exporting…' : 'Word (.docx)'}</span>
                         </button>
 
                         <button
@@ -753,22 +897,115 @@ const AdminQuestionConsolidator = () => {
                                     <span>Per-question spacing and page breaks</span>
                                 </summary>
                                 <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                    <p className="text-xs text-slate-500">Adjust gap before/after each question and line spacing. Values are saved with this blueprint.</p>
+                                    <p className="text-xs text-slate-500">Adjust page-wise question counts, section headers, and per-question spacing. Values are saved with this blueprint.</p>
                                     <button onClick={handleSaveQuestionLayout} className="w-full sm:w-auto shrink-0 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-sm">Save layout</button>
                                 </div>
+                                {massViewDocument && (
+                                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="text-xs font-extrabold text-slate-800">
+                                                மொத்தப் பக்கங்கள்: <span className="text-indigo-700">{massViewDocument.totalPages}</span> — பக்க வாரியாக வினா எண்ணிக்கை & இடைவெளி
+                                            </div>
+                                            {questionPaperLayoutDraft.mode && questionPaperLayoutDraft.mode !== 'smart' && (
+                                                <button type="button" onClick={resetPageRules} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100">
+                                                    Auto (Smart) மீட்டமை
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                                            {Array.from(
+                                                { length: Math.max(massViewDocument.totalPages, ...(Array.isArray(questionPaperLayoutDraft.pageRules) ? questionPaperLayoutDraft.pageRules.map((r: any) => Number(r.page) || 1) : [1])) },
+                                                (_, i) => i + 1
+                                            ).map(pageNum => {
+                                                const pageData = massViewDocument.pages.find(p => p.pageNumber === pageNum);
+                                                const rule = (Array.isArray(questionPaperLayoutDraft.pageRules) ? questionPaperLayoutDraft.pageRules : []).find((r: any) => r.page === pageNum);
+                                                return (
+                                                    <div key={pageNum} className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
+                                                        <div className="flex items-center justify-between">
+                                                            <span className="text-xs font-extrabold text-slate-800">Page {pageNum}</span>
+                                                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                                                                {pageData ? `${pageData.questionCount} Qs` : '0 Qs'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-1.5">
+                                                            <label className="text-[10px] font-semibold text-slate-500">
+                                                                வினாக்கள்
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    max="30"
+                                                                    placeholder={pageData ? String(pageData.questionCount) : 'Auto'}
+                                                                    value={rule?.maxQuestions ?? ''}
+                                                                    onChange={e => updatePageRule(pageNum, 'maxQuestions', e.target.value === '' ? undefined : Math.max(1, Number(e.target.value)))}
+                                                                    className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-800"
+                                                                />
+                                                            </label>
+                                                            <label className="text-[10px] font-semibold text-slate-500">
+                                                                Gap (mm)
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    max="20"
+                                                                    step="0.5"
+                                                                    placeholder={String(Number(questionPaperLayout.questionSpacing) || 4)}
+                                                                    value={rule?.spacing ?? ''}
+                                                                    onChange={e => updatePageRule(pageNum, 'spacing', e.target.value === '' ? undefined : Number(e.target.value))}
+                                                                    className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-800"
+                                                                />
+                                                            </label>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
                                 <div className="mt-3 space-y-2.5">
-                                    {selectedBlueprint.items.map((item, index) => {
-                                        const itemId = String(item.id);
-                                        const override = questionPaperLayout.questionOverrides?.[itemId] || {};
-                                        const number = item.qNo || item.questionNumber || String(index + 1);
+                                    {(layoutSequence?.sections || []).filter(sec => sec.items.length > 0).map(sec => {
+                                        const secOverride = questionPaperLayout.sectionOverrides?.[sec.id] || {};
                                         const readNumber = (value: unknown, fallback: number) => value === undefined || value === '' ? fallback : Number(value);
-                                        return <div key={itemId} className="grid grid-cols-2 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/50 p-2.5 sm:grid-cols-[minmax(130px,1fr)_100px_100px_100px_120px]">
-                                            <div className="col-span-2 sm:col-span-1 truncate text-xs sm:text-sm font-bold text-slate-700" title={item.questionText || ''}>Q{number}. {String(item.questionText || 'Question').replace(/<[^>]*>/g, ' ').trim()}</div>
-                                            <label className="text-[11px] font-semibold text-slate-500">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingBefore, 0)} onChange={event => updateQuestionLayout(itemId, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                            <label className="text-[11px] font-semibold text-slate-500">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingAfter, Number(questionPaperLayout.questionSpacing) || 4)} onChange={event => updateQuestionLayout(itemId, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                            <label className="text-[11px] font-semibold text-slate-500">Line spacing<input type="number" min="1" max="2.5" step="0.1" value={readNumber(override.lineHeight, Number(questionPaperLayout.typography?.bodyLineHeight) || 1.6)} onChange={event => updateQuestionLayout(itemId, 'lineHeight', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                            <label className="flex items-center gap-2 sm:pt-4 text-xs font-semibold text-slate-600"><input type="checkbox" checked={Boolean(override.breakBefore)} onChange={event => updateQuestionLayout(itemId, 'breakBefore', event.target.checked || undefined)} className="rounded" />Start on new page</label>
-                                        </div>;
+                                        return (
+                                            <div key={sec.id} className="space-y-2">
+                                                <div className="grid grid-cols-2 items-center gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 p-2.5 sm:grid-cols-[minmax(120px,1fr)_90px_90px_120px]">
+                                                    <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-extrabold text-indigo-900" title={sec.instruction || sec.rangeLabel}>
+                                                        {pageByBlockId.get(`block-section-${sec.id}`) && <span className="shrink-0 rounded bg-indigo-200/80 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900">P{pageByBlockId.get(`block-section-${sec.id}`)}</span>}
+                                                        <span className="truncate">பகுதி குறிப்பு ({sec.roman}. {sec.rangeLabel || sec.instruction})</span>
+                                                    </div>
+                                                    <label className="text-[11px] font-semibold text-indigo-700">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(secOverride.spacingBefore, Number(questionPaperLayout.sectionSpacing) || 6)} onChange={event => updateSectionLayout(sec.id, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                                    <label className="text-[11px] font-semibold text-indigo-700">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(secOverride.spacingAfter, 2)} onChange={event => updateSectionLayout(sec.id, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                                    <label className="flex items-center gap-2 sm:pt-4 text-xs font-semibold text-indigo-800"><input type="checkbox" checked={Boolean(secOverride.breakBefore)} onChange={event => updateSectionLayout(sec.id, 'breakBefore', event.target.checked || undefined)} className="rounded" />Start on new page</label>
+                                                </div>
+                                                {sec.items.map(seqItem => {
+                                                    const item = seqItem.item;
+                                                    const itemId = String(seqItem.itemId);
+                                                    const number = seqItem.displayNumber === seqItem.endNumber ? String(seqItem.displayNumber) : `${seqItem.displayNumber}-${seqItem.endNumber}`;
+                                                    const renderRow = (overrideKey: string, labelPrefix: string, textHtml: string | undefined, contentObj: any, fallbackKey?: string) => {
+                                                        const override = questionPaperLayout.questionOverrides?.[overrideKey] || (fallbackKey ? questionPaperLayout.questionOverrides?.[fallbackKey] : undefined) || {};
+                                                        const authoredPerLine = contentObj?.multipleChoice?.optionsPerLine;
+                                                        const autoLabel = authoredPerLine === 1 ? 'Auto (வரிக்கு 1)' : authoredPerLine === 2 ? 'Auto (வரிக்கு 2)' : 'Auto';
+                                                        const plain = String(textHtml || contentObj?.multipleChoice?.prompt || 'Question').replace(/<[^>]*>/g, ' ').trim();
+                                                        const qPage = pageByBlockId.get(`block-question-${overrideKey}`) || pageByBlockId.get(`block-question-${itemId}`);
+                                                        return <div key={overrideKey} className="grid grid-cols-2 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/50 p-2.5 sm:grid-cols-[minmax(120px,1fr)_90px_90px_90px_115px_120px]">
+                                                            <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-bold text-slate-700" title={plain}>{qPage && <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">P{qPage}</span>}<span className="truncate">{labelPrefix} {plain}</span></div>
+                                                            <label className="text-[11px] font-semibold text-slate-500">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingBefore, 0)} onChange={event => updateQuestionLayout(overrideKey, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                                            <label className="text-[11px] font-semibold text-slate-500">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingAfter, Number(questionPaperLayout.questionSpacing) || 4)} onChange={event => updateQuestionLayout(overrideKey, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                                            <label className="text-[11px] font-semibold text-slate-500">Line spacing<input type="number" min="1" max="2.5" step="0.1" value={readNumber(override.lineHeight, Number(questionPaperLayout.typography?.bodyLineHeight) || 1.6)} onChange={event => updateQuestionLayout(overrideKey, 'lineHeight', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
+                                                            <label className="text-[11px] font-semibold text-slate-500">Options / line<select value={override.optionsPerLine ?? ''} onChange={event => updateQuestionLayout(overrideKey, 'optionsPerLine', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800"><option value="">{autoLabel}</option><option value="2">வரிக்கு 2</option><option value="1">வரிக்கு 1</option></select></label>
+                                                            <label className="flex items-center gap-2 sm:pt-4 text-xs font-semibold text-slate-600"><input type="checkbox" checked={Boolean(override.breakBefore)} onChange={event => updateQuestionLayout(overrideKey, 'breakBefore', event.target.checked || undefined)} className="rounded" />Start on new page</label>
+                                                        </div>;
+                                                    };
+                                                    if (seqItem.hasInternalChoice) {
+                                                        return (
+                                                            <React.Fragment key={itemId}>
+                                                                {renderRow(`${itemId}__a`, `Q${number} (அ).`, item.questionText, item.questionContent, itemId)}
+                                                                {renderRow(`${itemId}__b`, `Q${number} (ஆ - அல்லது).`, item.questionTextB, item.questionContentB)}
+                                                            </React.Fragment>
+                                                        );
+                                                    }
+                                                    return renderRow(itemId, `Q${number}.`, item.questionText, item.questionContent);
+                                                })}
+                                            </div>
+                                        );
                                     })}
                                 </div>
                             </details>

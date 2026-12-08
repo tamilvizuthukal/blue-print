@@ -636,7 +636,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     if (editorRef.current) {
       const cleanInput = DOMPurify.sanitize(value || '', {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
-        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height']
+        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
       });
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
@@ -653,7 +653,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     if (editorRef.current && document.activeElement !== editorRef.current) {
       const cleanInput = DOMPurify.sanitize(value || '', {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
-        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height']
+        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
       });
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
@@ -722,7 +722,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     // Standard sanitize and pass changes to parent
     const cleanHTML = DOMPurify.sanitize(rawHTML, {
       ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
-      ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height']
+      ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
     });
     
     if (returnPlainText) {

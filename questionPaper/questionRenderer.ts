@@ -353,6 +353,11 @@ export interface QuestionRenderOptions {
   bodyWidthMm: number;
   /** Forces the stacked MCQ layout. */
   stackOptions?: boolean;
+  /** Optional override for MCQ options per line (1 or 2). */
+  optionsPerLine?: 1 | 2;
+  /** Optional separate overrides for internal choice A / B. */
+  optionsPerLineA?: 1 | 2;
+  optionsPerLineB?: 1 | 2;
 }
 
 export interface QuestionFragment {
@@ -373,22 +378,53 @@ const stemFragmentHtml = (raw: string): string => {
   return html || '<span class="qp-empty">(வினா உரை இல்லை)</span>';
 };
 
+/** Formats கூற்று : ... காரணம் : ... blocks with an aligned colon and hanging indent. */
+function formatAssertionReasonHtml(rawHtmlOrText: string, alreadyHtml = false): string | null {
+  const plain = alreadyHtml
+    ? rawHtmlOrText
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(?:p|div|li)>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    : String(rawHtmlOrText || '').replace(/\s+/g, ' ').trim();
+
+  const match = plain.match(/^(.*?)கூற்று\s*[:：]\s*(.+?)\s*காரணம்\s*[:：]\s*(.+)$/s);
+  if (!match) return null;
+
+  const intro = match[1].trim();
+  const kootru = match[2].trim();
+  const kaaranam = match[3].trim();
+
+  const introHtml = intro ? `<div class="qp-structured-prompt"><span>${applyMixedFonts(escapeHtml(intro))}</span></div>` : '';
+  return `${introHtml}<div class="qp-assertion-grid"><span class="qp-assertion-label">கூற்று</span><span class="qp-assertion-colon">:</span><span class="qp-assertion-text">${applyMixedFonts(escapeHtml(kootru))}</span><span class="qp-assertion-label">காரணம்</span><span class="qp-assertion-colon">:</span><span class="qp-assertion-text">${applyMixedFonts(escapeHtml(kaaranam))}</span></div>`;
+}
+
 /** Shared structured renderers used by the editor preview, print view and Puppeteer PDF. */
-export function renderStructuredQuestion(content: any): string {
+export function renderStructuredQuestion(content: any, optionsPerLineOverride?: 1 | 2): string {
   if (!content || content.type === 'text') return '';
   if (content.type === 'multiple_choice') {
     const data = content.multipleChoice || {};
     const prompt = String(data.prompt || '').trim();
     const labels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
-    const options = (data.options || []).map((option: any, index: number) => `<div class="qp-structured-mcq__option"><b>${labels[index] || index + 1})</b><span>${escapeHtml(option.text || '')}</span></div>`).join('');
-    const layoutClass = data.optionsPerLine === 1 ? 'qp-structured-mcq qp-structured-mcq--single' : 'qp-structured-mcq';
-    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<div class="${layoutClass}">${options}</div>`;
+    const options = (data.options || []).map((option: any, index: number) => `<div class="qp-structured-mcq__option"><span class="qp-option-label">${labels[index] || index + 1})</span><span>${escapeHtml(option.text || '')}</span></div>`).join('');
+    const effectivePerLine = optionsPerLineOverride ?? data.optionsPerLine;
+    const layoutClass = effectivePerLine === 1 ? 'qp-structured-mcq qp-structured-mcq--single' : 'qp-structured-mcq';
+    const assertionPrompt = prompt ? formatAssertionReasonHtml(prompt, true) : null;
+    const isHtmlPrompt = /<[a-z][\s\S]*>/i.test(prompt);
+    const renderedPrompt = isHtmlPrompt ? applyMixedFonts(stripInlineFontFamily(prompt)) : applyMixedFonts(escapeHtml(prompt));
+    const promptHtml = assertionPrompt || (prompt ? `<div class="qp-structured-prompt"><span>${renderedPrompt}</span></div>` : '');
+    return `${promptHtml}<div class="${layoutClass}">${options}</div>`;
   }
   if (content.type === 'match_pairs') {
     const data = content.matchPairs || {};
-    const column = (rows: any[], right = false) => `<section class="qp-structured-match__column">${(rows || []).map((row, i) => `<div class="qp-structured-match__row"><b>${right ? `${['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'][i] || i+1})` : `${i+1}.`}</b><span>${escapeHtml(row.text || '')}</span></div>`).join('')}</section>`;
+    const tamilLabels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
+    const column = (rows: any[], useNumbers = false) => `<section class="qp-structured-match__column">${(rows || []).map((row, i) => `<div class="qp-structured-match__row"><b>${useNumbers ? `${i + 1}.` : `${tamilLabels[i] || i + 1})`}</b><span>${applyMixedFonts(escapeHtml(row.text || ''))}</span></div>`).join('')}</section>`;
     const prompt = String(data.prompt || '').trim();
-    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<div class="qp-structured-match">${column(data.leftItems)}${column(data.rightItems,true)}</div>`;
+    const isHtmlPrompt = /<[a-z][\s\S]*>/i.test(prompt);
+    const renderedPrompt = isHtmlPrompt ? applyMixedFonts(stripInlineFontFamily(prompt)) : applyMixedFonts(escapeHtml(prompt));
+    return `${prompt ? `<div class="qp-structured-prompt"><span>${renderedPrompt}</span></div>` : ''}<div class="qp-structured-match">${column(data.leftItems, false)}${column(data.rightItems, true)}</div>`;
   }
   if (content.type === 'profile_table') {
     const rows = content.profileTable?.rows || [];
@@ -465,8 +501,8 @@ export function buildQuestionFragments(
 ): QuestionFragment[] {
   const fragments: QuestionFragment[] = [];
   const questionText = item.item.questionText || '';
-  const structuredA = renderStructuredQuestion(item.item.questionContent);
-  const structuredB = renderStructuredQuestion(item.item.questionContentB);
+  const structuredA = renderStructuredQuestion(item.item.questionContent, options.optionsPerLineA ?? options.optionsPerLine);
+  const structuredB = renderStructuredQuestion(item.item.questionContentB, options.optionsPerLineB ?? options.optionsPerLine);
   const parsed = parseMcqFromHtml(questionText);
 
   if (structuredA) {
@@ -490,13 +526,15 @@ export function buildQuestionFragments(
   // அ)/ஆ)/இ)/ஈ) lines are usually full-sentence sub-questions, so they are
   // rendered exactly as authored instead of being forced into an option grid.
   if (parsed && item.displayNumber <= 8) {
+    const assertionStem = formatAssertionReasonHtml(parsed.stem, true);
     fragments.push({
       key: 'stem',
-      html: `<div class="qp-q__stem">${applyMixedFonts(stemFragmentHtml(parsed.stem))}</div>`,
+      html: `<div class="qp-q__stem">${assertionStem || applyMixedFonts(stemFragmentHtml(parsed.stem))}</div>`,
       text: parsed.stem,
       splittable: false,
     });
-    fragments.push(...mcqFragments(parsed, { ...options, stackOptions: true }, true));
+    const stackOptions = options.optionsPerLine !== undefined ? options.optionsPerLine === 1 : true;
+    fragments.push(...mcqFragments(parsed, { ...options, stackOptions }, true));
     return fragments;
   }
 
@@ -506,7 +544,7 @@ export function buildQuestionFragments(
     const choicePrompt = 'ஏதேனும் ஒன்றிற்கு மட்டும் விடையளிக்கவும்.';
     fragments.push({
       key: 'choice-prompt',
-      html: `<div class="qp-q__stem">${applyMixedFonts(escapeHtml(choicePrompt))}</div>`,
+      html: `<div class="qp-q__stem qp-q__choice-prompt">${applyMixedFonts(escapeHtml(choicePrompt))}</div>`,
       text: choicePrompt,
       splittable: false,
     });
@@ -531,9 +569,10 @@ export function buildQuestionFragments(
   }
 
   if (!item.hasInternalChoice) {
+    const assertionStem = formatAssertionReasonHtml(questionText, true);
     fragments.push({
       key: 'stem',
-      html: `<div class="qp-q__stem">${applyMixedFonts(stemFragmentHtml(questionText))}</div>`,
+      html: `<div class="qp-q__stem">${assertionStem || applyMixedFonts(stemFragmentHtml(questionText))}</div>`,
       text: questionText.replace(/<[^>]+>/g, ' '),
       splittable: false,
     });
@@ -553,10 +592,6 @@ export function renderQuestionBlock(
     ? ''
     : `<div class="qp-q__number">${number}.</div>`;
   const body = fragments.map(fragment => fragment.html).join('');
-  const marks = Number(item.item.marksPerQuestion ?? item.item.marksPerItem ?? 0);
-  const marksHtml = continuation
-    ? ''
-    : `<div class="qp-q__marks">(${formatMark(marks)})</div>`;
 
   return `
 <div class="qp-block qp-q${continuation ? ' qp-q--continuation' : ''}" data-kind="question" data-item-id="${escapeHtml(item.itemId)}" data-display-number="${item.displayNumber}" style="line-height:${lineHeight}">
@@ -565,7 +600,6 @@ export function renderQuestionBlock(
     ${continuation ? '<div class="qp-q__continued">(தொடர்ச்சி)</div>' : ''}
     ${body}
   </div>
-  ${marksHtml}
 </div>`.trim();
 }
 
@@ -602,12 +636,12 @@ export function renderFooter(meta: FooterMeta): string {
 </div>`.trim();
 }
 
-/** Running header for pages 2+; disabled by default to match the reference paper. */
-export function renderRunningHeader(pageNumber: number, totalPages: number, paperCode: string, title: string): string {
+/** Running header for pages 2+: left = தமிழ் AT/BT, right = வகுப்பு X, with bottom rule. */
+export function renderRunningHeader(runningLeft: string, runningRight: string): string {
   return `
 <div class="qp-running-header">
-  <span>${escapeHtml(title)}</span>
-  <span class="qp-running-header__page">${escapeHtml(`Page ${pageNumber} / ${totalPages}`)}</span>
+  <span class="qp-running-header__left">${applyMixedFonts(escapeHtml(runningLeft))}</span>
+  <span class="qp-running-header__right">${applyMixedFonts(escapeHtml(runningRight))}</span>
 </div>`.trim();
 }
 
@@ -615,13 +649,19 @@ export interface QuestionPaperIdentity {
   paperCode: string;
   title: string;
   setLabel: string;
+  runningLeft: string;
+  runningRight: string;
 }
 
 export function buildIdentity(blueprint: Partial<Blueprint>): QuestionPaperIdentity {
   const paperCode = resolvePaperCode(blueprint as Blueprint);
+  const isBT = String(blueprint.subject || '').toUpperCase().includes('BT');
+  const classNum = blueprint.classLevel === 'SSLC' ? '10' : String(blueprint.classLevel ?? '').trim();
   return {
     paperCode,
-    title: String(blueprint.subject || '').toUpperCase().includes('BT') ? 'தமிழ் இரண்டாம் தாள்' : 'தமிழ் முதல் தாள்',
+    title: isBT ? 'தமிழ் இரண்டாம் தாள்' : 'தமிழ் முதல் தாள்',
     setLabel: resolveSetLabel(blueprint as Blueprint),
+    runningLeft: isBT ? 'தமிழ் BT' : 'தமிழ் AT',
+    runningRight: classNum ? `வகுப்பு ${classNum}` : '',
   };
 }

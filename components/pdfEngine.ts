@@ -244,7 +244,7 @@ export const generateSectionHeader = (roman: string, titlePart: string, marksRat
     </div>`;
 };
 
-export const renderMCQ = (questionHtml: string, itemFormat: string | undefined): string => {
+export const renderMCQ = (questionHtml: string, itemFormat: string | undefined, optionsPerLine?: 1 | 2): string => {
     if (!questionHtml) return '';
     let markers = ['அ)', 'ஆ)', 'இ)', 'ஈ)'];
     let parsed = parseMCQFromDOM(questionHtml, markers);
@@ -254,14 +254,16 @@ export const renderMCQ = (questionHtml: string, itemFormat: string | undefined):
     }
     if (!parsed) return questionHtml;
 
-    let isLong = false;
-    const font = 'TAU-Paalai';
-    const size = '14pt';
-    const limit = 304; // 50% width in pixels approx
+    let isLong = optionsPerLine === 1;
+    if (optionsPerLine === undefined) {
+        const font = 'TAU-Paalai';
+        const size = '14pt';
+        const limit = 304; // 50% width in pixels approx
 
-    parsed.options.forEach((opt) => {
-        if (measureTextWidth(opt, font, size) > limit) isLong = true;
-    });
+        parsed.options.forEach((opt) => {
+            if (measureTextWidth(opt, font, size) > limit) isLong = true;
+        });
+    }
 
     const stemCleaned = parsed.stem.replace(/<p\b[^>]*>/gi, '<p style="margin: 0; padding: 0;">');
 
@@ -312,23 +314,26 @@ export const renderMCQ = (questionHtml: string, itemFormat: string | undefined):
     }
 };
 
-export const processQuestionText = (text: string, format: string | undefined) => {
+export const processQuestionText = (text: string, format: string | undefined, optionsPerLine?: 1 | 2) => {
     const preservedLineBreaks = (text || '').replace(/\r\n?/g, '\n').replace(/\n/g, '<br/>');
-    const mcqFormatted = renderMCQ(preservedLineBreaks, format);
+    const mcqFormatted = renderMCQ(preservedLineBreaks, format, optionsPerLine);
     return applyMixedFonts(mcqFormatted);
 };
 
-export const renderQuestion = (item: any, qNoDisp: string) => {
-    const questionText = processQuestionText(item.questionText || '(Question not entered)', item.itemFormat);
+export const renderQuestion = (item: any, qNoDisp: string, optionsPerLineOverride?: 1 | 2) => {
+    const effectivePerLine = optionsPerLineOverride ?? item.questionContent?.multipleChoice?.optionsPerLine;
+    const questionText = processQuestionText(item.questionText || '(Question not entered)', item.itemFormat, effectivePerLine);
     return `<div style="font-family: 'TAU-Paalai', 'Times New Roman', serif; font-size: 1em; line-height: 1.8; text-align: justify; margin-bottom: 8px; display: flex; align-items: flex-start; page-break-inside: avoid; break-inside: avoid;">
         <div style="width: 8mm; flex-shrink: 0; font-family: 'Times New Roman', serif; font-weight: bold; text-align: left;">${qNoDisp}.</div>
         <div style="margin-left: 2mm; flex-grow: 1; text-align: justify;">${questionText}</div>
     </div>`;
 };
 
-export const renderInternalChoice = (item: any, qNoDisp: string) => {
-    const questionText = processQuestionText(item.questionText || '(Question not entered)', item.itemFormat);
-    const questionTextB = processQuestionText(item.questionTextB || '(Question not entered)', item.itemFormatB || item.itemFormat);
+export const renderInternalChoice = (item: any, qNoDisp: string, optionsPerLineOverride?: 1 | 2) => {
+    const effectivePerLineA = optionsPerLineOverride ?? item.questionContent?.multipleChoice?.optionsPerLine;
+    const effectivePerLineB = optionsPerLineOverride ?? item.questionContentB?.multipleChoice?.optionsPerLine;
+    const questionText = processQuestionText(item.questionText || '(Question not entered)', item.itemFormat, effectivePerLineA);
+    const questionTextB = processQuestionText(item.questionTextB || '(Question not entered)', item.itemFormatB || item.itemFormat, effectivePerLineB);
     
     return `
     <div class="pdf-question-block pdf-choice-block" style="font-family: 'TAU-Paalai', 'Times New Roman', serif; font-size: 1em; line-height: 1.8; text-align: justify; margin-bottom: 6px; page-break-inside: avoid; break-inside: avoid;">
@@ -353,6 +358,7 @@ export const buildFullQuestionPaperHTML = (bp: Blueprint, pt: QuestionPaperType 
     content += generateNotesBox();
 
     const bpItems = bp.items || [];
+    const questionOverrides = (bp as any).questionPaperLayout?.questionOverrides || {};
 
     if (pt && pt.sections && pt.sections.length > 0) {
         const orderedItems = sortBlueprintItems(bpItems, null, pt);
@@ -403,10 +409,11 @@ export const buildFullQuestionPaperHTML = (bp: Blueprint, pt: QuestionPaperType 
 
             sectionItems.forEach((item) => {
                 const qNoDisp = String(questionNumbersMap.get(item.id) || '').replace('Q# ', '');
+                const optionsPerLineOverride = questionOverrides[item.id]?.optionsPerLine;
                 if (item.hasInternalChoice) {
-                    content += renderInternalChoice(item, qNoDisp);
+                    content += renderInternalChoice(item, qNoDisp, optionsPerLineOverride);
                 } else {
-                    content += renderQuestion(item, qNoDisp);
+                    content += renderQuestion(item, qNoDisp, optionsPerLineOverride);
                 }
             });
         });

@@ -33,7 +33,8 @@ const userSchema = new mongoose.Schema({
   staffId: String,
   brcName: String,
   schoolType: String,
-  lastActive: Date
+  lastActive: Date,
+  bpMatrixGuideDismissed: { type: Boolean, default: false }
 }, schemaOptions);
 
 const curriculumSchema = new mongoose.Schema({

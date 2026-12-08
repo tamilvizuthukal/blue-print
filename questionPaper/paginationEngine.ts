@@ -60,10 +60,11 @@ const isQuestion = (block: PaperBlock): boolean => block.kind === 'question';
 export function planPages(input: PaginationInput): PaginationResult {
   const { blocks, layout, geometry, measureBlock, measureFragments } = input;
   const diagnostics: PaginationDiagnostic[] = [];
-  const available = geometry.contentHeightMm;
+  const availableForPage = (pageNumber: number) =>
+    Math.max(10, geometry.contentHeightMm - (layout.runningHeader && pageNumber > 1 ? 7 : 0));
   const pages: PlannedPage[] = [];
 
-  let current: PlannedPage = newPage(1, available, 'start');
+  let current: PlannedPage = newPage(1, availableForPage(1), 'start');
   pages.push(current);
   let used = 0;
   let previousSpacingAfter = 0;
@@ -73,15 +74,17 @@ export function planPages(input: PaginationInput): PaginationResult {
     // Snapshot before switching pages, otherwise usedHeightMm stays 0 and the
     // page diagnostics and the decoration fit check have nothing to work with.
     current.usedHeightMm = used;
-    current = newPage(pages.length + 1, available, reason);
+    const nextPageNumber = pages.length + 1;
+    current = newPage(nextPageNumber, availableForPage(nextPageNumber), reason);
     pages.push(current);
     used = 0;
     previousSpacingAfter = 0;
   };
 
   const ensureCapacity = (block: PaperBlock, heightMm: number, spacingBeforeMm: number): boolean => {
-    if (used === 0) return heightMm <= available + 0.05;
-    if (used + spacingBeforeMm + heightMm <= available + 0.05) return true;
+    const cap = current.availableHeightMm;
+    if (used === 0) return heightMm <= cap + 0.05;
+    if (used + spacingBeforeMm + heightMm <= cap + 0.05) return true;
     return false;
   };
 
@@ -103,18 +106,17 @@ export function planPages(input: PaginationInput): PaginationResult {
         closeCurrent(`preferred-page:${block.preferredPage}`);
       }
       while (current.pageNumber < block.preferredPage) {
-        current = newPage(pages.length + 1, available, `reserved-for-preferred-page:${block.preferredPage}`);
+        const nextPageNum = pages.length + 1;
+        current = newPage(nextPageNum, availableForPage(nextPageNum), `reserved-for-preferred-page:${block.preferredPage}`);
         pages.push(current);
         used = 0;
       }
     }
 
     // ---- per-page question caps (hybrid / manual) ----------------------
-    if (isQuestion(block) && layout.mode !== 'smart') {
-      const rule = getPageRule(layout, current.pageNumber);
-      if (rule?.maxQuestions && current.questionCount >= rule.maxQuestions && hasContent(current.blocks)) {
-        closeCurrent(`page-rule:${rule.maxQuestions}`);
-      }
+    const currentRule = layout.mode !== 'smart' ? getPageRule(layout, current.pageNumber) : undefined;
+    if (isQuestion(block) && currentRule?.maxQuestions && current.questionCount >= currentRule.maxQuestions && hasContent(current.blocks)) {
+      closeCurrent(`page-rule:${currentRule.maxQuestions}`);
     }
 
     // ---- keep a section header with at least one question ----------------
@@ -132,7 +134,7 @@ export function planPages(input: PaginationInput): PaginationResult {
         // it, so there is nothing to close a page for.
         const roomToClose = hasContent(current.blocks);
 
-        if (headerHeight + Math.max(nextHeight, 12) > available) {
+        if (headerHeight + Math.max(nextHeight, 12) > current.availableHeightMm) {
           if (layout.smart.avoidOrphans) {
             diagnostics.push({
               level: 'warning',
@@ -144,24 +146,34 @@ export function planPages(input: PaginationInput): PaginationResult {
           }
         } else if (roomToClose && cappedOut) {
           closeCurrent(`section-header-orphan:${block.id}`);
-        } else if (roomToClose && layout.smart.avoidOrphans && used + spacingBefore + headerHeight + nextHeight > available + 0.05) {
+        } else if (roomToClose && layout.smart.avoidOrphans && used + spacingBefore + headerHeight + nextHeight > current.availableHeightMm + 0.05) {
           closeCurrent(`orphan-avoidance:${block.id}`);
         }
       }
     }
 
     // ---- fit the block --------------------------------------------------
-    const height = measureBlock(block);
-    if (ensureCapacity(block, height, spacingBefore)) {
-      used += spacingBefore + height;
-      pushBlock(current, block);
-      previousSpacingAfter = block.spacingAfter;
+    const activeRule = layout.mode !== 'smart' ? getPageRule(layout, current.pageNumber) : undefined;
+    const effectiveBlock = (isQuestion(block) && activeRule?.spacing !== undefined && block.spacingAfter === layout.questionSpacing)
+      ? { ...block, spacingAfter: activeRule.spacing }
+      : block;
+    const height = measureBlock(effectiveBlock);
+    const forceFitForPageRule = Boolean(
+      isQuestion(effectiveBlock) &&
+      layout.mode === 'manual' &&
+      activeRule?.maxQuestions &&
+      current.questionCount < activeRule.maxQuestions
+    );
+    if (ensureCapacity(effectiveBlock, height, spacingBefore) || forceFitForPageRule) {
+      used += (used === 0 ? 0 : spacingBefore) + height;
+      pushBlock(current, effectiveBlock);
+      previousSpacingAfter = effectiveBlock.spacingAfter;
       continue;
     }
 
     if (block.allowSplit && block.splittable && block.fragments.length > 1) {
       const fragmentHeights = measureFragments(block);
-      const remainingOnPage = available - used - spacingBefore;
+      const remainingOnPage = current.availableHeightMm - used - spacingBefore;
       let fitCount = 0;
       let accumulated = 0;
       for (let i = 0; i < fragmentHeights.length; i += 1) {
@@ -190,14 +202,14 @@ export function planPages(input: PaginationInput): PaginationResult {
         pushBlock(current, continuation);
         used += continuationHeight;
         previousSpacingAfter = continuation.spacingAfter;
-        if (used > available + 0.05) {
+        if (used > current.availableHeightMm + 0.05) {
           diagnostics.push({
             level: 'warning',
             code: 'SPLIT_REMAINDER_OVERFLOW',
             message: `The remainder of question ${block.displayNumber} still does not fit on its own page.`,
             page: current.pageNumber,
             blockId: block.id,
-            overflowMm: round1(used - available),
+            overflowMm: round1(used - current.availableHeightMm),
           });
         }
         continue;
@@ -214,8 +226,8 @@ export function planPages(input: PaginationInput): PaginationResult {
     pushBlock(current, block);
     used += heightOnEmptyPage;
     previousSpacingAfter = block.spacingAfter;
-    if (used > available + 0.05) {
-      const overflowMm = round1(used - available);
+    if (used > current.availableHeightMm + 0.05) {
+      const overflowMm = round1(used - current.availableHeightMm);
       const level = layout.mode === 'manual' && !layout.allowManualOverflow ? 'error' : 'warning';
       diagnostics.push({
         level,
@@ -236,12 +248,12 @@ export function planPages(input: PaginationInput): PaginationResult {
 
   pages.forEach(page => {
     page.usedHeightMm = round1(page.usedHeightMm);
-    page.freeHeightMm = round1(Math.max(0, available - page.usedHeightMm));
-    page.overflowMm = round1(Math.max(0, page.usedHeightMm - available));
+    page.freeHeightMm = round1(Math.max(0, page.availableHeightMm - page.usedHeightMm));
+    page.overflowMm = round1(Math.max(0, page.usedHeightMm - page.availableHeightMm));
   });
 
-  if (pages.length === 1 && blocks.length > 0 && available > 0) {
-    const fill = pages[0].usedHeightMm / available;
+  if (pages.length === 1 && blocks.length > 0 && pages[0].availableHeightMm > 0) {
+    const fill = pages[0].usedHeightMm / pages[0].availableHeightMm;
     if (fill < ORPHAN_MIN_FILL_RATIO * 0.4) {
       diagnostics.push({
         level: 'info',

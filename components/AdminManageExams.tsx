@@ -22,6 +22,7 @@ import {
   saveManagedExam,
   setAcademicYearExamsActive,
   syncManagedExams,
+  restoreTermExams,
   toggleManagedExamActive,
 } from '../services/db';
 
@@ -52,10 +53,11 @@ const AdminManageExams: React.FC = () => {
   const [editYear, setEditYear] = useState('');
   const [editTerm, setEditTerm] = useState('');
   const [editActive, setEditActive] = useState(true);
+  const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Filters
   const [filterYear, setFilterYear] = useState<string>('ALL');
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'ACTIVE' | 'HIDDEN'>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'ACTIVE' | 'HIDDEN'>('ACTIVE');
 
   const loadData = async () => {
     setLoading(true);
@@ -162,6 +164,7 @@ const AdminManageExams: React.FC = () => {
       });
       setExams(prev => [created, ...prev]);
       setNameEdited(false);
+      setShowCreateModal(false);
       await Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Exam created', timer: 1600, showConfirmButton: false });
     } catch (err) {
       await Swal.fire('Error', err instanceof Error ? err.message : 'Failed to create exam', 'error');
@@ -274,6 +277,26 @@ const AdminManageExams: React.FC = () => {
     }
   };
 
+  const handleRestoreFirstAndSecond = async () => {
+    setSaving(true);
+    try {
+      const list = await restoreTermExams();
+      setExams(list);
+      await Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: 'First & Second Term exams restored',
+        timer: 1800,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      await Swal.fire('Error', err instanceof Error ? err.message : 'Failed to restore exams', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleImportExisting = async () => {
     setSaving(true);
     try {
@@ -305,20 +328,36 @@ const AdminManageExams: React.FC = () => {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto">
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
             Active: {activeCount}
           </span>
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap shrink-0">
             Hidden: {hiddenCount}
           </span>
           <button
             type="button"
+            onClick={handleRestoreFirstAndSecond}
+            disabled={saving}
+            className="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            title="Restore First Term & Second Term exams without data loss"
+          >
+            <Eye size={12} /> Restore Term 1 & 2
+          </button>
+          <button
+            type="button"
             onClick={handleImportExisting}
             disabled={saving}
-            className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+            className="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            <RefreshCw size={13} /> Sync Exams
+            <RefreshCw size={12} /> Sync Exams
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus size={13} /> Create
           </button>
         </div>
       </div>
@@ -332,6 +371,15 @@ const AdminManageExams: React.FC = () => {
           </div>
           <button
             type="button"
+            onClick={handleRestoreFirstAndSecond}
+            disabled={saving}
+            className="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            title="Restore First Term & Second Term exams without data loss"
+          >
+            <Eye size={12} /> Restore Term 1 & 2
+          </button>
+          <button
+            type="button"
             onClick={handleImportExisting}
             disabled={saving}
             className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
@@ -341,89 +389,115 @@ const AdminManageExams: React.FC = () => {
         </div>
       )}
 
-      {/* Create Exam Card */}
-      <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
-          <Plus size={16} className="text-indigo-600" />
-          <span>Create New Exam</span>
+      {/* Create Exam Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreate}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-base font-extrabold text-slate-800">
+                <Plus size={18} className="text-indigo-600" />
+                <span>Create New Exam</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
+                <input
+                  type="text"
+                  value={academicYear}
+                  onChange={e => setAcademicYear(e.target.value)}
+                  placeholder="2026-27"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Exam Term</label>
+                <select
+                  value={examTerm}
+                  onChange={e => setExamTerm(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+                >
+                  {TERM_OPTIONS.map(term => (
+                    <option key={term} value={term}>{term}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Exam Name</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={e => {
+                    setName(e.target.value);
+                    setNameEdited(true);
+                  }}
+                  placeholder="First Term Summative (2026-27)"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={e => setIsActive(e.target.checked)}
+                  className="rounded text-indigo-600"
+                />
+                <span>Active</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="py-2 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
+                >
+                  <Plus size={16} /> Create
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
-            <input
-              type="text"
-              value={academicYear}
-              onChange={e => setAcademicYear(e.target.value)}
-              placeholder="2026-27"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Exam Term</label>
-            <select
-              value={examTerm}
-              onChange={e => setExamTerm(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
-            >
-              {TERM_OPTIONS.map(term => (
-                <option key={term} value={term}>{term}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Exam Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={e => {
-                setName(e.target.value);
-                setNameEdited(true);
-              }}
-              placeholder="First Term Summative (2026-27)"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
-            />
-          </div>
-          <div className="flex items-end gap-2">
-            <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={e => setIsActive(e.target.checked)}
-                className="rounded text-indigo-600"
-              />
-              <span>Active</span>
-            </label>
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex-1 py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
-            >
-              <Plus size={16} /> Create
-            </button>
-          </div>
-        </div>
-      </form>
+      )}
 
       {/* Filter & Academic Year Bulk Actions */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-nowrap">
           <select
             value={filterYear}
             onChange={e => setFilterYear(e.target.value)}
-            className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white outline-none"
+            className="appearance-none rounded-xl border border-slate-200 !px-2.5 !py-1 !min-h-0 text-[11px] font-bold text-slate-700 bg-white outline-none w-auto shrink-0 cursor-pointer"
           >
             <option value="ALL">All Academic Years</option>
             {academicYears.map(yr => (
               <option key={yr} value={yr}>{yr}</option>
             ))}
           </select>
-          <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50">
+          <div className="inline-flex items-center rounded-xl border border-slate-200 p-0.5 bg-slate-50 shrink-0">
             {(['ALL', 'ACTIVE', 'HIDDEN'] as const).map(st => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setFilterStatus(st)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
                   filterStatus === st ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500 hover:text-slate-700'
                 }`}
               >

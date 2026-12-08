@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Swal from 'sweetalert2';
 import {
-  ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, List, ListOrdered,
+  ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Image as ImageIcon, List, ListOrdered,
   FileText, Grid2X2, Info, Layers3, ListChecks, LoaderCircle, LockKeyhole, Columns2,
   PencilLine, Search, SpellCheck2, Table2, BarChart3, Plus, UserRound, LogOut,
   Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock
@@ -24,13 +24,18 @@ import { BlueprintMatrix } from './BlueprintMatrix';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
 import { convertAnswerBlocksToHtml, parseDisplayMark } from './UniversalAnswerBuilder';
 import { GrammarHighlightEditor } from './GrammarHighlightEditor';
+import {
+  createHtmlTable, createImageElement, ImageToolbarPanel, insertNodeAtEditorCursor,
+  TableContextMenu, TableInsertModal, TablePropertiesModal, uploadQuestionImage
+} from './QuestionRichTableTools';
 import { ReportsView } from './ReportsView';
 import { WeightageConfigView } from './WeightageConfigView';
 import UserProfile from './UserProfile';
+import TextbookViewer from './TextbookViewer';
 import { useExport } from '../hooks/useExport';
 import './TeacherMobileApp.css';
 
-type Screen = 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'profile';
+type Screen = 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'profile' | 'textbook';
 type SpellTarget = 'question' | 'answer';
 let lastRichEditorSelection: { element: HTMLDivElement; range: Range; target?: SpellTarget } | null = null;
 
@@ -1177,6 +1182,27 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const pasteText = async (target: SpellTarget) => {
     if (!activeItem) return;
     try {
+      if (target === 'question' && navigator.clipboard?.read) {
+        try {
+          const clipItems = await navigator.clipboard.read();
+          for (const item of clipItems) {
+            const imgType = item.types.find(t => t.startsWith('image/'));
+            if (imgType) {
+              const blob = await item.getType(imgType);
+              const imgUrl = await uploadQuestionImage(blob, 'pasted-image.png');
+              const saved = lastRichEditorSelection;
+              if (saved && saved.target === 'question' && saved.element.isConnected) {
+                const img = createImageElement(imgUrl, 'pasted-image');
+                insertNodeAtEditorCursor(saved.element, img, saved.range);
+                saved.element.dispatchEvent(new Event('input', { bubbles: true }));
+                return;
+              }
+            }
+          }
+        } catch {
+          // Fallback to plain text clipboard read below
+        }
+      }
       const text = await navigator.clipboard.readText();
       if (!insertTextAtSavedCursor(target, text)) {
         await Swal.fire({ toast: true, position: 'top', title: 'முதலில் உரை இன்புட்டில் கர்சரை வைக்கவும்', icon: 'info', timer: 1800, showConfirmButton: false });
@@ -1200,6 +1226,10 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       return;
     }
     if (screen === 'profile') return;
+    if (screen === 'textbook') {
+      setScreen('exams');
+      return;
+    }
     setScreen('exam-home');
   };
 
@@ -1356,7 +1386,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
     if (isSR1(format)) {
       return <div className="tm-question-pattern-content">
-        <MCQEditor item={activeItem} optionB={optionB} kind="single" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'single', optionB)}/>
+        <MCQEditor item={activeItem} optionB={optionB} kind="single" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'single', optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
     if (isSR2(format)) {
@@ -1365,8 +1395,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         : 'match_pairs';
       return <div className="tm-question-pattern-content">
         {pattern === 'match_pairs'
-          ? <MatchEditor item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)}/>
-          : <MCQEditor item={activeItem} optionB={optionB} kind="multi" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'multi', optionB)}/>}
+          ? <MatchEditor item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
+          : <MCQEditor item={activeItem} optionB={optionB} kind="multi" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'multi', optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>}
       </div>;
     }
 
@@ -1377,7 +1407,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     return <>
       {layout === 'text' ? <>
         <ContentModeSelector title="வினா அமைப்பு" value={mode} disabled={!ready} onChange={next => setQuestionTextMode(optionB, next)}/>
-        <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-question`} pasteTarget="question" listIconsOnly value={prompt || ''} disabled={!ready} placeholder={optionB ? 'வினா B-ஐ எழுதவும்…' : 'வினாவை இங்கே உள்ளிடவும்…'} onChange={value => setQuestionText(optionB, value)} onCheck={Number(marks) > 2 ? () => void runSpelling('question') : undefined} checkBusy={spellBusy && spellTarget === 'question'} onCopy={() => void copyText(questionText || '')} onPaste={() => void pasteText('question')}/></div>
+        <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-question`} pasteTarget="question" listIconsOnly enableTableAndImage value={prompt || ''} disabled={!ready} placeholder={optionB ? 'வினா B-ஐ எழுதவும்…' : 'வினாவை இங்கே உள்ளிடவும்…'} onChange={value => setQuestionText(optionB, value)} onCheck={Number(marks) > 2 ? () => void runSpelling('question') : undefined} checkBusy={spellBusy && spellTarget === 'question'} onCopy={() => void copyText(questionText || '')} onPaste={() => void pasteText('question')}/></div>
         {renderReviewSuggestions(optionB ? 'questionTextB' : 'questionText')}
         {!ready && <p className="tm-meta-hint">வினா உரையைத் திறக்க முதலில் {missingFields || 'தேவையான விவரங்களை'} நிரப்பவும்.</p>}
         <StructuredItemsEditor mode={mode} block={block} disabled={!ready} onChange={next => updateQuestionBlock(optionB, next)}/>
@@ -1462,8 +1492,40 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     <div ref={mobileRootRef} className="tm-mobile-root" onInput={event => {
       if (event.target instanceof HTMLTextAreaElement) fitTextareaToContent(event.target);
     }}>
+      <style>{`
+        .tm-question-screen .tm-rich-content,
+        .tm-question-screen .tm-rich-content *,
+        .tm-question-screen textarea,
+        .tm-question-screen input[type="text"],
+        .tm-question-screen input:not([type]),
+        .tm-question-screen .tm-plain-list-input {
+          font-family: 'TAU-Paalai', sans-serif !important;
+          font-size: 14px !important;
+        }
+        .tm-question-screen select,
+        .tm-question-screen select option {
+          font-family: 'Times New Roman', 'TAU-Paalai', sans-serif !important;
+        }
+        .tm-question-screen .tm-rich-content table {
+          border-collapse: collapse;
+          max-width: 100%;
+        }
+        .tm-question-screen .tm-rich-content td,
+        .tm-question-screen .tm-rich-content th {
+          min-width: 28px;
+        }
+        .tm-question-screen .tm-rich-content img {
+          max-width: 100%;
+          height: auto;
+        }
+        .tm-question-screen .tm-rich-content::after {
+          content: '';
+          display: table;
+          clear: both;
+        }
+      `}</style>
       <div className="tm-app-shell">
-        {screen !== 'exams' && screen !== 'profile' && (
+        {screen !== 'exams' && screen !== 'profile' && screen !== 'textbook' && (
           <header className="tm-topbar">
             <button className="tm-icon-button" aria-label="பின்னால்" onClick={goBack}><ArrowLeft size={22}/></button>
             <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'Exam Home' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · Class ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
@@ -1518,7 +1580,99 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           </div>
         )}
 
+        {screen === 'textbook' && (
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <TextbookViewer compactMobile onBack={() => setScreen('exams')} />
+          </div>
+        )}
+
         {screen === 'profile' && <div className="tm-profile-screen"><div className="tm-profile-head"><button className="tm-icon-button" onClick={() => { if (profileIsIncomplete) return; setScreen(blueprint ? 'exam-home' : 'exams'); }}><ArrowLeft size={22}/></button><div><strong>சுயவிவரம்</strong><small>Teacher details</small></div></div><UserProfile user={user} onUpdate={(updated) => { onUpdateUser(updated); setProfileIsIncomplete(profileFields.some(field => !updated[field] || String(updated[field]).trim() === '')); if (!profileFields.some(field => !updated[field] || String(updated[field]).trim() === '')) setScreen(blueprint ? 'exam-home' : 'exams'); }} onBack={() => { if (!profileIsIncomplete) setScreen(blueprint ? 'exam-home' : 'exams'); }} /></div>}
+
+        {(screen === 'exams' || screen === 'profile' || screen === 'textbook') && (
+          <nav
+            aria-label="Teacher bottom menu"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              alignItems: 'stretch',
+              padding: '0 8px calc(6px + env(safe-area-inset-bottom, 0px))',
+              background: '#ffffff',
+              borderTop: '1px solid #e2e8f0',
+              flexShrink: 0,
+              zIndex: 25,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setScreen('exams')}
+              aria-current={screen === 'exams' ? 'page' : undefined}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '2px',
+                padding: '6px 0 4px',
+                border: 'none',
+                borderTop: screen === 'exams' ? '3px solid #4f46e5' : '3px solid transparent',
+                background: screen === 'exams' ? '#eef2ff' : 'transparent',
+                color: '#4f46e5',
+                fontSize: '11px',
+                fontWeight: screen === 'exams' ? 700 : 600,
+                cursor: 'pointer',
+              }}
+            >
+              <ClipboardList size={20} strokeWidth={screen === 'exams' ? 2.4 : 2} />
+              <span>தேர்வுகள்</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('profile')}
+              aria-current={screen === 'profile' ? 'page' : undefined}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '2px',
+                padding: '6px 0 4px',
+                border: 'none',
+                borderTop: screen === 'profile' ? '3px solid #0d9488' : '3px solid transparent',
+                background: screen === 'profile' ? '#f0fdfa' : 'transparent',
+                color: '#0d9488',
+                fontSize: '11px',
+                fontWeight: screen === 'profile' ? 700 : 600,
+                cursor: 'pointer',
+              }}
+            >
+              <UserRound size={20} strokeWidth={screen === 'profile' ? 2.4 : 2} />
+              <span>சுயவிவரம்</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('textbook')}
+              aria-current={screen === 'textbook' ? 'page' : undefined}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '2px',
+                padding: '6px 0 4px',
+                border: 'none',
+                borderTop: screen === 'textbook' ? '3px solid #e11d48' : '3px solid transparent',
+                background: screen === 'textbook' ? '#fff1f2' : 'transparent',
+                color: '#e11d48',
+                fontSize: '11px',
+                fontWeight: screen === 'textbook' ? 700 : 600,
+                cursor: 'pointer',
+              }}
+            >
+              <BookOpen size={20} strokeWidth={screen === 'textbook' ? 2.4 : 2} />
+              <span>Textbook</span>
+            </button>
+          </nav>
+        )}
 
         {screen === 'exam-home' && blueprint && (
           <main className="tm-screen-content tm-exam-home">
@@ -1727,15 +1881,15 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   );
 }
 
-function MCQEditor({ item, optionB = false, kind, disabled = false, onChange }: { item: BlueprintItem; optionB?: boolean; kind: 'single' | 'multi'; disabled?: boolean; onChange: (mc: MCData) => void }) {
+function MCQEditor({ item, optionB = false, kind, disabled = false, onChange, onCopy, onPaste }: { item: BlueprintItem; optionB?: boolean; kind: 'single' | 'multi'; disabled?: boolean; onChange: (mc: MCData) => void; onCopy?: (text: string) => void; onPaste?: () => void }) {
   const mc = getMC(item, optionB);
   const selectedIds = mc.correctOptionIds || (mc.correctOptionId ? [mc.correctOptionId] : []);
   return <div className="tm-mcq-editor">
-    <label className="tm-mcq-prompt"><textarea rows={2} disabled={disabled} value={mc.prompt} placeholder="வினாவை எழுதவும்…" onChange={event => onChange({ ...mc, prompt: event.target.value })}/></label>
+    <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${item.id}-${optionB ? 'b' : 'a'}-mcq-prompt`} pasteTarget="question" listIconsOnly enableTableAndImage value={mc.prompt || ''} disabled={disabled} placeholder="வினாவை எழுதவும்…" onChange={prompt => onChange({ ...mc, prompt })} onCopy={onCopy ? () => onCopy(mc.prompt || '') : undefined} onPaste={onPaste}/></div>
     <div className="tm-mcq-heading"><strong>{kind === 'single' ? 'பல்தேர்வு · ஒரே விடை' : 'சரியான கூற்றுகள் · பல விடைகள்'}</strong><span>{selectedIds.length} தேர்வு</span></div>
     {mc.options.map((option, index) => <div className={`tm-option-row ${selectedIds.includes(option.id) ? 'selected' : ''}`} key={option.id}>
       <span className="tm-option-letter">{formatLetter(index)}</span>
-      <textarea rows={2} disabled={disabled} value={option.text} placeholder={`தேர்வு ${index + 1}`} onChange={e => onChange({ ...mc, options: mc.options.map(o => o.id === option.id ? { ...o, text: e.target.value } : o) })}/>
+      <textarea rows={1} disabled={disabled} value={option.text} placeholder={`தேர்வு ${index + 1}`} onChange={e => onChange({ ...mc, options: mc.options.map(o => o.id === option.id ? { ...o, text: e.target.value } : o) })}/>
       <label className="tm-option-correct" aria-label="சரியான விடை"><input type={kind === 'single' ? 'radio' : 'checkbox'} name={`correct-${item.id}-${optionB ? 'b' : 'a'}`} disabled={disabled} checked={kind === 'single' ? mc.correctOptionId === option.id : selectedIds.includes(option.id)} onChange={e => {
         if (kind === 'single') onChange({ ...mc, correctOptionId: e.target.checked ? option.id : '', correctOptionIds: e.target.checked ? [option.id] : [], selectionMode: 'single' });
         else {
@@ -1752,7 +1906,7 @@ function MCQEditor({ item, optionB = false, kind, disabled = false, onChange }: 
           <button type="button" disabled={disabled} onClick={() => onChange({ ...mc, optionsPerLine: 1 })} style={{ padding: '3px 8px', borderRadius: '5px', fontSize: '10px', fontWeight: 700, background: mc.optionsPerLine === 1 ? '#fff' : 'transparent', color: mc.optionsPerLine === 1 ? '#4338ca' : '#475569', border: 'none' }}>வரிக்கு 1 வீதம்</button>
         </div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: mc.optionsPerLine === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '6px 16px', fontSize: '13px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: mc.optionsPerLine === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '6px 16px', fontSize: '14px', fontFamily: "'TAU-Paalai', sans-serif" }}>
         {mc.options.map((option, index) => <div key={option.id} style={{ display: 'flex', gap: '6px' }}><b>{formatLetter(index)})</b><span>{option.text}</span></div>)}
       </div>
     </div>
@@ -1760,16 +1914,16 @@ function MCQEditor({ item, optionB = false, kind, disabled = false, onChange }: 
   </div>;
 }
 
-function MatchEditor({ item, optionB = false, disabled = false, onChange }: { item: BlueprintItem; optionB?: boolean; disabled?: boolean; onChange: (m: MatchData) => void }) {
+function MatchEditor({ item, optionB = false, disabled = false, onChange, onCopy, onPaste }: { item: BlueprintItem; optionB?: boolean; disabled?: boolean; onChange: (m: MatchData) => void; onCopy?: (text: string) => void; onPaste?: () => void }) {
   const data = getMatch(item, optionB);
   const patchLeft = (id: string, text: string) => onChange({ ...data, leftItems: data.leftItems.map(row => row.id === id ? { ...row, text } : row) });
   const patchRight = (id: string, text: string) => onChange({ ...data, rightItems: data.rightItems.map(row => row.id === id ? { ...row, text } : row) });
   return <div className="tm-match-editor">
-    <label className="tm-mcq-prompt"><span>வினா / வழிமுறை</span><textarea rows={2} disabled={disabled} value={data.prompt} placeholder="பொருத்துக என்று வினாவை எழுதவும்…" onChange={e => onChange({ ...data, prompt: e.target.value })}/></label>
+    <div className="tm-field-label" role="group" aria-label="வினா உரை"><span>வினா / வழிமுறை</span><RichTextEditor key={`${item.id}-${optionB ? 'b' : 'a'}-match-prompt`} pasteTarget="question" listIconsOnly enableTableAndImage value={data.prompt || ''} disabled={disabled} placeholder="பொருத்துக என்று வினாவை எழுதவும்…" onChange={prompt => onChange({ ...data, prompt })} onCopy={onCopy ? () => onCopy(data.prompt || '') : undefined} onPaste={onPaste}/></div>
     <div className="tm-match-labels"><span>பொருத்த வேண்டியவை</span><span>பொருத்தங்கள்</span></div>
     {Array.from({ length: Math.max(data.leftItems.length, data.rightItems.length) }, (_, i) => <div className="tm-match-row" key={data.leftItems[i]?.id || data.rightItems[i]?.id || i}>
-      <div>{data.leftItems[i] && <textarea rows={2} disabled={disabled} value={data.leftItems[i].text} placeholder={`உருப்படி ${i + 1}`} onChange={e => patchLeft(data.leftItems[i].id, e.target.value)}/>}</div>
-      <div>{data.rightItems[i] && <textarea rows={2} disabled={disabled} value={data.rightItems[i].text} placeholder={`பொருத்தம் ${i + 1}`} onChange={e => patchRight(data.rightItems[i].id, e.target.value)}/>}</div>
+      <div>{data.leftItems[i] && <textarea rows={1} disabled={disabled} value={data.leftItems[i].text} placeholder={`உருப்படி ${i + 1}`} onChange={e => patchLeft(data.leftItems[i].id, e.target.value)}/>}</div>
+      <div>{data.rightItems[i] && <textarea rows={1} disabled={disabled} value={data.rightItems[i].text} placeholder={`பொருத்தம் ${i + 1}`} onChange={e => patchRight(data.rightItems[i].id, e.target.value)}/>}</div>
     </div>)}
     <div className="tm-match-actions"><button disabled={disabled} onClick={() => onChange({ ...data, leftItems: [...data.leftItems, { id: idOf(), text: '' }] })}><Plus size={14}/> இடது உரை சேர்</button><button disabled={disabled} onClick={() => onChange({ ...data, rightItems: [...data.rightItems, { id: idOf(), text: '' }] })}><Plus size={14}/> வலது உரை சேர்</button></div>
     <div className="tm-mapping-panel"><strong>விடை பொருத்தம்</strong><p>ஒவ்வொரு உரைக்கும் சரியான பொருத்தத்தைத் தேர்வு செய்யவும்.</p>{data.leftItems.map((left, index) => <label className="tm-mapping-row" key={left.id}><span>{index + 1}. {left.text || 'வினா உரை'}</span><select disabled={disabled} value={data.answerMappings.find(m => m.leftId === left.id)?.rightId || ''} onChange={e => onChange({ ...data, answerMappings: [...data.answerMappings.filter(m => m.leftId !== left.id), ...(e.target.value ? [{ leftId: left.id, rightId: e.target.value }] : [])] })}><option value="">பொருத்தம் தேர்வு செய்க</option>{data.rightItems.map((right, i) => <option key={right.id} value={right.id}>{formatLetter(i)}) {right.text || `பொருத்தம் ${i + 1}`}</option>)}</select></label>)}</div>
@@ -1788,9 +1942,16 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return <div className="tm-info-row"><span>{label}</span><strong>{value || '—'}</strong></div>;
 }
 
-function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly = true, pasteTarget, onCheck, checkBusy, onCopy, onPaste }: { value: string; disabled?: boolean; placeholder: string; onChange: (value: string) => void; listIconsOnly?: boolean; pasteTarget?: SpellTarget; onCheck?: () => void; checkBusy?: boolean; onCopy?: () => void; onPaste?: () => void }) {
+function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly = true, pasteTarget, onCheck, checkBusy, onCopy, onPaste, enableTableAndImage = false }: { value: string; disabled?: boolean; placeholder: string; onChange: (value: string) => void; listIconsOnly?: boolean; pasteTarget?: SpellTarget; onCheck?: () => void; checkBusy?: boolean; onCopy?: () => void; onPaste?: () => void; enableTableAndImage?: boolean }) {
   const editor = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const [activeFormats, setActiveFormats] = useState<Record<string, boolean>>({});
+  const [showTableInsert, setShowTableInsert] = useState(false);
+  const [activeTableCell, setActiveTableCell] = useState<{ table: HTMLTableElement; cell: HTMLTableCellElement } | null>(null);
+  const [tableMenu, setTableMenu] = useState<{ x: number; y: number; table: HTMLTableElement; cell: HTMLTableCellElement } | null>(null);
+  const [tablePropertiesTarget, setTablePropertiesTarget] = useState<{ table: HTMLTableElement; cell: HTMLTableCellElement } | null>(null);
+  const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null);
   useEffect(() => {
     const root = editor.current;
     // Keep the live caret and content while the user types. Browser HTML
@@ -1802,8 +1963,19 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
     const selection = window.getSelection();
     if (!root) return;
     if (!selection?.anchorNode || !root.contains(selection.anchorNode)) { setActiveFormats({}); return; }
-    lastRichEditorSelection = { element: root, range: selection.getRangeAt(0).cloneRange(), target: pasteTarget };
+    const currentRange = selection.getRangeAt(0).cloneRange();
+    savedRangeRef.current = currentRange;
+    lastRichEditorSelection = { element: root, range: currentRange, target: pasteTarget };
     const parent = selection.anchorNode.nodeType === Node.ELEMENT_NODE ? selection.anchorNode as Element : selection.anchorNode.parentElement;
+    if (enableTableAndImage) {
+      const cell = parent?.closest('td, th') as HTMLTableCellElement | null;
+      const table = cell?.closest('table') as HTMLTableElement | null;
+      if (cell && table && root.contains(table)) {
+        setActiveTableCell({ table, cell });
+      } else {
+        setActiveTableCell(null);
+      }
+    }
     const formatState = (command: 'bold' | 'italic' | 'underline', selector: string, property: 'fontWeight' | 'fontStyle' | 'textDecorationLine') => {
       if (!selection.isCollapsed) return document.queryCommandState(command);
       const ancestor = parent?.closest(selector);
@@ -1864,6 +2036,48 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       <button type="button" className={activeFormats.underline ? 'is-active' : ''} aria-pressed={!!activeFormats.underline} title="Underline" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('underline')}><u>U</u></button>
       <button type="button" className={activeFormats.unordered ? 'is-active' : ''} aria-pressed={!!activeFormats.unordered} title="Unordered list" aria-label="Unordered list" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('insertUnorderedList')}><List size={15}/>{!listIconsOnly && ' பட்டியல்'}</button>
       <button type="button" className={activeFormats.ordered ? 'is-active' : ''} aria-pressed={!!activeFormats.ordered} title="Ordered list" aria-label="Ordered list" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('insertOrderedList')}><ListOrdered size={15}/>{!listIconsOnly && ' பட்டியல்'}</button>
+      {enableTableAndImage && (
+        <>
+          <button
+            type="button"
+            className={showTableInsert || activeTableCell ? 'is-active' : ''}
+            title="Insert Table"
+            aria-label="Insert Table"
+            disabled={disabled}
+            onMouseDown={e => { e.preventDefault(); refreshFormats(); }}
+            onClick={() => { setShowTableInsert(prev => !prev); setSelectedImage(null); }}
+          >
+            <Table2 size={15} />
+          </button>
+          <button
+            type="button"
+            title="படம் சேர்"
+            aria-label="படம் சேர்"
+            disabled={disabled}
+            onMouseDown={e => { e.preventDefault(); refreshFormats(); }}
+            onClick={() => imageInputRef.current?.click()}
+          >
+            <ImageIcon size={15} />
+          </button>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={async e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file || !editor.current) return;
+              const imgUrl = await uploadQuestionImage(file, file.name);
+              const img = createImageElement(imgUrl, file.name);
+              insertNodeAtEditorCursor(editor.current, img, savedRangeRef.current);
+              setSelectedImage(img);
+              setActiveTableCell(null);
+              onChange(editor.current.innerHTML || '');
+            }}
+          />
+        </>
+      )}
       {(onCheck || onCopy || onPaste) && (
         <div className="tm-rich-toolbar-right">
           {onCheck && (
@@ -1884,6 +2098,59 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
         </div>
       )}
     </div>
+    {enableTableAndImage && selectedImage && (
+      <ImageToolbarPanel
+        img={selectedImage}
+        onSync={() => onChange(editor.current?.innerHTML || '')}
+        onCloseImage={() => setSelectedImage(null)}
+      />
+    )}
+    {enableTableAndImage && showTableInsert && (
+      <TableInsertModal
+        onInsert={(rows, cols) => {
+          if (!editor.current) return;
+          const table = createHtmlTable(rows, cols);
+          insertNodeAtEditorCursor(editor.current, table, savedRangeRef.current);
+          if (!table.nextSibling) {
+            const after = document.createElement('div');
+            after.innerHTML = '<br>';
+            table.parentNode?.insertBefore(after, table.nextSibling);
+          }
+          const firstCell = table.querySelector('td, th') as HTMLTableCellElement | null;
+          if (firstCell) {
+            setActiveTableCell({ table, cell: firstCell });
+            const range = document.createRange();
+            range.setStart(firstCell, 0);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+          }
+          setShowTableInsert(false);
+          onChange(editor.current.innerHTML || '');
+        }}
+        onClose={() => setShowTableInsert(false)}
+      />
+    )}
+    {enableTableAndImage && tableMenu && (
+      <TableContextMenu
+        x={tableMenu.x}
+        y={tableMenu.y}
+        table={tableMenu.table}
+        cell={tableMenu.cell}
+        onSync={() => onChange(editor.current?.innerHTML || '')}
+        onClose={() => setTableMenu(null)}
+        onOpenProperties={() => setTablePropertiesTarget({ table: tableMenu.table, cell: tableMenu.cell })}
+      />
+    )}
+    {enableTableAndImage && tablePropertiesTarget && (
+      <TablePropertiesModal
+        table={tablePropertiesTarget.table}
+        cell={tablePropertiesTarget.cell}
+        onSync={() => onChange(editor.current?.innerHTML || '')}
+        onClose={() => setTablePropertiesTarget(null)}
+      />
+    )}
     <GrammarHighlightEditor
       ref={editor}
       mobileMode
@@ -1891,12 +2158,68 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       disabled={disabled}
       placeholder={placeholder}
       className="tm-rich-content"
-      style={{ minHeight: 104, padding: '10px 12px', outline: 0, color: '#242a37', fontSize: 13, fontWeight: 400, fontStyle: 'normal', textDecoration: 'none', lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+      style={{ minHeight: enableTableAndImage ? 36 : 104, height: 'auto', padding: enableTableAndImage ? '8px 12px' : '10px 12px', outline: 0, color: '#242a37', fontFamily: "'TAU-Paalai', sans-serif", fontSize: 14, fontWeight: 400, fontStyle: 'normal', textDecoration: 'none', lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
       onChange={html => onChange(html)}
       onInput={refreshFormats}
       onKeyUp={refreshFormats}
       onMouseUp={refreshFormats}
       onFocus={handleEditorFocus}
+      onKeyDown={e => {
+        if (!enableTableAndImage || !editor.current) return;
+        if (e.key === 'ArrowUp' && activeTableCell) {
+          const tr = activeTableCell.cell.parentElement as HTMLTableRowElement | null;
+          if (tr && tr.rowIndex === 0 && !activeTableCell.table.previousSibling) {
+            e.preventDefault();
+            const lead = document.createElement('div');
+            lead.innerHTML = '<br>';
+            editor.current.insertBefore(lead, activeTableCell.table);
+            const range = document.createRange();
+            range.setStart(lead, 0);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+            setActiveTableCell(null);
+            onChange(editor.current.innerHTML || '');
+          }
+        }
+      }}
+      onClick={e => {
+        if (!enableTableAndImage) return;
+        const target = e.target as HTMLElement;
+        if (target.tagName === 'IMG') {
+          setSelectedImage(target as HTMLImageElement);
+          setActiveTableCell(null);
+        } else {
+          setSelectedImage(null);
+          refreshFormats();
+        }
+      }}
+      onContextMenu={e => {
+        if (!enableTableAndImage || !editor.current) return;
+        const target = e.target as HTMLElement;
+        const cell = target.closest('td, th') as HTMLTableCellElement | null;
+        const table = cell?.closest('table') as HTMLTableElement | null;
+        if (cell && table && editor.current.contains(table)) {
+          e.preventDefault();
+          setActiveTableCell({ table, cell });
+          setTableMenu({ x: e.clientX, y: e.clientY, table, cell });
+        }
+      }}
+      onPaste={async e => {
+        if (!enableTableAndImage || !editor.current) return;
+        const items = Array.from(e.clipboardData?.items || []);
+        const imgItem = items.find(it => it.type.startsWith('image/'));
+        const imgFile = imgItem?.getAsFile() || Array.from(e.clipboardData?.files || []).find(f => f.type.startsWith('image/'));
+        if (imgFile) {
+          e.preventDefault();
+          const imgUrl = await uploadQuestionImage(imgFile, imgFile.name || 'pasted-image.png');
+          const img = createImageElement(imgUrl, imgFile.name || 'pasted-image');
+          insertNodeAtEditorCursor(editor.current, img, savedRangeRef.current);
+          setSelectedImage(img);
+          onChange(editor.current.innerHTML || '');
+        }
+      }}
       data-paste-target={pasteTarget}
     />
   </div>;

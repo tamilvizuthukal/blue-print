@@ -360,6 +360,7 @@ export interface User {
   salaryScale?: string;
   pensionScheme?: 'Statutory' | 'NPS';
   staffId?: string;
+  bpMatrixGuideDismissed?: boolean;
 }
 
 // Configuration for Exam Weightage

@@ -177,10 +177,10 @@ const StructuredAnswerEditor = ({ value, onChange, label = "Answer", placeholder
                                     }}
                                 />
                             </div>
-                            <div className="w-8 pt-1.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                            <div className="w-8 pt-1.5 shrink-0">
                                 <button
                                     onClick={() => removeRow(idx)}
-                                    className="p-2 text-gray-300 hover:text-red-500 rounded-lg hover:bg-red-50 transition-all active:scale-90"
+                                    className="p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-all active:scale-90"
                                     title="Delete row"
                                 >
                                     <Trash2 size={16} />

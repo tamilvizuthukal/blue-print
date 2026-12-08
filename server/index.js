@@ -28,6 +28,7 @@ const EMAIL_PATTERN = /^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*@[A-Za-z0-9]+(?:[.-][A
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
+app.use('/images', express.static(path.resolve(__dirname, '../public/images')));
 
 // Middleware to verify JWT
 const auth = (req, res, next) => {
@@ -1328,6 +1329,18 @@ app.post(['/managed-exams/sync', '/api/managed-exams/sync'], auth, adminAuth, as
   } catch (err) { next(err); }
 });
 
+app.post(['/managed-exams/restore-terms', '/api/managed-exams/restore-terms'], auth, adminAuth, async (req, res, next) => {
+  try {
+    await buildSyncedManagedExams();
+    await ManagedExam.updateMany(
+      { examTerm: { $in: ['First Term Summative', 'Second Term Summative'] } },
+      { $set: { isActive: true, updatedAt: new Date().toISOString() } }
+    );
+    const exams = await ManagedExam.find().sort({ academicYear: -1, createdAt: -1 }).lean();
+    res.json(exams);
+  } catch (err) { next(err); }
+});
+
 app.get(['/managed-exams', '/api/managed-exams'], auth, async (req, res, next) => {
   try {
     await seedManagedExamsIfEmpty();
@@ -1786,6 +1799,12 @@ app.post('/blueprints/:id/reset-confirmation', auth, adminAuth, async (req, res,
 
 app.delete('/blueprints/:id', auth, async (req, res, next) => {
   try {
+    const existing = await Blueprint.findOne({ id: req.params.id }).lean();
+    if (!existing) return res.status(404).json({ error: 'Blueprint not found' });
+    const isAdminOrWebmaster = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
+    if (existing.ownerId !== req.user.id && !isAdminOrWebmaster) {
+      return res.status(403).json({ error: 'Access denied', message: 'You cannot delete a blueprint you do not own.' });
+    }
     await Blueprint.findOneAndDelete({ id: req.params.id });
     res.json({ success: true });
   } catch (err) { next(err); }
@@ -1804,7 +1823,24 @@ app.get('/share-users', auth, async (req, res, next) => {
 
 app.post('/share', auth, async (req, res, next) => {
   try {
-    const s = new SharedBlueprint(req.body);
+    const { id, blueprintId, sharedWithUserId, canEdit } = req.body || {};
+    if (!blueprintId || !sharedWithUserId) {
+      return res.status(400).json({ error: 'blueprintId and sharedWithUserId are required' });
+    }
+    const bp = await Blueprint.findOne({ id: String(blueprintId) }).lean();
+    if (!bp) return res.status(404).json({ error: 'Blueprint not found' });
+    const isAdminOrWebmaster = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
+    if (bp.ownerId !== req.user.id && !isAdminOrWebmaster) {
+      return res.status(403).json({ error: 'Access denied', message: 'You can only share blueprints you own.' });
+    }
+    const s = new SharedBlueprint({
+      id: id ? String(id) : Math.random().toString(36).substr(2, 9),
+      blueprintId: String(blueprintId),
+      ownerId: bp.ownerId,
+      sharedWithUserId: String(sharedWithUserId),
+      sharedAt: new Date().toISOString(),
+      canEdit: canEdit !== undefined ? Boolean(canEdit) : true,
+    });
     await s.save();
     res.json(s);
   } catch (err) { next(err); }
@@ -1812,6 +1848,12 @@ app.post('/share', auth, async (req, res, next) => {
 
 app.delete('/share/:blueprintId/:userId', auth, async (req, res, next) => {
   try {
+    const bp = await Blueprint.findOne({ id: req.params.blueprintId }).lean();
+    if (!bp) return res.status(404).json({ error: 'Blueprint not found' });
+    const isAdminOrWebmaster = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
+    if (bp.ownerId !== req.user.id && !isAdminOrWebmaster && req.params.userId !== req.user.id) {
+      return res.status(403).json({ error: 'Access denied', message: 'You cannot modify share settings for this blueprint.' });
+    }
     await SharedBlueprint.findOneAndDelete({ blueprintId: req.params.blueprintId, sharedWithUserId: req.params.userId });
     res.json({ success: true });
   } catch (err) { next(err); }
@@ -1819,9 +1861,22 @@ app.delete('/share/:blueprintId/:userId', auth, async (req, res, next) => {
 
 app.get('/share/:blueprintId', auth, async (req, res, next) => {
   try {
+    const bp = await Blueprint.findOne({ id: req.params.blueprintId }).lean();
+    if (!bp) return res.status(404).json({ error: 'Blueprint not found' });
+    const isAdminOrWebmaster = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
+    const isSharedWithRequester = await SharedBlueprint.findOne({
+      blueprintId: req.params.blueprintId,
+      sharedWithUserId: req.user.id,
+    }).lean();
+    if (bp.ownerId !== req.user.id && !isAdminOrWebmaster && !isSharedWithRequester) {
+      return res.status(403).json({ error: 'Access denied', message: 'You do not have permission to view shares for this blueprint.' });
+    }
     const shares = await SharedBlueprint.find({ blueprintId: req.params.blueprintId }).lean();
     const userIds = shares.map(s => s.sharedWithUserId);
-    const users = await User.find({ id: { $in: userIds } }).lean();
+    const users = await User.find(
+      { id: { $in: userIds } },
+      { id: 1, name: 1, username: 1, role: 1, schoolName: 1, _id: 0 }
+    ).lean();
     res.json(users);
   } catch (err) { next(err); }
 });
@@ -1866,7 +1921,65 @@ app.get('/live-users', auth, adminAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// 7. Export
+// 7. Export & Media Upload
+app.post(['/upload-image', '/api/upload-image'], auth, async (req, res, next) => {
+  try {
+    const { dataUrl, filename = 'image.png' } = req.body || {};
+    if (typeof dataUrl !== 'string') {
+      return res.status(400).json({ error: '`dataUrl` string is required' });
+    }
+    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,(.+)$/i);
+    if (!match) {
+      return res.status(400).json({ error: 'Invalid image dataUrl format' });
+    }
+    const rawExt = match[1].toLowerCase();
+    const ext = rawExt === 'jpeg' ? 'jpg' : rawExt === 'svg+xml' ? 'svg' : rawExt;
+    const baseName = path.basename(String(filename || 'image'), path.extname(String(filename || '')))
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 40) || 'image';
+    const finalName = `${baseName}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    const imagesDir = path.resolve(__dirname, '../public/images');
+    fs.mkdirSync(imagesDir, { recursive: true });
+    const filePath = path.join(imagesDir, finalName);
+    fs.writeFileSync(filePath, Buffer.from(match[2], 'base64'));
+    res.json({ url: `/images/${finalName}` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post(['/export-docx', '/api/export-docx'], auth, async (req, res, next) => {
+  const { payload, filename = 'question-paper.docx' } = req.body || {};
+  if (!payload || typeof payload !== 'object') {
+    return res.status(400).json({ error: '`payload` object is required' });
+  }
+  const os = require('os');
+  const { execFile } = require('child_process');
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpJson = path.join(os.tmpdir(), `qp-docx-${stamp}.json`);
+  const tmpDocx = path.join(os.tmpdir(), `qp-docx-${stamp}.docx`);
+  const scriptPath = path.resolve(__dirname, '../scripts/generate_qp_docx.py');
+  try {
+    fs.writeFileSync(tmpJson, JSON.stringify(payload), 'utf8');
+    await new Promise((resolve, reject) => {
+      execFile('python', [scriptPath, tmpJson, tmpDocx], { timeout: 30000 }, (err, _stdout, stderr) => {
+        if (err) return reject(new Error(stderr || err.message));
+        resolve();
+      });
+    });
+    const buffer = fs.readFileSync(tmpDocx);
+    const safeName = String(filename || 'question-paper.docx').replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  } finally {
+    try { if (fs.existsSync(tmpJson)) fs.unlinkSync(tmpJson); } catch {}
+    try { if (fs.existsSync(tmpDocx)) fs.unlinkSync(tmpDocx); } catch {}
+  }
+});
+
 app.post('/generate-pdf', auth, async (req, res, next) => {
   let { html, orientation = 'portrait', filename = 'report.pdf', paperCode = '', canonicalPaper = false, customPrintCss = false, footer = {} } = req.body;
   if (!html) return res.status(400).json({ error: '`html` field is required' });

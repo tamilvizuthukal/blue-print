@@ -96,6 +96,12 @@
   font-size: 14pt;
 }
 
+.editor-content,
+.editor-content.tamil-font {
+  font-family: 'TAU-Paalai', 'Noto Serif', serif;
+  font-size: 12px;
+}
+
 /* Hide number input spinners */
 input[type=number]::-webkit-inner-spin-button, 
 input[type=number]::-webkit-outer-spin-button { 

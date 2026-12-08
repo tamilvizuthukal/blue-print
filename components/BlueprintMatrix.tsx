@@ -37,7 +37,7 @@ import {
 
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import { getDiscoursesForBlueprintItem, getDiscoursesForSubject } from '../utils/discourseFilters';
-import { getDB, getTermConfiguration } from '../services/db';
+import { getDB, getTermConfiguration, updateUserProfile } from '../services/db';
 import { validateUnitWeightages } from '../utils/weightageValidation';
 import {
   MATRIX_STRATEGY_DATASET,
@@ -2715,20 +2715,23 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const rootWrapperRef = useRef<HTMLDivElement>(null);
 
   const GUIDE_DISMISSED_KEY = 'bp_matrix_guide_dismissed';
-  const [dontShowGuideAgain, setDontShowGuideAgain] = useState<boolean>(() => {
+  const readGuideDismissed = (): boolean => {
     try {
-      return typeof window !== 'undefined' && window.localStorage.getItem(GUIDE_DISMISSED_KEY) === '1';
+      if (typeof window === 'undefined') return false;
+      const rawUser = window.localStorage.getItem('currentUser');
+      if (rawUser) {
+        const parsedUser = JSON.parse(rawUser);
+        if (parsedUser && typeof parsedUser.bpMatrixGuideDismissed === 'boolean') {
+          return parsedUser.bpMatrixGuideDismissed;
+        }
+      }
+      return window.localStorage.getItem(GUIDE_DISMISSED_KEY) === '1';
     } catch {
       return false;
     }
-  });
-  const [showGuideModal, setShowGuideModal] = useState<boolean>(() => {
-    try {
-      return typeof window !== 'undefined' ? window.localStorage.getItem(GUIDE_DISMISSED_KEY) !== '1' : true;
-    } catch {
-      return true;
-    }
-  });
+  };
+  const [dontShowGuideAgain, setDontShowGuideAgain] = useState<boolean>(() => readGuideDismissed());
+  const [showGuideModal, setShowGuideModal] = useState<boolean>(() => !readGuideDismissed());
 
   const handleCloseGuideModal = () => {
     try {
@@ -2737,8 +2740,21 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       } else {
         window.localStorage.removeItem(GUIDE_DISMISSED_KEY);
       }
+      const rawUser = window.localStorage.getItem('currentUser');
+      if (rawUser) {
+        const parsedUser = JSON.parse(rawUser);
+        if (parsedUser && typeof parsedUser === 'object') {
+          parsedUser.bpMatrixGuideDismissed = dontShowGuideAgain;
+          window.localStorage.setItem('currentUser', JSON.stringify(parsedUser));
+        }
+      }
     } catch {
       // Ignore storage errors
+    }
+    if (typeof window !== 'undefined' && window.localStorage.getItem('blueprint_token')) {
+      updateUserProfile({ bpMatrixGuideDismissed: dontShowGuideAgain }).catch(() => {
+        // Ignore network errors; localStorage retains local preference
+      });
     }
     setShowGuideModal(false);
   };

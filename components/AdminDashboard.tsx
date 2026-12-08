@@ -11,7 +11,7 @@ import {
 } from '../services/db';
 import { runBulkExportAndMerge } from '../services/pdfExportService';
 import Swal from 'sweetalert2';
-import { Blueprint, User } from '../types';
+import { Blueprint, User, ManagedExam } from '../types';
 import { getExamSelectionKey } from '../utils/examSelection';
 
 interface AdminDashboardProps {
@@ -78,6 +78,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
     const [health, setHealth] = useState({ status: 'connecting', database: 'initializing' });
     const [recentBlueprints, setRecentBlueprints] = useState<Blueprint[]>([]);
     const [allBlueprints, setAllBlueprints] = useState<Blueprint[]>([]);
+    const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
     const [users, setUsers] = useState<User[]>([]);
     const [liveUsers, setLiveUsers] = useState<User[]>([]);
     const [selectedFilter, setSelectedFilter] = useState<string>('all');
@@ -108,7 +109,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
         const loadStats = async () => {
             setLoading(true);
             try {
-                const [userData, rawBlueprintsData, paperTypesData, configsData, healthData, managedExams] = await Promise.all([
+                const [userData, rawBlueprintsData, paperTypesData, configsData, healthData, managedExamsData] = await Promise.all([
                     getUsers(),
                     getBlueprints('all'),
                     getQuestionPaperTypes(),
@@ -116,7 +117,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                     getHealth(),
                     getManagedExams().catch(() => [])
                 ]);
-                const blueprintsData = rawBlueprintsData.filter(bp => isBlueprintExamActive(bp, managedExams));
+                setManagedExams(managedExamsData || []);
+                const blueprintsData = rawBlueprintsData.filter(bp =>
+                    isBlueprintExamActive(bp, managedExamsData, { includeHidden: true })
+                );
 
                 const groups: Record<string, Blueprint[]> = {};
                 blueprintsData.forEach(bp => {
@@ -188,12 +192,19 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
 
     const filterOptions = React.useMemo(() => {
         const options = new Set<string>();
-        allBlueprints.forEach(bp => {
-            const year = bp.academicYear || getCurrentAcademicYear();
-            options.add(getExamSelectionKey(bp.examTerm, year));
-        });
+        if (managedExams.length > 0) {
+            managedExams.filter(e => e.isActive).forEach(exam => {
+                const year = exam.academicYear || getCurrentAcademicYear();
+                options.add(getExamSelectionKey(exam.examTerm, year));
+            });
+        } else {
+            allBlueprints.forEach(bp => {
+                const year = bp.academicYear || getCurrentAcademicYear();
+                options.add(getExamSelectionKey(bp.examTerm, year));
+            });
+        }
         return Array.from(options).sort();
-    }, [allBlueprints]);
+    }, [managedExams, allBlueprints]);
 
     const counts = React.useMemo(() => {
         let filtered = [...allBlueprints];
@@ -214,10 +225,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
     }, [allBlueprints, selectedFilter, selectedClass, selectedSubject]);
 
     useEffect(() => {
+        if (activeTab === 'completed' && counts.completed === 0 && counts.pending > 0) {
+            setActiveTab('pending');
+        }
+    }, [selectedFilter, counts.completed, counts.pending]);
+
+    useEffect(() => {
         let filtered = [...allBlueprints];
         if (selectedFilter && selectedFilter !== 'all') {
-            const [term, year] = selectedFilter.split('|');
-            filtered = filtered.filter(bp => bp.examTerm === term && (bp.academicYear || getCurrentAcademicYear()) === year);
+            filtered = filtered.filter(bp => getExamSelectionKey(bp.examTerm, bp.academicYear || getCurrentAcademicYear()) === selectedFilter);
         }
         if (selectedClass && selectedClass !== 'all') {
             filtered = filtered.filter(bp => String(bp.classLevel) === selectedClass);
@@ -519,56 +535,60 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                             </div>
                             <h3 className="text-lg font-black text-gray-900 tracking-tight">Deployment Stream</h3>
                         </div>
-                        <div className="flex flex-col sm:flex-row items-center gap-4">
-                            <div className="flex p-1 bg-gray-100/50 rounded-2xl w-full sm:w-auto">
+                        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 w-full lg:w-auto">
+                            <div className="grid grid-cols-2 sm:inline-flex p-1 bg-slate-100 rounded-2xl w-full sm:w-auto shrink-0">
                                 <button
+                                    type="button"
                                     onClick={() => setActiveTab('pending')}
-                                    className={`flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'pending' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
+                                    className={`flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] rounded-xl text-[11px] font-extrabold whitespace-nowrap transition-all cursor-pointer ${activeTab === 'pending' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-700'}`}
                                 >
-                                    <Clock size={14} />
-                                    Pending ({counts.pending})
+                                    <Clock size={14} className="shrink-0" />
+                                    <span>Pending ({counts.pending})</span>
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setActiveTab('completed')}
-                                    className={`flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'completed' ? 'bg-white text-green-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
+                                    className={`flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] rounded-xl text-[11px] font-extrabold whitespace-nowrap transition-all cursor-pointer ${activeTab === 'completed' ? 'bg-white text-emerald-600 shadow-xs' : 'text-slate-500 hover:text-slate-700'}`}
                                 >
-                                    <CheckCircle size={14} />
-                                    Completed ({counts.completed})
+                                    <CheckCircle size={14} className="shrink-0" />
+                                    <span>Completed ({counts.completed})</span>
                                 </button>
                             </div>
-                            <select
-                                value={selectedClass}
-                                onChange={(e) => setSelectedClass(e.target.value)}
-                                className="bg-white border border-gray-100 rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-widest focus:outline-none shadow-sm w-full sm:w-auto"
-                            >
-                                <option value="all">All Classes</option>
-                                <option value="8">Class 8</option>
-                                <option value="9">Class 9</option>
-                                <option value="10">Class 10</option>
-                                <option value="SSLC">SSLC</option>
-                            </select>
-                            <select
-                                value={selectedSubject}
-                                onChange={(e) => setSelectedSubject(e.target.value)}
-                                className="bg-white border border-gray-100 rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-widest focus:outline-none shadow-sm w-full sm:w-auto"
-                            >
-                                <option value="all">All Subjects</option>
-                                <option value="Tamil AT">Tamil AT</option>
-                                <option value="Tamil BT">Tamil BT</option>
-                            </select>
-                            <select
-                                value={selectedFilter}
-                                onChange={(e) => setSelectedFilter(e.target.value)}
-                                className="bg-white border border-gray-100 rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-widest focus:outline-none shadow-sm w-full sm:w-auto"
-                            >
-                                <option value="all">Global Matrix</option>
-                                {filterOptions.map(opt => {
-                                    const [term, year] = opt.split('|');
-                                    return (
-                                        <option key={opt} value={opt}>{term} {year}</option>
-                                    );
-                                })}
-                            </select>
+                            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+                                <select
+                                    value={selectedClass}
+                                    onChange={(e) => setSelectedClass(e.target.value)}
+                                    className="appearance-none bg-white border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none shadow-xs w-full sm:w-auto cursor-pointer"
+                                >
+                                    <option value="all">All Classes</option>
+                                    <option value="8">Class 8</option>
+                                    <option value="9">Class 9</option>
+                                    <option value="10">Class 10</option>
+                                    <option value="SSLC">SSLC</option>
+                                </select>
+                                <select
+                                    value={selectedSubject}
+                                    onChange={(e) => setSelectedSubject(e.target.value)}
+                                    className="appearance-none bg-white border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none shadow-xs w-full sm:w-auto cursor-pointer"
+                                >
+                                    <option value="all">All Subjects</option>
+                                    <option value="Tamil AT">Tamil AT</option>
+                                    <option value="Tamil BT">Tamil BT</option>
+                                </select>
+                                <select
+                                    value={selectedFilter}
+                                    onChange={(e) => setSelectedFilter(e.target.value)}
+                                    className="col-span-2 sm:col-span-1 appearance-none bg-white border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none shadow-xs w-full sm:w-auto cursor-pointer truncate"
+                                >
+                                    <option value="all">Global Matrix</option>
+                                    {filterOptions.map(opt => {
+                                        const [term, year] = opt.split('|');
+                                        return (
+                                            <option key={opt} value={opt}>{term} {year}</option>
+                                        );
+                                    })}
+                                </select>
+                            </div>
                         </div>
                     </div>
 

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { BlueprintMatrix } from './BlueprintMatrix';
 import { QuestionEntryForm } from './QuestionEntryForm';
+import { AdminNativeQuestionEditor } from './AdminNativeQuestionEditor';
 import { ReportsView } from './ReportsView';
 import { WeightageConfigView } from './WeightageConfigView';
 import { SummaryTable } from './SummaryTable';
@@ -87,6 +88,8 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
     onPageChange
 }, ref) => {
     const [activePage, setActivePage] = useState<'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis'>(initialPage);
+    const [activeEntryCategory, setActiveEntryCategory] = useState<'question' | 'answer'>('question');
+    const [collapseQuestionTabs] = useState(true);
     const onPageChangeRef = useRef(onPageChange);
     onPageChangeRef.current = onPageChange;
 
@@ -189,7 +192,20 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
 
                 {activeMode === 'Matrix' && !canOpenBlueprint && <div className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">Blue Print பக்கத்தைத் திறக்க முதலில் Weightage Config-ஐ சேமிக்கவும்.</div>}
 
-                {activeMode === 'Questions' && canOpenQuestions && (
+                {activeMode === 'Questions' && canOpenQuestions && (isAdmin || isWebmaster) && (
+                    <AdminNativeQuestionEditor
+                        blueprint={blueprint}
+                        curriculum={curriculum}
+                        paperType={paperType}
+                        discourses={discourses}
+                        onUpdateItemField={onUpdateItemField}
+                        onSave={onSaveQuestions || onSave}
+                        onConfirmAnswerKey={onConfirmAnswerKey}
+                        onBack={onBack}
+                        isSaving={isSaving}
+                    />
+                )}
+                {activeMode === 'Questions' && canOpenQuestions && !(isAdmin || isWebmaster) && (
                     <QuestionEntryForm
                         blueprint={blueprint}
                         onUpdateItem={onUpdateItemField}

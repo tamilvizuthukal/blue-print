@@ -266,30 +266,30 @@ export const QuestionEntryForm = ({
     return (
         <div className="bg-white p-3 lg:p-3 rounded-xl shadow-sm mt-2 relative">
             {/* ── Time Validation Alert (Floating Top-Right) ── */}
-            <div className={`fixed top-20 right-6 z-[60] transition-all duration-500 transform ${isTimeInvalid ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'}`}>
-                <div className={`flex items-center gap-3 px-4 py-2.5 rounded-2xl shadow-xl border-2 backdrop-blur-md ${totalTime > 90 ? 'bg-rose-50/90 border-rose-200 text-rose-700' : 'bg-amber-50/90 border-amber-200 text-amber-700'}`}>
-                    <div className={`p-1.5 rounded-full ${totalTime > 90 ? 'bg-rose-100' : 'bg-amber-100'}`}>
-                        <Clock size={16} className="animate-pulse" />
+            <div className={`fixed top-14 right-4 z-[60] transition-all duration-500 transform ${isTimeInvalid ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'}`}>
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl shadow-lg border backdrop-blur-md ${totalTime > 90 ? 'bg-rose-50/95 border-rose-200 text-rose-700' : 'bg-amber-50/95 border-amber-200 text-amber-700'}`}>
+                    <div className={`p-1 rounded-full ${totalTime > 90 ? 'bg-rose-100' : 'bg-amber-100'}`}>
+                        <Clock size={13} className="animate-pulse" />
                     </div>
                     <div className="flex flex-col">
-                        <span className="text-[11px] font-black uppercase tracking-wider leading-none">Time Limit: 90 Min</span>
-                        <span className="text-sm font-bold">
+                        <span className="text-[10px] font-black uppercase tracking-wider leading-none">Time Limit: 90 Min</span>
+                        <span className="text-xs font-bold leading-tight">
                             Current: {totalTime} Min 
                             ({totalTime > 90 ? `+${totalTime - 90}` : `-${90 - totalTime}`})
                         </span>
                     </div>
-                    <AlertTriangle size={18} className="ml-1 opacity-80" />
+                    <AlertTriangle size={14} className="ml-0.5 opacity-80" />
                 </div>
             </div>
 
             {/* ── Time Success Alert (Briefly show when perfect) ── */}
             {!isTimeInvalid && totalTime === 90 && (
-                 <div className="fixed top-20 right-6 z-[60] animate-bounce-in">
-                    <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl shadow-xl border-2 border-emerald-200 bg-emerald-50/90 text-emerald-700 backdrop-blur-md">
-                        <div className="p-1.5 rounded-full bg-emerald-100 text-emerald-600">
-                            <CheckCircle2 size={16} />
+                 <div className="fixed top-14 right-4 z-[60] animate-bounce-in">
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl shadow-lg border border-emerald-200 bg-emerald-50/95 text-emerald-700 backdrop-blur-md">
+                        <div className="p-1 rounded-full bg-emerald-100 text-emerald-600">
+                            <CheckCircle2 size={13} />
                         </div>
-                        <span className="text-sm font-bold uppercase tracking-wide">Perfect 90 Minutes</span>
+                        <span className="text-xs font-bold uppercase tracking-wide">Perfect 90 Minutes</span>
                     </div>
                  </div>
             )}
@@ -298,7 +298,7 @@ export const QuestionEntryForm = ({
                 <button
                     onClick={handleSave}
                     disabled={isCurrentlySaving || !hasChanges}
-                    className={`fixed bottom-6 right-6 w-12 h-12 md:w-14 md:h-14 ${showDesktopAnswerWorkspace ? 'lg:w-auto lg:h-12 lg:px-5 lg:rounded-xl lg:gap-2' : ''} rounded-full transition-all shadow-2xl flex items-center justify-center group no-print z-[100]
+                    className={`fixed bottom-6 right-6 w-auto h-11 px-4 rounded-xl gap-2 transition-all shadow-2xl flex items-center justify-center group no-print z-[100]
                         ${isCurrentlySaving 
                             ? 'bg-blue-600 text-white cursor-wait' 
                             : hasChanges
@@ -320,7 +320,7 @@ export const QuestionEntryForm = ({
                             )}
                         </div>
                     )}
-                    {showDesktopAnswerWorkspace && <span className="hidden lg:inline text-sm font-bold">{isCurrentlySaving ? 'சேமிக்கிறது' : 'விடைகளைச் சேமி'}</span>}
+                    {showDesktopAnswerWorkspace && <span className="inline text-xs sm:text-sm font-bold">{isCurrentlySaving ? 'சேமிக்கிறது' : 'விடைகளைச் சேமி'}</span>}
                 </button>
             )}
 
@@ -432,9 +432,9 @@ export const QuestionEntryForm = ({
                 )}
             </div>}
 
-            {/* Mark Grouping Tabs */}
-            {availableMarks.length > 1 && (
-                <div className={`flex flex-wrap gap-1.5 mb-2.5 border-b pb-2 no-print ${showDesktopAnswerWorkspace ? 'lg:hidden' : ''}`}>
+            {/* Mark Grouping Tabs (hidden when unified native workspace is active) */}
+            {availableMarks.length > 1 && !showDesktopAnswerWorkspace && (
+                <div className="flex flex-wrap gap-1.5 mb-2.5 border-b pb-2 no-print">
                     {availableMarks.map(mark => {
                         const count = groupedByMarks[mark]?.length || 0;
                         const isActive = activeMark === mark;
@@ -472,9 +472,9 @@ export const QuestionEntryForm = ({
                 </div>
             )}
 
-            {/* Question Number Tabs */}
-            {collapseQuestionTabs && activeMark !== null && (groupedByMarks[activeMark]?.length || 0) > 0 && (
-                <div className={`flex flex-wrap items-center gap-1.5 mb-2.5 bg-slate-50/80 p-2 rounded-xl border border-slate-100 no-print ${showDesktopAnswerWorkspace ? 'lg:hidden' : ''}`}>
+            {/* Question Number Tabs (hidden when unified native workspace is active) */}
+            {collapseQuestionTabs && !showDesktopAnswerWorkspace && activeMark !== null && (groupedByMarks[activeMark]?.length || 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 mb-2.5 bg-slate-50/80 p-2 rounded-xl border border-slate-100 no-print">
                     <div className="flex flex-wrap gap-1.5">
                         {(groupedByMarks[activeMark] || []).map((item) => {
                             const qNum = questionNumbersMap.get(item.id) || `Q`;
@@ -503,10 +503,10 @@ export const QuestionEntryForm = ({
                 </div>
             )}
 
-            {/* Desktop answer workspace: persistent navigation beside a focused editor. */}
+            {/* Native app workspace: unified question navigation & editor across mobile, tablet, and desktop. */}
             {showDesktopAnswerWorkspace && activeItem ? (
-                <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)] gap-3 items-start">
-                    <aside className="hidden lg:flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden sticky top-3 max-h-[calc(100vh-1.5rem)]">
+                <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)] gap-3 items-start">
+                    <aside className="flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden md:sticky md:top-3 max-h-[240px] md:max-h-[calc(100vh-1.5rem)]">
                         <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-slate-900">வினாக்கள்</span>
                             <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
@@ -560,7 +560,7 @@ export const QuestionEntryForm = ({
                         </nav>
                     </aside>
                     <main className="min-w-0 space-y-2">
-                        <div className="hidden lg:flex items-center justify-between gap-3 px-0.5">
+                        <div className="flex items-center justify-between gap-3 px-0.5">
                             <h3 className="text-base font-bold text-slate-900">வினா {questionNumbersMap.get(activeItem.id) || 'Q'}</h3>
                             <div className="flex items-center gap-1.5">
                                 <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activeItem.marksPerQuestion} மதிப்பெண்கள்</span>

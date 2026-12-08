@@ -236,16 +236,17 @@ export const ReportsView = ({
             ` }} />
             
             <div className="reports-toolbar sticky top-[72px] md:top-[76px] z-20 bg-white py-4 mb-4 no-print border-b flex justify-center items-center gap-4 flex-wrap px-4 shadow-sm">
-                <div className="reports-tab-list flex bg-gray-100 p-1 border border-black/20 overflow-x-auto rounded-xl" role="tablist" aria-label="Report pages">
+                <div className="reports-tab-list flex items-center justify-center bg-gray-100 p-1 border border-black/20 overflow-x-auto rounded-xl" role="tablist" aria-label="Report pages">
                     {tabs.map(tab => (
                         <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
-                            className={`reports-tab-button px-4 py-2 font-bold transition-all text-sm md:text-base whitespace-nowrap rounded-lg ${activeTab === tab.id ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'}`}>
-                            <span className="reports-tab-icon" aria-hidden="true">{tab.icon}</span>
+                            className={`reports-tab-button inline-flex flex-col items-center justify-center gap-1 text-center px-4 py-2 font-bold transition-all text-sm md:text-base whitespace-nowrap rounded-lg ${activeTab === tab.id ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'}`}>
+                            <span className="reports-tab-icon flex items-center justify-center" aria-hidden="true">{tab.icon}</span>
                             <span className="reports-tab-label">{tab.label}</span>
                         </button>
                     ))}
                 </div>
 
+                {(isAdmin || isWebmaster) && (
                 <div className="flex gap-2 items-center">
                     {isWebmaster && activeTab !== 'answerkey' && (
                         <button
@@ -295,6 +296,7 @@ export const ReportsView = ({
                         </button>
                     )}
                 </div>
+                )}
             </div>
 
             <div ref={previewViewportRef} className="reports-preview-viewport w-full overflow-x-auto custom-scrollbar">

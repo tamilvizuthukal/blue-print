@@ -499,7 +499,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
 
         return (
             <>
-            <div className="hidden lg:grid grid-cols-2 xl:grid-cols-5 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
                 <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                     <span>Type <span className="text-red-600">*</span></span>
                     <select value={format} onChange={e => handleFormatChange(e.target.value, optionB)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
@@ -529,7 +529,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 {Number(marks) >= 3 && Number(marks) <= 6 && matchingDiscourses.length === 0 && <p className="xl:col-span-5 text-[11px] text-amber-700">{marks} மதிப்பெண்ணுக்கான Discourse / Rubrics இல்லை.</p>}
             </div>
             {selectedDiscourse && selectedDiscourse.rubrics?.length > 0 && (
-                <div className="hidden lg:block mb-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2">
+                <div className="mb-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2">
                     <div className="mb-1 text-xs font-bold text-indigo-800">மதிப்பீட்டுக் குறிப்புகள் · {selectedDiscourse.name}</div>
                     <div className="space-y-1">
                         {selectedDiscourse.rubrics.map((r, rIdx) => (
@@ -665,7 +665,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         };
         const modes: [QuestionContentMode, string, React.ReactNode][] = [['paragraph', 'பத்தி', 'பத்தி'], ['table', 'டேபிள்', <TableIcon size={15} />], ['list', 'லிஸ்ட்', <List size={15} />], ['split_list', 'ஸ்பிளிட் லிஸ்ட்', <Columns size={15} />]];
         const label = isAnswer ? 'விடை உரை' : 'வினா உரை';
-        const hideShortMarkTools = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) <= 2;
+        const hideShortMarkTools = false;
         const marksForEditor = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion);
         const showInlineAnswerTitle = isAnswer && !(marksForEditor >= 3 && marksForEditor <= 6);
         return (
@@ -736,7 +736,8 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
     return (
         <div className="border rounded-lg bg-white shadow-sm hover:shadow-md transition-shadow">
             {/* Header / Metadata Row */}
-            <div className={`bg-gray-50 p-2 md:p-3 border-b flex flex-col md:flex-row gap-3 md:gap-4 items-start md:items-center justify-between rounded-t-lg ${!isAdmin ? 'lg:hidden' : ''}`}>
+            {/* Unified Native Header for All Screen Sizes */}
+            <div className="hidden">
                 <div className="flex items-center gap-2 md:gap-3 w-full md:w-auto justify-between md:justify-start">
                     <div className="flex items-center gap-2">
                         <span className="h-8 px-2.5 min-w-[2rem] rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
@@ -901,8 +902,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 </div>
             </div>
 
-            {!isAdmin && (
-                <div className="hidden lg:flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2 rounded-t-lg">
                     <div className="flex items-center gap-2">
                         <span className="flex h-7 min-w-7 items-center justify-center rounded-lg bg-blue-600 px-2 text-xs font-black text-white">{qNumber || `Q${index + 1}`}</span>
                         <div className="text-sm font-bold text-slate-900">{item.hasInternalChoice ? 'வினா A / B' : `வினா ${qNumber || index + 1}`}</div>
@@ -926,12 +926,12 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                     </label>
                     )}
                 </div>
-            )}
 
             {/* Content Area */}
             <div className="p-2.5">
                 {/* Tabs */}
-                <div className={`flex border-b mb-2.5 ${desktopCombinedFlow ? 'lg:hidden' : ''}`}>
+                {/* Tabs (hidden in unified combined flow) */}
+                <div className={`flex border-b mb-2.5 ${desktopCombinedFlow ? 'hidden' : ''}`}>
                     <button
                         onClick={() => setActiveTab('question')}
                         className={`px-3 py-1.5 text-sm font-bold mr-1 rounded-t-lg transition-colors ${activeTab === 'question' ? 'bg-blue-50 text-blue-700 border-b-2 border-blue-600' : 'text-gray-500 hover:text-gray-700'}`}
@@ -949,21 +949,21 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 {/* Tab Content */}
                 <div>
                     {(activeTab === 'question' || desktopCombinedFlow) && (
-                        <div className={`animate-fade-in space-y-2.5 ${desktopCombinedFlow && activeTab !== 'question' ? 'hidden lg:block' : ''}`}>
+                        <div className={`animate-fade-in space-y-2.5 ${desktopCombinedFlow && activeTab !== 'question' ? 'block' : ''}`}>
                             {/* Option A (Default) */}
                             <div>
                                 {item.hasInternalChoice && <div className="tamil-font font-bold text-red-600 mb-1">ஏதேனும் ஒன்றிற்கு விடையளிக்கவும்</div>}
                                 {item.hasInternalChoice && <div className="tamil-font font-bold text-blue-600 mb-1">(அ) வினா</div>}
 
-                                {!isAdmin && renderTeacherQuestionMetadata(false)}
+                                {renderTeacherQuestionMetadata(false)}
                                 
-                                <div className={!isAdmin ? 'lg:hidden' : ''}>
+                                <div className="hidden">
                                 <StructuredQuestionEditor item={item} contentValue={item.questionContent || formatQuestionContent(item.itemFormat, false).questionContent as any} onTypeChange={setEditorContentType} onChange={content => handleStructuredQuestionChange(content, false)} />
                                 {editorContentType === 'text' && (!item.questionContent || item.questionContent.type === 'text') && questionMode === 'content' ? (
                                     <SimpleRichTextEditor
                                         autoGrow
-                                        hideAIButtons={Number(item.marksPerQuestion) <= 2}
-                                        hideFormatButton={Number(item.marksPerQuestion) <= 2}
+                                        hideAIButtons={false}
+                                        hideFormatButton={false}
                                         value={item.questionText}
                                         onChange={(val: string) => onUpdateItem(item.id, 'questionText', normalizeQuestionInput(val))}
                                         placeholder="Type the question content here..."
@@ -989,7 +989,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     </div>
                                 )}
                                 </div>
-                                {!isAdmin && <div className="hidden lg:block space-y-3">
+                                <div className="space-y-3">
                                     {isMatchingFormat(false) && (
                                         <label className="block text-xs font-bold text-slate-600">
                                             வினா அமைப்பு (MI)
@@ -1040,13 +1040,13 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                             });
                                                         }}
                                                         placeholder="1 / 2 மதிப்பெண் விடையை இங்கேயே சுலபமாக உள்ளிடவும்…"
-                                                        className="w-full rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-emerald-500 focus:outline-none"
+                                                        className="w-full rounded-lg border border-emerald-200 bg-white px-3 py-2 text-[12px] font-['TAU-Paalai',serif] text-slate-800 focus:border-emerald-500 focus:outline-none"
                                                     />
                                                 </div>
                                             )}
                                         </>
                                     )}
-                                </div>}
+                                </div>
                             </div>
 
                             {item.hasInternalChoice && (
@@ -1058,8 +1058,8 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                             {/* Option B (If Enabled) */}
                             {item.hasInternalChoice && (
                                 <div className="border-t pt-1 bg-purple-50/20 p-2 md:p-4 rounded-lg border border-purple-100">
-                                    {!isAdmin && <div className="hidden lg:block tamil-font font-bold text-purple-700 mb-2">(ஆ) வினா</div>}
-                                    <div className={`flex flex-wrap justify-between items-center mb-3 gap-2 ${!isAdmin ? 'lg:hidden' : ''}`}>
+                                    <div className="tamil-font font-bold text-purple-700 mb-2">(ஆ) வினா</div>
+                                    <div className="hidden">
                                         <div className="flex items-center gap-4">
                                             <div className="tamil-font font-bold text-blue-600 mb-1"> (ஆ) வினா </div>
                                             
@@ -1122,15 +1122,15 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                         </div>
                                     </div>
 
-                                    {!isAdmin && renderTeacherQuestionMetadata(true)}
+                                    {renderTeacherQuestionMetadata(true)}
                                     
-                                    <div className={!isAdmin ? 'lg:hidden' : ''}>
+                                    <div className="hidden">
                                     <StructuredQuestionEditor item={item} contentValue={item.questionContentB || formatQuestionContent(item.itemFormatB || item.itemFormat, true).questionContentB as any || { type: 'text' }} onChange={content => handleStructuredQuestionChange(content, true)} />
                                     {(!item.questionContentB || item.questionContentB.type === 'text') && questionModeB === 'content' ? (
                                         <SimpleRichTextEditor
                                             autoGrow
-                                            hideAIButtons={Number(item.marksPerQuestionB ?? item.marksPerQuestion) <= 2}
-                                            hideFormatButton={Number(item.marksPerQuestionB ?? item.marksPerQuestion) <= 2}
+                                            hideAIButtons={false}
+                                            hideFormatButton={false}
                                             value={item.questionTextB}
                                             onChange={(val: string) => onUpdateItem(item.id, 'questionTextB', normalizeQuestionInput(val))}
                                             placeholder="Type the (ஆ) question content..."
@@ -1156,7 +1156,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                         </div>
                                     )}
                                     </div>
-                                    {!isAdmin && <div className="hidden lg:block space-y-3">
+                                    <div className="space-y-3">
                                         {isMatchingFormat(true) && (
                                             <label className="block text-xs font-bold text-slate-600">
                                                 வினா அமைப்பு (MI - B)
@@ -1183,16 +1183,16 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                             </label>
                                         )}
                                         {isChoiceFormat(true) || isMatchingFormat(true) ? <StructuredQuestionEditor item={item} contentValue={item.questionContentB || formatQuestionContent(item.itemFormatB || item.itemFormat, true).questionContentB as any} lockType onChange={content => handleStructuredQuestionChange(content, true)} /> : renderMobileModeEditor(true)}
-                                    </div>}
+                                    </div>
                                 </div>
                             )}
                         </div>
                     )}
 
                     {(activeTab === 'answer' || desktopCombinedFlow) && (
-                        <div ref={answerPanelRef} className={`animate-fade-in space-y-3 lg:space-y-2 scroll-mt-4 ${desktopCombinedFlow && activeTab !== 'answer' ? 'hidden lg:block' : ''}`}>
+                        <div ref={answerPanelRef} className={`animate-fade-in space-y-3 md:space-y-2 scroll-mt-4 ${desktopCombinedFlow && activeTab !== 'answer' ? 'block' : ''}`}>
                             {item.hasInternalChoice && (
-                                <div className="hidden lg:flex items-center gap-2 border-b border-slate-200 pb-2" role="tablist" aria-label="விடை தேர்வு">
+                                <div className="flex items-center gap-2 border-b border-slate-200 pb-2" role="tablist" aria-label="விடை தேர்வு">
                                     <button
                                         type="button"
                                         role="tab"
@@ -1214,7 +1214,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 </div>
                             )}
                             {/* Option A Answer */}
-                            <div className={`space-y-2 ${item.hasInternalChoice && activeAnswerOption === 'B' ? 'lg:hidden' : ''}`}>
+                            <div className={`space-y-2 ${item.hasInternalChoice && activeAnswerOption === 'B' ? 'hidden' : ''}`}>
 
                                 {/* Universal Answer Builder A */}
                                 {(() => {
@@ -1250,7 +1250,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                         </label>
                                                     )}
                                                     <div className={!isTitleFilledA ? 'pointer-events-none opacity-50 select-none' : ''} aria-disabled={!isTitleFilledA}>
-                                                        <div className={!isAdmin ? 'lg:hidden' : ''}>
+                                                        <div className="hidden">
                                                         <UniversalAnswerBuilder
                                                             key={`answer-key-a-${item.id}`}
                                                             showMarks={true}
@@ -1265,7 +1265,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                             }}
                                                         />
                                                         </div>
-                                                        {!isAdmin && <div className="hidden lg:block">{renderMobileModeEditor(false, true)}</div>}
+                                                        <div>{renderMobileModeEditor(false, true)}</div>
                                                     </div>
                                                 </div>
                                             )}
@@ -1307,7 +1307,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
 
                             {/* Option B Answer */}
                             {item.hasInternalChoice && (
-                                <div className={`space-y-2 pt-2 border-t font-sans mt-2 ${activeAnswerOption === 'A' ? 'lg:hidden' : ''}`}>
+                                <div className={`space-y-2 pt-2 border-t font-sans mt-2 ${activeAnswerOption === 'A' ? 'hidden' : ''}`}>
 
                                     {/* Universal Answer Builder B */}
                                     {(() => {
@@ -1343,7 +1343,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                             </label>
                                                         )}
                                                         <div className={!isTitleFilledB ? 'pointer-events-none opacity-50 select-none' : ''} aria-disabled={!isTitleFilledB}>
-                                                            <div className={!isAdmin ? 'lg:hidden' : ''}>
+                                                            <div className="hidden">
                                                             <UniversalAnswerBuilder
                                                                 key={`answer-key-b-${item.id}`}
                                                                 showMarks={true}
@@ -1358,7 +1358,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                                 }}
                                                             />
                                                             </div>
-                                                            {!isAdmin && <div className="hidden lg:block">{renderMobileModeEditor(true, true)}</div>}
+                                                            <div>{renderMobileModeEditor(true, true)}</div>
                                                         </div>
                                                     </div>
                                                 )}

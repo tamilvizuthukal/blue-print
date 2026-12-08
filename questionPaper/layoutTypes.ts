@@ -63,6 +63,8 @@ export interface QuestionPaperQuestionOverride {
   lineHeight?: number;
   /** 1-based page number, or undefined for "Auto". */
   preferredPage?: number;
+  /** MCQ options per line: 1 = stacked (1 per line), 2 = 2-column grid (2 per line). */
+  optionsPerLine?: 1 | 2;
 }
 
 export interface QuestionPaperSmartOptions {
@@ -78,6 +80,14 @@ export interface QuestionPaperFooterSettings {
   style: 'rule-and-row';
 }
 
+export interface QuestionPaperSectionOverride {
+  breakBefore?: boolean;
+  /** mm */
+  spacingBefore?: number;
+  /** mm */
+  spacingAfter?: number;
+}
+
 export interface QuestionPaperLayout {
   version: number;
   mode: QuestionPaperLayoutMode;
@@ -91,6 +101,7 @@ export interface QuestionPaperLayout {
   sectionSpacing: number;
   pageRules: QuestionPaperPageRule[];
   questionOverrides: Record<string, QuestionPaperQuestionOverride>;
+  sectionOverrides?: Record<string, QuestionPaperSectionOverride>;
   smart: QuestionPaperSmartOptions;
   footer: QuestionPaperFooterSettings;
   /** First-page-only official header. */
@@ -152,6 +163,7 @@ export const DEFAULT_QUESTION_PAPER_LAYOUT: QuestionPaperLayout = {
   sectionSpacing: 5,
   pageRules: [],
   questionOverrides: {},
+  sectionOverrides: {},
   smart: {
     avoidOrphans: true,
     optimizePageFill: true,
@@ -160,7 +172,7 @@ export const DEFAULT_QUESTION_PAPER_LAYOUT: QuestionPaperLayout = {
   footer: { showPaperCode: true, showPageNumber: true, style: 'rule-and-row' },
   showHeader: true,
   showNotes: true,
-  runningHeader: false,
+  runningHeader: true,
   allowManualOverflow: true,
 };
 
@@ -284,6 +296,28 @@ const normalizeOverrides = (raw: unknown): Record<string, QuestionPaperQuestionO
       const page = Number(record.preferredPage);
       if (Number.isFinite(page) && page >= 1) override.preferredPage = Math.round(page);
     }
+    if (record.optionsPerLine === 1 || record.optionsPerLine === 2 || record.optionsPerLine === '1' || record.optionsPerLine === '2') {
+      override.optionsPerLine = Number(record.optionsPerLine) === 1 ? 1 : 2;
+    }
+    if (Object.keys(override).length > 0) result[key] = override;
+  });
+  return result;
+};
+
+const normalizeSectionOverrides = (raw: unknown): Record<string, QuestionPaperSectionOverride> => {
+  const result: Record<string, QuestionPaperSectionOverride> = {};
+  if (!raw || typeof raw !== 'object') return result;
+  Object.entries(raw as Record<string, unknown>).forEach(([key, value]) => {
+    if (!value || typeof value !== 'object') return;
+    const record = value as Record<string, unknown>;
+    const override: QuestionPaperSectionOverride = {};
+    if (typeof record.breakBefore === 'boolean') override.breakBefore = record.breakBefore;
+    if (record.spacingBefore !== undefined && record.spacingBefore !== null && record.spacingBefore !== '') {
+      override.spacingBefore = clampNumber(record.spacingBefore, 0, 40, DEFAULT_QUESTION_PAPER_LAYOUT.sectionSpacing);
+    }
+    if (record.spacingAfter !== undefined && record.spacingAfter !== null && record.spacingAfter !== '') {
+      override.spacingAfter = clampNumber(record.spacingAfter, 0, 40, 2);
+    }
     if (Object.keys(override).length > 0) result[key] = override;
   });
   return result;
@@ -358,6 +392,7 @@ export function normalizeQuestionPaperLayout(
         : defaults.pageRules
     ),
     questionOverrides: normalizeOverrides(source.questionOverrides),
+    sectionOverrides: normalizeSectionOverrides(source.sectionOverrides),
     smart: {
       avoidOrphans: clampBoolean(smartSource.avoidOrphans, defaults.smart.avoidOrphans),
       optimizePageFill: clampBoolean(smartSource.optimizePageFill, defaults.smart.optimizePageFill),

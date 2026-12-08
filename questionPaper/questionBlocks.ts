@@ -125,16 +125,17 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
   sequence.sections.forEach(section => {
     if (section.items.length === 0) return;
 
+    const sectionOverride = layout.sectionOverrides?.[section.id] || {};
     blocks.push({
       id: `block-section-${section.id}`,
       kind: 'section',
       sectionId: section.id,
       questionSpans: 0,
-      breakBefore: false,
+      breakBefore: Boolean(sectionOverride.breakBefore),
       keepTogether: true,
       allowSplit: false,
-      spacingBefore: layout.sectionSpacing,
-      spacingAfter: 2,
+      spacingBefore: sectionOverride.spacingBefore ?? layout.sectionSpacing,
+      spacingAfter: sectionOverride.spacingAfter ?? 2,
       fragments: [],
       html: renderSectionBlock(section),
       text: `${section.roman} ${section.rangeLabel} ${section.instruction}`,
@@ -142,11 +143,91 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
     });
 
     section.items.forEach(item => {
-      const override = getQuestionOverride(layout, item.itemId) || {};
+      const baseOverride = getQuestionOverride(layout, item.itemId) || {};
+      const overrideA = item.hasInternalChoice
+        ? (getQuestionOverride(layout, `${item.itemId}__a`) || baseOverride)
+        : baseOverride;
+      const overrideB = item.hasInternalChoice
+        ? (getQuestionOverride(layout, `${item.itemId}__b`) || {})
+        : {};
+
       const fragments = buildQuestionFragments(item, {
         ...renderOptions,
-        stackOptions: decideStackedOptions(item, renderOptions, layout, measurer),
+        optionsPerLine: overrideA.optionsPerLine,
+        optionsPerLineA: overrideA.optionsPerLine,
+        optionsPerLineB: overrideB.optionsPerLine,
+        stackOptions: decideStackedOptions(item, renderOptions, layout, measurer, overrideA.optionsPerLine),
       });
+
+      const bSplitIndex = item.hasInternalChoice && overrideB.breakBefore
+        ? fragments.findIndex(f => f.key === 'choice-or' || f.key === 'choice-b' || f.key.startsWith('choice-b-'))
+        : -1;
+
+      if (bSplitIndex > 0) {
+        const partAFragments = fragments.slice(0, bSplitIndex);
+        const partBFragments = fragments.slice(bSplitIndex);
+        const lineHeightA = overrideA.lineHeight ?? layout.typography.bodyLineHeight;
+        const lineHeightB = overrideB.lineHeight ?? lineHeightA;
+
+        blocks.push({
+          id: `block-question-${item.itemId}`,
+          kind: 'question',
+          sectionId: section.id,
+          itemId: item.itemId,
+          displayNumber: item.displayNumber,
+          endNumber: item.endNumber,
+          questionSpans: item.questionCount,
+          breakBefore: Boolean(overrideA.breakBefore),
+          keepTogether: overrideA.keepTogether !== false && !overrideA.allowSplit,
+          allowSplit: overrideA.allowSplit ?? layout.smart.allowLongQuestionSplit,
+          spacingBefore: overrideA.spacingBefore ?? 0,
+          spacingAfter: overrideA.spacingAfter ?? 1,
+          lineHeight: lineHeightA,
+          preferredPage: overrideA.preferredPage,
+          fragments: partAFragments,
+          html: renderQuestionBlock(item, partAFragments, false, lineHeightA),
+          text: partAFragments.map(fragment => fragment.text).join(' '),
+          splittable: overrideA.allowSplit ?? layout.smart.allowLongQuestionSplit,
+          sourceItem: item,
+        });
+
+        blocks.push({
+          id: `block-question-${item.itemId}__b`,
+          kind: 'question',
+          sectionId: section.id,
+          itemId: `${item.itemId}__b`,
+          displayNumber: item.displayNumber,
+          endNumber: item.endNumber,
+          questionSpans: 0,
+          breakBefore: true,
+          keepTogether: overrideB.keepTogether !== false && !overrideB.allowSplit,
+          allowSplit: overrideB.allowSplit ?? layout.smart.allowLongQuestionSplit,
+          spacingBefore: overrideB.spacingBefore ?? 0,
+          spacingAfter: overrideB.spacingAfter ?? layout.questionSpacing,
+          lineHeight: lineHeightB,
+          preferredPage: overrideB.preferredPage,
+          fragments: partBFragments,
+          html: renderQuestionBlock(item, partBFragments, true, lineHeightB),
+          text: partBFragments.map(fragment => fragment.text).join(' '),
+          splittable: overrideB.allowSplit ?? layout.smart.allowLongQuestionSplit,
+          sourceItem: item,
+        });
+        return;
+      }
+
+      const styledFragments = item.hasInternalChoice && (overrideB.spacingBefore !== undefined || overrideB.spacingAfter !== undefined || overrideB.lineHeight !== undefined)
+        ? fragments.map(fragment => {
+            if (fragment.key !== 'choice-b' && !fragment.key.startsWith('choice-b-')) return fragment;
+            const styles: string[] = [];
+            if (overrideB.spacingBefore !== undefined) styles.push(`margin-top:${overrideB.spacingBefore}mm`);
+            if (overrideB.spacingAfter !== undefined) styles.push(`margin-bottom:${overrideB.spacingAfter}mm`);
+            if (overrideB.lineHeight !== undefined) styles.push(`line-height:${overrideB.lineHeight}`);
+            return {
+              ...fragment,
+              html: `<div style="${styles.join(';')}">${fragment.html}</div>`,
+            };
+          })
+        : fragments;
 
       blocks.push({
         id: `block-question-${item.itemId}`,
@@ -156,17 +237,17 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
         displayNumber: item.displayNumber,
         endNumber: item.endNumber,
         questionSpans: item.questionCount,
-        breakBefore: Boolean(override.breakBefore),
-        keepTogether: override.keepTogether !== false && !override.allowSplit,
-        allowSplit: override.allowSplit ?? layout.smart.allowLongQuestionSplit,
-        spacingBefore: override.spacingBefore ?? 0,
-        spacingAfter: override.spacingAfter ?? layout.questionSpacing,
-        lineHeight: override.lineHeight ?? layout.typography.bodyLineHeight,
-        preferredPage: override.preferredPage,
-        fragments,
-        html: renderQuestionBlock(item, fragments, false, override.lineHeight ?? layout.typography.bodyLineHeight),
-        text: fragments.map(fragment => fragment.text).join(' '),
-        splittable: override.allowSplit ?? layout.smart.allowLongQuestionSplit,
+        breakBefore: Boolean(overrideA.breakBefore),
+        keepTogether: overrideA.keepTogether !== false && !overrideA.allowSplit,
+        allowSplit: overrideA.allowSplit ?? layout.smart.allowLongQuestionSplit,
+        spacingBefore: overrideA.spacingBefore ?? 0,
+        spacingAfter: overrideA.spacingAfter ?? layout.questionSpacing,
+        lineHeight: overrideA.lineHeight ?? layout.typography.bodyLineHeight,
+        preferredPage: overrideA.preferredPage,
+        fragments: styledFragments,
+        html: renderQuestionBlock(item, styledFragments, false, overrideA.lineHeight ?? layout.typography.bodyLineHeight),
+        text: styledFragments.map(fragment => fragment.text).join(' '),
+        splittable: overrideA.allowSplit ?? layout.smart.allowLongQuestionSplit,
         sourceItem: item,
       });
     });
@@ -195,8 +276,12 @@ function decideStackedOptions(
   item: SequenceItem,
   options: QuestionRenderOptions,
   layout: QuestionPaperLayout,
-  measurer?: BlockMeasurer
+  measurer?: BlockMeasurer,
+  optionsPerLineOverride?: 1 | 2
 ): boolean {
+  if (optionsPerLineOverride !== undefined) return optionsPerLineOverride === 1;
+  const authoredPerLine = item.item.questionContent?.multipleChoice?.optionsPerLine;
+  if (authoredPerLine === 1 || authoredPerLine === 2) return authoredPerLine === 1;
   const bodyWidth = options.bodyWidthMm;
   if (!measurer) {
     const probe = buildQuestionFragments(item, { ...options, stackOptions: false });

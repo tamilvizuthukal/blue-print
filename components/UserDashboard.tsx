@@ -26,6 +26,7 @@ import { SummaryTable } from './SummaryTable';
 import UniversalBlueprintView, { type UniversalBlueprintViewHandle } from './UniversalBlueprintView';
 import type { TeacherWorkspaceNavState } from '../App';
 import UserProfile from './UserProfile';
+import TextbookViewer from './TextbookViewer';
 import { TableRowSkeleton, CardSkeleton } from './LoadingSkeleton';
 
 interface UserDashboardProps {
@@ -104,7 +105,7 @@ const getClassBadgeInfo = (classLevel: ClassLevel | string) => {
 
 const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange }) => {
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
-    const [view, setView] = useState<'list' | 'create' | 'edit' | 'profile'>('list');
+    const [view, setView] = useState<'list' | 'create' | 'edit' | 'profile' | 'textbook'>('list');
     const universalViewRef = useRef<UniversalBlueprintViewHandle>(null);
     const [currentBlueprint, setCurrentBlueprint] = useState<Blueprint | null>(null);
     const [selectedClass, setSelectedClass] = useState<ClassLevel>(ClassLevel._10);
@@ -1456,6 +1457,39 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                             <div className="ud-avatar">{user.name?.charAt(0)?.toUpperCase()}</div>
                             <span className="ud-username">{user.name}</span>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (isProfileIncomplete) {
+                                    Swal.fire({
+                                        title: "Incomplete Profile",
+                                        text: "Please complete and save your profile first.",
+                                        icon: "warning",
+                                        confirmButtonColor: "#4f46e5"
+                                    });
+                                    return;
+                                }
+                                setCurrentBlueprint(null);
+                                setView('textbook');
+                            }}
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.4rem',
+                                padding: '0.45rem 0.85rem',
+                                borderRadius: '10px',
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                border: view === 'textbook' ? '1px solid #4f46e5' : '1px solid #e2e8f0',
+                                background: view === 'textbook' ? '#4f46e5' : '#ffffff',
+                                color: view === 'textbook' ? '#ffffff' : '#334155',
+                                cursor: 'pointer',
+                            }}
+                            title="தமிழ் பாடநூல் (Textbook)"
+                        >
+                            <BookOpen size={15} />
+                            <span>Textbook</span>
+                        </button>
                         <button className="ud-logout-btn" onClick={onLogout} title="Logout">
                             <LogOut size={16} />
                         </button>
@@ -2144,6 +2178,11 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                     isSaving={isSaving}
                                 />)}
                         </div>
+                    )}
+
+                    {/* ══════════════ TEXTBOOK VIEW ════════════════════════════════ */}
+                    {view === 'textbook' && (
+                        <TextbookViewer onBack={() => setView('list')} />
                     )}
 
                     {/* ══════════════ PROFILE VIEW ═════════════════════════════════ */}

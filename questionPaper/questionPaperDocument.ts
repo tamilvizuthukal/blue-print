@@ -182,6 +182,8 @@ export function buildQuestionPaperDocument(options: BuildQuestionPaperOptions): 
     paperCode: identity.paperCode,
     setLabel: identity.setLabel,
     title: identity.title,
+    runningLeft: identity.runningLeft,
+    runningRight: identity.runningRight,
     screenPreview,
     previewZoom,
     standalone,
@@ -293,6 +295,8 @@ interface RenderDocumentHtmlInput {
   paperCode: string;
   setLabel: string;
   title: string;
+  runningLeft: string;
+  runningRight: string;
   screenPreview: boolean;
   previewZoom: number;
   standalone: boolean;
@@ -309,6 +313,8 @@ export function renderDocumentHtml(input: RenderDocumentHtmlInput): string {
     paperCode,
     setLabel,
     title,
+    runningLeft,
+    runningRight,
     screenPreview,
     previewZoom,
     standalone,
@@ -331,7 +337,7 @@ export function renderDocumentHtml(input: RenderDocumentHtmlInput): string {
 
       const runningHeaderHtml =
         layout.runningHeader && page.pageNumber > 1
-          ? renderRunningHeader(page.pageNumber, totalPages, paperCode, title)
+          ? renderRunningHeader(runningLeft, runningRight)
           : '';
 
       const footerHtml = renderFooter({

@@ -18,6 +18,7 @@ const AdminDiscourseManager: React.FC = () => {
     const [isDiscoursesOnlyPdfOpen, setIsDiscoursesOnlyPdfOpen] = useState(false);
     const [discoursesOnlyPdfFilter, setDiscoursesOnlyPdfFilter] = useState<'ALL' | SubjectType>('ALL');
     const [isDownloadingPdf, setIsDownloadingPdf] = useState<'spec' | 'list' | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
     const specPdfRef = useRef<HTMLDivElement>(null);
     const listPdfRef = useRef<HTMLDivElement>(null);
 
@@ -58,7 +59,9 @@ const AdminDiscourseManager: React.FC = () => {
     };
 
     const handleSave = async () => {
+        if (isSaving) return;
         if (!formData.name) return Swal.fire("Required", "Discourse name is required", "warning");
+        setIsSaving(true);
 
         try {
             const all = await getDiscourses();
@@ -72,6 +75,7 @@ const AdminDiscourseManager: React.FC = () => {
                 } as Discourse;
                 await saveDiscourses([...all, newDiscourse]);
             }
+            setIsSaving(false);
             Swal.fire("Saved", "Discourse saved successfully", "success");
             setIsFormOpen(false);
             setEditingDiscourse(null);
@@ -80,6 +84,8 @@ const AdminDiscourseManager: React.FC = () => {
         } catch (error) {
             console.error('Error saving discourse:', error);
             Swal.fire("Error", "Error saving discourse. Please check your connection.", "error");
+        } finally {
+            setIsSaving(false);
         }
     };
 
@@ -655,9 +661,11 @@ const AdminDiscourseManager: React.FC = () => {
                             </button>
                             <button
                                 onClick={handleSave}
-                                className="px-8 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-all shadow-md shadow-blue-100"
+                                disabled={isSaving}
+                                className="px-8 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition-all shadow-md shadow-blue-100 inline-flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
                             >
-                                Save Discourse
+                                {isSaving && <Loader2 size={16} className="animate-spin" />}
+                                <span>{isSaving ? 'Saving...' : 'Save Discourse'}</span>
                             </button>
                         </div>
                     </div>
@@ -691,11 +699,11 @@ const AdminDiscourseManager: React.FC = () => {
                                                         )}
                                                     </div>
                                                 </div>
-                                                <div className="flex gap-1 -mr-2 -mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                    <button onClick={() => handleEdit(d)} className="p-2 text-blue-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all" title="Edit Discourse">
+                                                <div className="flex gap-1 -mr-2 -mt-1 shrink-0">
+                                                    <button onClick={() => handleEdit(d)} className="p-2 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-xl transition-all" title="Edit Discourse" aria-label="Edit Discourse">
                                                         <Edit2 size={18} />
                                                     </button>
-                                                    <button onClick={() => handleDelete(d.id)} className="p-2 text-red-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all" title="Delete Discourse">
+                                                    <button onClick={() => handleDelete(d.id)} className="p-2 text-red-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all" title="Delete Discourse" aria-label="Delete Discourse">
                                                         <Trash2 size={18} />
                                                     </button>
                                                 </div>

@@ -3,7 +3,7 @@ import Swal from 'sweetalert2';
 import {
     FileText, Lock, Unlock, Eye, EyeOff, Search, Trash2, User as UserIcon, Calendar, BookOpen, Clock, Share2, X, Plus, UserPlus, Edit2, CheckCircle, RotateCcw, Loader2, ChevronLeft, ChevronRight, Download, Layers3
 } from 'lucide-react';
-import { Blueprint, User, ExamTerm } from '../types';
+import { Blueprint, User, ExamTerm, ManagedExam } from '../types';
 import { getBlueprints, getUsers, deleteBlueprint, toggleBlueprintLock, toggleBlueprintHidden, getSharedWithUsers, removeShare, shareBlueprint, resetBlueprintConfirmation, saveBlueprint, getCurrentAcademicYear, getCurriculum, getManagedExams, isBlueprintExamActive } from '../services/db';
 import { getExamSelectionKey } from '../utils/examSelection';
 import { runBulkExportAndMerge, runBulkExamExport, runBulkExamExportAndMerge } from '../services/pdfExportService';
@@ -18,6 +18,7 @@ import { TableRowSkeleton, CardSkeleton } from './LoadingSkeleton';
 const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaperManagerProps) => {
     const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
     const [users, setUsers] = useState<User[]>([]);
+    const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedFilter, setSelectedFilter] = useState<string>('');
     const [selectedShareBp, setSelectedShareBp] = useState<string | null>(null);
@@ -67,12 +68,15 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     const loadData = async () => {
         setLoading(true);
         try {
-            const [rawBlueprints, allUsers, managedExams] = await Promise.all([
+            const [rawBlueprints, allUsers, managedExamsData] = await Promise.all([
                 getBlueprints('all'),
                 getUsers(),
                 getManagedExams().catch(() => [])
             ]);
-            const allBlueprints = rawBlueprints.filter(bp => isBlueprintExamActive(bp, managedExams));
+            setManagedExams(managedExamsData || []);
+            const allBlueprints = rawBlueprints.filter(bp =>
+                isBlueprintExamActive(bp, managedExamsData, { includeHidden: true })
+            );
             setBlueprints(allBlueprints);
             setUsers(allUsers);
 
@@ -414,7 +418,18 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         return user ? user.name : 'Unknown';
     };
 
-    const filterOptions = Array.from(new Set(blueprints.map(bp => getExamSelectionKey(bp.examTerm, bp.academicYear || getCurrentAcademicYear())))).sort();
+    const filterOptions = React.useMemo(() => {
+        if (managedExams.length > 0) {
+            return Array.from(
+                new Set(
+                    managedExams
+                        .filter(e => e.isActive)
+                        .map(e => getExamSelectionKey(e.examTerm, e.academicYear || getCurrentAcademicYear()))
+                )
+            ).sort();
+        }
+        return Array.from(new Set(blueprints.map(bp => getExamSelectionKey(bp.examTerm, bp.academicYear || getCurrentAcademicYear())))).sort();
+    }, [managedExams, blueprints]);
 
     const filteredBlueprints = blueprints.filter(bp => {
         if (!selectedFilter) return false;
@@ -562,7 +577,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                         <select
                             value={selectedFilter}
                             onChange={(e) => setSelectedFilter(e.target.value)}
-                            className="w-full h-11 px-3.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-50 focus:border-indigo-300 bg-slate-50/70 text-xs sm:text-sm font-bold text-gray-700 transition-all cursor-pointer"
+                            className="appearance-none w-full h-11 px-3.5 pr-9 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-50 focus:border-indigo-300 bg-slate-50/70 text-xs sm:text-sm font-bold text-gray-700 transition-all cursor-pointer"
                         >
                             <option value="">Select Exam</option>
                             <option value="all">All Exams & Years</option>

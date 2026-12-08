@@ -118,7 +118,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     const [pageSize, setPageSize] = useState(6);
 
     const activeAssignedPapers = React.useMemo(
-        () => assignedPapers.filter(bp => isBlueprintExamActive(bp, managedExams)),
+        () => assignedPapers.filter(bp => isBlueprintExamActive(bp, managedExams, { includeHidden: true })),
         [assignedPapers, managedExams]
     );
 
@@ -154,7 +154,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
             });
         }
         return filtered;
-    }, [assignedPapers, listSearchTerm, selectedClass, selectedSubject, selectedExam, users]);
+    }, [activeAssignedPapers, listSearchTerm, selectedClass, selectedSubject, selectedExam, users]);
 
     const flatAssignments = React.useMemo(() => {
         return [...filteredAssignments].map(bp => {
@@ -567,13 +567,15 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
             let db = getDB();
             if (!db) db = await initDB();
 
-            const [allUsers, pTypes] = await Promise.all([
+            const [allUsers, pTypes, managedExamsData] = await Promise.all([
                 getUsers(),
-                getQuestionPaperTypes()
+                getQuestionPaperTypes(),
+                getManagedExams().catch(() => [])
             ]);
 
             setUsers(allUsers);
             setPaperTypes(pTypes);
+            setManagedExams(managedExamsData || []);
 
             // Sort by name and set first type as default
             const sorted = [...pTypes].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -1159,21 +1161,32 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                 <div className="space-y-6">
                     {/* View Assignments List */}
                     <div className="ap-card overflow-hidden">
-                        <div className="p-6 border-b border-gray-100 bg-white flex flex-col xl:flex-row xl:items-center justify-between gap-6">
-                            <div className="flex items-center gap-4">
-                                <div className="p-3 bg-purple-100 rounded-2xl text-purple-600">
-                                    <List size={24} />
+                        <div className="p-4 sm:p-5 border-b border-slate-100 bg-white space-y-3.5">
+                            <div className="flex items-center justify-between gap-2 sm:gap-3">
+                            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                                <div className="w-9 h-9 sm:w-10 sm:h-10 bg-purple-100 rounded-2xl text-purple-600 flex items-center justify-center shrink-0">
+                                    <List size={20} />
                                 </div>
-                                <div>
-                                    <h3 className="font-bold text-gray-900 text-lg">Assigned Question Papers</h3>
+                                <div className="min-w-0 flex-1">
+                                    <h3 className="font-extrabold text-slate-900 text-sm sm:text-lg leading-tight truncate">Assigned Question Papers</h3>
                                 </div>
                             </div>
+                            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                <button type="button" onClick={handleExportAssignmentsPDF} disabled={flatAssignments.length === 0} className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer" title="Export the filtered assignments as an A5 portrait PDF">
+                                    <FileText size={13} />
+                                    <span>Export</span>
+                                </button>
+                                <button onClick={loadAssignments} className="h-8 w-8 sm:h-9 sm:w-9 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all flex items-center justify-center border border-slate-200 bg-white active:scale-95 shrink-0 cursor-pointer" title="Refresh List" aria-label="Refresh List">
+                                    <RefreshCw size={15} className={loadingAssignments ? 'animate-spin' : ''} />
+                                </button>
+                            </div>
+                            </div>
 
-                            <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
+                            <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
                                 <select
                                     value={selectedClass}
                                     onChange={(e) => setSelectedClass(e.target.value)}
-                                    className="bg-white border border-gray-200 rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-widest focus:outline-none shadow-sm h-10 cursor-pointer"
+                                    className="appearance-none bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full lg:w-auto cursor-pointer"
                                 >
                                     <option value="all">All Classes</option>
                                     <option value="8">Class 8</option>
@@ -1185,7 +1198,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 <select
                                     value={selectedSubject}
                                     onChange={(e) => setSelectedSubject(e.target.value)}
-                                    className="bg-white border border-gray-200 rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-widest focus:outline-none shadow-sm h-10 cursor-pointer"
+                                    className="appearance-none bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full lg:w-auto cursor-pointer"
                                 >
                                     <option value="all">All Subjects</option>
                                     <option value="Tamil AT">Tamil AT</option>
@@ -1193,9 +1206,8 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 </select>
 
                                 <select
-                                    value={selectedExam}
-                                    onChange={(e) => setSelectedExam(e.target.value)}
-                                    className="bg-white border border-gray-200 rounded-xl px-4 py-2 text-[9px] font-black uppercase tracking-widest focus:outline-none shadow-sm h-10 cursor-pointer"
+                                    style={{ WebkitAppearance: 'none', appearance: 'none' }} value={selectedExam}
+                                    onChange={(e) => setSelectedExam(e.target.value)} className="col-span-2 lg:col-span-1 !appearance-none bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full lg:w-auto cursor-pointer truncate"
                                 >
                                     <option value="all">All Exams</option>
                                     {availableExamSelections.map(selection => (
@@ -1205,14 +1217,14 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     ))}
                                 </select>
 
-                                <div className="relative flex-1 sm:flex-none sm:w-64">
+                                <div className="col-span-2 lg:flex-1 relative min-w-0 lg:min-w-[200px]">
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                                     <input
                                         type="text"
                                         placeholder="Search assignments..."
                                         value={listSearchTerm}
                                         onChange={(e) => setListSearchTerm(e.target.value)}
-                                        className="w-full pl-10 pr-4 py-2 h-10 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-200 transition-all bg-gray-50/50"
+                                        className="w-full h-10 pl-10 pr-4 border border-slate-200 rounded-2xl text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-100 focus:border-purple-400 transition-all bg-slate-50/80 focus:bg-white"
                                     />
                                 </div>
 
@@ -1220,7 +1232,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     type="button"
                                     onClick={handleExportAssignmentsPDF}
                                     disabled={flatAssignments.length === 0}
-                                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="hidden"
                                     title="Export the filtered assignments as an A5 portrait PDF"
                                 >
                                     <FileText size={16} />
@@ -1229,7 +1241,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
 
                                 <button
                                     onClick={loadAssignments}
-                                    className="p-2.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all h-10 w-10 flex items-center justify-center border border-gray-100 shadow-sm"
+                                    className="hidden"
                                     title="Refresh List"
                                 >
                                     <RefreshCw size={20} className={loadingAssignments ? 'animate-spin' : ''} />
