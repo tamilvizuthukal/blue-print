@@ -1669,7 +1669,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
               }}
             >
               <BookOpen size={20} strokeWidth={screen === 'textbook' ? 2.4 : 2} />
-              <span>Textbook</span>
+              <span>பாடநூல்</span>
             </button>
           </nav>
         )}

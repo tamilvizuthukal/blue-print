@@ -5,7 +5,7 @@ import {
     Settings, PlusCircle, ArrowRight, UserPlus,
     BookOpen, Layers, Calendar, Loader2, List,
     Trash2, Eye, Filter, RefreshCw, Edit,
-    ChevronLeft, ChevronRight
+    ChevronLeft, ChevronRight, Download
 } from 'lucide-react';
 import {
     getUsers, saveBlueprint, getBlueprints, deleteBlueprint,
@@ -214,6 +214,73 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     }, [flatAssignments, currentPage, pageSize]);
 
     const totalPages = Math.max(1, Math.ceil(flatAssignments.length / pageSize));
+
+    const handleExportAssignmentsText = () => {
+        if (flatAssignments.length === 0) return;
+
+        const terms = [...new Set(flatAssignments.map(assignment => assignment.examTerm))];
+        const years = [...new Set(flatAssignments.map(assignment => assignment.academicYear))];
+        const selectedTerm = selectedExam !== 'all' ? selectedExam.split('::')[0] : terms.length === 1 ? terms[0] : 'All Exam Terms';
+        const reportTitle = selectedTerm === 'All Exam Terms' ? selectedTerm : formatSummativeTermLabel(selectedTerm);
+        const reportYear = years.length === 1
+            ? formatAcademicYearLabel(years[0])
+            : years.length > 1
+                ? [...new Set(years.map(year => formatAcademicYearLabel(year)))].join(', ')
+                : getAcademicYearLabel();
+
+        const lines: string[] = [
+            'Question Paper Assignment List Details',
+            `${reportTitle} (${reportYear})`,
+            `Total Assignments: ${flatAssignments.length}`,
+            '========================================================================',
+            ''
+        ];
+
+        let currentGroupKey = '';
+        let serial = 0;
+
+        flatAssignments.forEach(assignment => {
+            serial += 1;
+            const groupKey = `${assignment.classLevel}::${assignment.subject}`;
+            if (groupKey !== currentGroupKey) {
+                if (currentGroupKey !== '') lines.push('');
+                currentGroupKey = groupKey;
+                lines.push(`--- Class ${assignment.classLevel} | ${assignment.subject} ---`);
+            }
+
+            const teacher = assignment.teacher;
+            const schoolLine = [teacher.schoolCode, teacher.schoolName].filter(Boolean).join(' ');
+            const email = teacher.emailSchool || teacher.email || '';
+            const mobile = teacher.mobile || teacher.phoneNumber || '';
+            const contactLine = [mobile, email].filter(Boolean).join(' | ');
+            const type = paperTypes.find(item => item.id === assignment.questionPaperTypeId);
+            const sectionSummary = [...(type?.sections || [])]
+                .sort((a, b) => Number(a.marks) - Number(b.marks))
+                .map(section => `${section.marks} Mark = ${section.count}`)
+                .join(', ');
+
+            const rawSet = String(assignment.setId || 'A').trim();
+            const setLabel = /^set\b/i.test(rawSet) ? rawSet : `SET ${rawSet}`;
+
+            lines.push(`${serial}. ${teacher.name}${teacher.pen ? ` (PEN: ${teacher.pen})` : ''}`);
+            lines.push(`   Class  : Class ${assignment.classLevel} (${assignment.subject})`);
+            if (schoolLine) lines.push(`   School : ${schoolLine}`);
+            if (contactLine) lines.push(`   Contact: ${contactLine}`);
+            lines.push(`   Paper  : ${setLabel} | ${assignment.questionPaperTypeName} | ${formatSummativeTermLabel(assignment.examTerm)} (${formatAcademicYearLabel(assignment.academicYear)})`);
+            if (sectionSummary) lines.push(`   Marks  : ${sectionSummary}`);
+            lines.push('------------------------------------------------------------------------');
+        });
+
+        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `Assigned_Question_Papers_${new Date().toISOString().slice(0, 10)}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
 
     const handleExportAssignmentsPDF = async () => {
         if (flatAssignments.length === 0) return;
@@ -1172,9 +1239,13 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 </div>
                             </div>
                             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                <button type="button" onClick={handleExportAssignmentsText} disabled={flatAssignments.length === 0} className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer" title="Export the filtered assignments as a text (.txt) file">
+                                    <Download size={13} />
+                                    <span>Export TXT</span>
+                                </button>
                                 <button type="button" onClick={handleExportAssignmentsPDF} disabled={flatAssignments.length === 0} className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer" title="Export the filtered assignments as an A5 portrait PDF">
                                     <FileText size={13} />
-                                    <span>Export</span>
+                                    <span>Export PDF</span>
                                 </button>
                                 <button onClick={loadAssignments} className="h-8 w-8 sm:h-9 sm:w-9 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all flex items-center justify-center border border-slate-200 bg-white active:scale-95 shrink-0 cursor-pointer" title="Refresh List" aria-label="Refresh List">
                                     <RefreshCw size={15} className={loadingAssignments ? 'animate-spin' : ''} />

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Swal from 'sweetalert2';
-import { Check, Copy, FileText, Download, FileDown, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { Check, Copy, FileText, Download, FileDown, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { getBlueprints, getQuestionPaperTypes, getUsers, saveBlueprint, getManagedExams, isBlueprintExamActive } from '../services/db';
 import { Blueprint, ManagedExam, QuestionPaperType, User } from '../types';
 import { buildFullQuestionPaperHTML } from './pdfEngine';
@@ -33,6 +33,7 @@ const AdminQuestionConsolidator = () => {
     const [questionPaperLayoutDraft, setQuestionPaperLayoutDraft] = useState<Record<string, any>>({});
     const [massViewDocument, setMassViewDocument] = useState<QuestionPaperDocument | null>(null);
     const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+    const [isLayoutSidebarOpen, setIsLayoutSidebarOpen] = useState(false);
     const templateMenuRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
@@ -284,21 +285,23 @@ const AdminQuestionConsolidator = () => {
         document.body.removeChild(link);
     };
 
-    const handleCopy = async () => {
+    const extractPlainTextFromPaperHtml = (html: string, includeHeader: boolean) => {
         const temp = document.createElement('div');
-        temp.innerHTML = workingText;
-        const firstSection = temp.querySelector('.pdf-section-header');
-        if (firstSection) {
-            while (firstSection.previousSibling) firstSection.previousSibling.remove();
-        } else {
-            const firstQuestion = temp.querySelector('.pdf-question-block')
-                || Array.from(temp.children).find(element =>
-                    element instanceof HTMLElement
-                    && element.style.display === 'flex'
-                    && !!element.querySelector(':scope > div[style*="width"]')
-                );
-            if (firstQuestion) {
-                while (firstQuestion.previousSibling) firstQuestion.previousSibling.remove();
+        temp.innerHTML = html;
+        if (!includeHeader) {
+            const firstSection = temp.querySelector('.pdf-section-header');
+            if (firstSection) {
+                while (firstSection.previousSibling) firstSection.previousSibling.remove();
+            } else {
+                const firstQuestion = temp.querySelector('.pdf-question-block')
+                    || Array.from(temp.children).find(element =>
+                        element instanceof HTMLElement
+                        && element.style.display === 'flex'
+                        && !!element.querySelector(':scope > div[style*="width"]')
+                    );
+                if (firstQuestion) {
+                    while (firstQuestion.previousSibling) firstQuestion.previousSibling.remove();
+                }
             }
         }
         const parts: string[] = [];
@@ -315,19 +318,28 @@ const AdminQuestionConsolidator = () => {
                 return;
             }
             const isNoteItem = element.parentElement?.closest('.pdf-notes-box') && element.style.display === 'flex';
+            const isNotesTitle = element.parentElement?.classList.contains('pdf-notes-box') && element.style.fontWeight === 'bold';
+            const isCoverBlock = Boolean(element.closest('.pdf-cover-header')) && (
+                /^H[1-6]$/.test(element.tagName)
+                || element.style.display === 'flex'
+                || element.style.marginTop !== ''
+            );
+            const isSectionOrEnd = element.classList.contains('pdf-section-header') || element.classList.contains('last-page-decoration');
             const isQuestionText = element.tagName === 'DIV' && element.style.flexGrow === '1' && element.style.textAlign === 'justify';
             const inQuestionText = insideQuestionText || isQuestionText;
             const isParagraphBreak = inQuestionText && (element.tagName === 'P' || element.tagName === 'DIV');
             const isQuestion = element.classList.contains('pdf-question-block') || (element.tagName === 'DIV' && element.style.display === 'flex' && element.querySelector(':scope > div[style*="width"]'));
             const isTableRow = element.tagName === 'TR';
-            if (isNoteItem || isQuestion || isTableRow || isParagraphBreak) parts.push('\n');
+            const needsNewline = isNoteItem || isNotesTitle || isCoverBlock || isSectionOrEnd || isQuestion || isTableRow || isParagraphBreak;
+
+            if (needsNewline) parts.push('\n');
             else if (element.tagName === 'DIV' || /^H[1-6]$/.test(element.tagName) || element.tagName === 'P') parts.push(' ');
             element.childNodes.forEach(child => collectText(child, inQuestionText));
             if (element.tagName === 'TD' || element.tagName === 'TH') parts.push('\t');
-            if (isNoteItem || isQuestion || isTableRow || isParagraphBreak) parts.push('\n');
+            if (needsNewline) parts.push('\n');
             else if (element.tagName === 'DIV' || /^H[1-6]$/.test(element.tagName) || element.tagName === 'P') parts.push(' ');
         };
-        temp.childNodes.forEach(collectText);
+        temp.childNodes.forEach(child => collectText(child, false));
         const normalizedLines = parts.join('')
             .replace(/\u00a0/g, ' ')
             .replace(/\t+/g, '    ')
@@ -350,10 +362,41 @@ const AdminQuestionConsolidator = () => {
                 joinedLines.push(line);
             }
         }
-        const text = joinedLines.join('\n').trim();
+        return joinedLines.join('\n').trim();
+    };
+
+    const handleCopy = async () => {
+        const text = extractPlainTextFromPaperHtml(workingText, false);
         await navigator.clipboard.writeText(text);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
+    };
+
+    const handleDownloadText = () => {
+        if (!selectedBlueprint || !workingText) return;
+        const text = extractPlainTextFromPaperHtml(workingText, true);
+        const teacher = users.find(u => u.id === selectedBlueprint.ownerId);
+        const sanitizePart = (value: unknown) =>
+            String(value ?? '').trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ');
+
+        const teacherName = sanitizePart(teacher?.name || selectedBlueprint.ownerName || 'Teacher');
+        const penNumber = sanitizePart(teacher?.pen || 'NoPEN');
+        const classLabel = sanitizePart(`Class ${selectedBlueprint.classLevel}`);
+        const subjectLabel = sanitizePart(selectedBlueprint.subject);
+        const typeLabel = sanitizePart(selectedBlueprint.questionPaperTypeName || selectedPaperType?.name || 'Type');
+        const rawSet = sanitizePart(selectedBlueprint.setId || 'A');
+        const setLabel = /^set\b/i.test(rawSet) ? rawSet : `SET ${rawSet}`;
+
+        const filename = `${[teacherName, penNumber, classLabel, subjectLabel, typeLabel, setLabel].filter(Boolean).join('_')}.txt`;
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
     };
 
     const handleDownloadWord = (html: string) => {
@@ -499,6 +542,48 @@ const AdminQuestionConsolidator = () => {
             if (Object.keys(nextOverride).length) sectionOverrides[sectionId] = nextOverride;
             else delete sectionOverrides[sectionId];
             return { ...current, sectionOverrides };
+        });
+    };
+
+    const updateNotesLayout = (key: string, value: number | boolean | undefined) => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => {
+            const nextOverride = { ...(current.notesOverride || {}) };
+            if (value === undefined) delete nextOverride[key];
+            else nextOverride[key] = value;
+            if (Object.keys(nextOverride).length) return { ...current, notesOverride: nextOverride };
+            const { notesOverride: _removed, ...rest } = current;
+            return rest;
+        });
+    };
+
+    const updateDecorationLayout = (key: string, value: number | boolean | undefined) => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => {
+            const nextOverride = { ...(current.decorationOverride || {}) };
+            if (value === undefined) delete nextOverride[key];
+            else nextOverride[key] = value;
+            if (Object.keys(nextOverride).length) return { ...current, decorationOverride: nextOverride };
+            const { decorationOverride: _removed, ...rest } = current;
+            return rest;
+        });
+    };
+
+    const toggleShowDecoration = (show: boolean) => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => ({
+            ...current,
+            showDecoration: show,
+        }));
+    };
+
+    const resetAllLayoutOverrides = () => {
+        setQuestionPaperLayoutDraft((current: Record<string, any>) => {
+            const { notesOverride: _notes, decorationOverride: _dec, showDecoration: _showDec, ...rest } = current;
+            return {
+                ...rest,
+                mode: 'smart',
+                pageRules: [],
+                questionOverrides: {},
+                sectionOverrides: {},
+            };
         });
     };
 
@@ -795,6 +880,17 @@ const AdminQuestionConsolidator = () => {
 
                         <button
                             type="button"
+                            onClick={handleDownloadText}
+                            disabled={!selectedBlueprint || !workingText}
+                            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-emerald-700 hover:to-teal-700 transition-all shadow-md shadow-emerald-500/20 disabled:opacity-45 disabled:shadow-none"
+                            title="Download full question paper as plain text (.txt)"
+                        >
+                            <Download size={16} className="shrink-0" />
+                            <span>Text (.txt)</span>
+                        </button>
+
+                        <button
+                            type="button"
                             onClick={handleCopy}
                             disabled={!workingText}
                             className={`w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm transition-all disabled:opacity-45 ${
@@ -889,126 +985,317 @@ const AdminQuestionConsolidator = () => {
                         );
                     }
 
+                    const totalPageOptions = Math.max(
+                        massViewDocument?.totalPages || 1,
+                        ...Array.from(pageByBlockId.values()),
+                        1
+                    ) + 1;
+                    const pageChoices = Array.from({ length: totalPageOptions }, (_, i) => i + 1);
+                    const readNumber = (value: unknown, fallback: number) => value === undefined || value === '' ? fallback : Number(value);
+                    const notesOverride = questionPaperLayoutDraft.notesOverride || {};
+                    const notesPage = pageByBlockId.get('block-notes');
+                    const decorationOverride = questionPaperLayoutDraft.decorationOverride || {};
+                    const decorationPage = pageByBlockId.get('block-decoration');
+                    const showDecoration = questionPaperLayoutDraft.showDecoration !== false;
+                    const hasAnyOverrides = Boolean(
+                        (questionPaperLayoutDraft.pageRules && questionPaperLayoutDraft.pageRules.length > 0)
+                        || (questionPaperLayoutDraft.questionOverrides && Object.keys(questionPaperLayoutDraft.questionOverrides).length > 0)
+                        || (questionPaperLayoutDraft.sectionOverrides && Object.keys(questionPaperLayoutDraft.sectionOverrides).length > 0)
+                        || (questionPaperLayoutDraft.notesOverride && Object.keys(questionPaperLayoutDraft.notesOverride).length > 0)
+                        || (questionPaperLayoutDraft.decorationOverride && Object.keys(questionPaperLayoutDraft.decorationOverride).length > 0)
+                        || questionPaperLayoutDraft.showDecoration === false
+                    );
+
                     return (
-                        <div className="flex-1 bg-slate-100/80 p-2.5 sm:p-6">
-                            <details className="mx-auto mb-3 sm:mb-4 max-w-[900px] rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-sm no-print">
-                                <summary className="cursor-pointer font-bold text-sm text-slate-800 flex items-center gap-2 select-none">
-                                    <SlidersHorizontal size={15} className="text-indigo-600 shrink-0" />
-                                    <span>Per-question spacing and page breaks</span>
-                                </summary>
-                                <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                    <p className="text-xs text-slate-500">Adjust page-wise question counts, section headers, and per-question spacing. Values are saved with this blueprint.</p>
-                                    <button onClick={handleSaveQuestionLayout} className="w-full sm:w-auto shrink-0 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-sm">Save layout</button>
-                                </div>
-                                {massViewDocument && (
-                                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="text-xs font-extrabold text-slate-800">
-                                                மொத்தப் பக்கங்கள்: <span className="text-indigo-700">{massViewDocument.totalPages}</span> — பக்க வாரியாக வினா எண்ணிக்கை & இடைவெளி
+                        <div className="flex-1 relative bg-slate-100/80 p-2.5 sm:p-6">
+                            {/* Floating Right-Edge Arrow Toggle Button */}
+                            {!isLayoutSidebarOpen && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsLayoutSidebarOpen(true)}
+                                    className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 rounded-l-2xl border border-r-0 border-indigo-200 bg-white/95 backdrop-blur px-2.5 py-3.5 text-indigo-700 shadow-lg hover:bg-indigo-50 transition-all no-print cursor-pointer"
+                                    title="Open Per-question spacing & page settings"
+                                    aria-label="Open layout sidebar"
+                                >
+                                    <ChevronLeft size={18} className="shrink-0" />
+                                    <span className="hidden sm:inline text-xs font-extrabold [writing-mode:vertical-rl] rotate-180 tracking-wide">
+                                        பக்க அமைப்பு
+                                    </span>
+                                </button>
+                            )}
+
+                            {/* Collapsible Right Sidebar */}
+                            {isLayoutSidebarOpen && (
+                                <aside
+                                    className="fixed top-0 right-0 bottom-0 w-full sm:w-[400px] z-50 bg-white border-l border-slate-200 shadow-2xl flex flex-col no-print"
+                                    aria-label="Per-question spacing and page breaks"
+                                >
+                                    <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-3 border-b border-slate-200 bg-slate-50/90">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsLayoutSidebarOpen(false)}
+                                                className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 flex items-center justify-center shrink-0 cursor-pointer"
+                                                title="Hide sidebar"
+                                                aria-label="Hide layout sidebar"
+                                            >
+                                                <ChevronRight size={18} />
+                                            </button>
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 truncate">
+                                                    <SlidersHorizontal size={13} className="text-indigo-600 shrink-0" />
+                                                    <span className="truncate">பக்க அமைப்பு &amp; இடைவெளி</span>
+                                                </div>
+                                                {massViewDocument && (
+                                                    <div className="text-[11px] font-semibold text-slate-500">
+                                                        மொத்தப் பக்கங்கள்: <span className="font-extrabold text-indigo-700">{massViewDocument.totalPages}</span>
+                                                    </div>
+                                                )}
                                             </div>
-                                            {questionPaperLayoutDraft.mode && questionPaperLayoutDraft.mode !== 'smart' && (
-                                                <button type="button" onClick={resetPageRules} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100">
-                                                    Auto (Smart) மீட்டமை
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            {hasAnyOverrides && (
+                                                <button
+                                                    type="button"
+                                                    onClick={resetAllLayoutOverrides}
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                                    title="Reset all page and spacing overrides to Auto"
+                                                >
+                                                    <RotateCcw size={12} />
+                                                    <span>Auto</span>
                                                 </button>
                                             )}
-                                        </div>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                                            {Array.from(
-                                                { length: Math.max(massViewDocument.totalPages, ...(Array.isArray(questionPaperLayoutDraft.pageRules) ? questionPaperLayoutDraft.pageRules.map((r: any) => Number(r.page) || 1) : [1])) },
-                                                (_, i) => i + 1
-                                            ).map(pageNum => {
-                                                const pageData = massViewDocument.pages.find(p => p.pageNumber === pageNum);
-                                                const rule = (Array.isArray(questionPaperLayoutDraft.pageRules) ? questionPaperLayoutDraft.pageRules : []).find((r: any) => r.page === pageNum);
-                                                return (
-                                                    <div key={pageNum} className="rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="text-xs font-extrabold text-slate-800">Page {pageNum}</span>
-                                                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
-                                                                {pageData ? `${pageData.questionCount} Qs` : '0 Qs'}
-                                                            </span>
-                                                        </div>
-                                                        <div className="grid grid-cols-2 gap-1.5">
-                                                            <label className="text-[10px] font-semibold text-slate-500">
-                                                                வினாக்கள்
-                                                                <input
-                                                                    type="number"
-                                                                    min="1"
-                                                                    max="30"
-                                                                    placeholder={pageData ? String(pageData.questionCount) : 'Auto'}
-                                                                    value={rule?.maxQuestions ?? ''}
-                                                                    onChange={e => updatePageRule(pageNum, 'maxQuestions', e.target.value === '' ? undefined : Math.max(1, Number(e.target.value)))}
-                                                                    className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-800"
-                                                                />
-                                                            </label>
-                                                            <label className="text-[10px] font-semibold text-slate-500">
-                                                                Gap (mm)
-                                                                <input
-                                                                    type="number"
-                                                                    min="0"
-                                                                    max="20"
-                                                                    step="0.5"
-                                                                    placeholder={String(Number(questionPaperLayout.questionSpacing) || 4)}
-                                                                    value={rule?.spacing ?? ''}
-                                                                    onChange={e => updatePageRule(pageNum, 'spacing', e.target.value === '' ? undefined : Number(e.target.value))}
-                                                                    className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-800"
-                                                                />
-                                                            </label>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                            <button
+                                                type="button"
+                                                onClick={handleSaveQuestionLayout}
+                                                className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-sm cursor-pointer"
+                                            >
+                                                Save
+                                            </button>
                                         </div>
                                     </div>
-                                )}
-                                <div className="mt-3 space-y-2.5">
-                                    {(layoutSequence?.sections || []).filter(sec => sec.items.length > 0).map(sec => {
-                                        const secOverride = questionPaperLayout.sectionOverrides?.[sec.id] || {};
-                                        const readNumber = (value: unknown, fallback: number) => value === undefined || value === '' ? fallback : Number(value);
-                                        return (
-                                            <div key={sec.id} className="space-y-2">
-                                                <div className="grid grid-cols-2 items-center gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 p-2.5 sm:grid-cols-[minmax(120px,1fr)_90px_90px_120px]">
-                                                    <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-extrabold text-indigo-900" title={sec.instruction || sec.rangeLabel}>
-                                                        {pageByBlockId.get(`block-section-${sec.id}`) && <span className="shrink-0 rounded bg-indigo-200/80 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900">P{pageByBlockId.get(`block-section-${sec.id}`)}</span>}
-                                                        <span className="truncate">பகுதி குறிப்பு ({sec.roman}. {sec.rangeLabel || sec.instruction})</span>
+
+                                    <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                                        {/* Notes Block Controls */}
+                                        {questionPaperLayout.showNotes && (
+                                            <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-2.5 space-y-2">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-amber-900">
+                                                        {notesPage && <span className="shrink-0 rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">P{notesPage}</span>}
+                                                        <span className="truncate">குறிப்புகள் (Notes)</span>
                                                     </div>
-                                                    <label className="text-[11px] font-semibold text-indigo-700">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(secOverride.spacingBefore, Number(questionPaperLayout.sectionSpacing) || 6)} onChange={event => updateSectionLayout(sec.id, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                                    <label className="text-[11px] font-semibold text-indigo-700">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(secOverride.spacingAfter, 2)} onChange={event => updateSectionLayout(sec.id, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                                    <label className="flex items-center gap-2 sm:pt-4 text-xs font-semibold text-indigo-800"><input type="checkbox" checked={Boolean(secOverride.breakBefore)} onChange={event => updateSectionLayout(sec.id, 'breakBefore', event.target.checked || undefined)} className="rounded" />Start on new page</label>
+                                                    <select
+                                                        value={notesOverride.preferredPage ?? ''}
+                                                        onChange={event => updateNotesLayout('preferredPage', event.target.value === '' ? undefined : Number(event.target.value))}
+                                                        className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800 cursor-pointer"
+                                                        aria-label="Notes target page"
+                                                    >
+                                                        <option value="">{notesPage ? `Auto (P${notesPage})` : 'Auto'}</option>
+                                                        {pageChoices.map(p => (
+                                                            <option key={p} value={p}>Page {p}</option>
+                                                        ))}
+                                                    </select>
                                                 </div>
-                                                {sec.items.map(seqItem => {
-                                                    const item = seqItem.item;
-                                                    const itemId = String(seqItem.itemId);
-                                                    const number = seqItem.displayNumber === seqItem.endNumber ? String(seqItem.displayNumber) : `${seqItem.displayNumber}-${seqItem.endNumber}`;
-                                                    const renderRow = (overrideKey: string, labelPrefix: string, textHtml: string | undefined, contentObj: any, fallbackKey?: string) => {
-                                                        const override = questionPaperLayout.questionOverrides?.[overrideKey] || (fallbackKey ? questionPaperLayout.questionOverrides?.[fallbackKey] : undefined) || {};
-                                                        const authoredPerLine = contentObj?.multipleChoice?.optionsPerLine;
-                                                        const autoLabel = authoredPerLine === 1 ? 'Auto (வரிக்கு 1)' : authoredPerLine === 2 ? 'Auto (வரிக்கு 2)' : 'Auto';
-                                                        const plain = String(textHtml || contentObj?.multipleChoice?.prompt || 'Question').replace(/<[^>]*>/g, ' ').trim();
-                                                        const qPage = pageByBlockId.get(`block-question-${overrideKey}`) || pageByBlockId.get(`block-question-${itemId}`);
-                                                        return <div key={overrideKey} className="grid grid-cols-2 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/50 p-2.5 sm:grid-cols-[minmax(120px,1fr)_90px_90px_90px_115px_120px]">
-                                                            <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-bold text-slate-700" title={plain}>{qPage && <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">P{qPage}</span>}<span className="truncate">{labelPrefix} {plain}</span></div>
-                                                            <label className="text-[11px] font-semibold text-slate-500">Gap before (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingBefore, 0)} onChange={event => updateQuestionLayout(overrideKey, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                                            <label className="text-[11px] font-semibold text-slate-500">Gap after (mm)<input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingAfter, Number(questionPaperLayout.questionSpacing) || 4)} onChange={event => updateQuestionLayout(overrideKey, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                                            <label className="text-[11px] font-semibold text-slate-500">Line spacing<input type="number" min="1" max="2.5" step="0.1" value={readNumber(override.lineHeight, Number(questionPaperLayout.typography?.bodyLineHeight) || 1.6)} onChange={event => updateQuestionLayout(overrideKey, 'lineHeight', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800" /></label>
-                                                            <label className="text-[11px] font-semibold text-slate-500">Options / line<select value={override.optionsPerLine ?? ''} onChange={event => updateQuestionLayout(overrideKey, 'optionsPerLine', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800"><option value="">{autoLabel}</option><option value="2">வரிக்கு 2</option><option value="1">வரிக்கு 1</option></select></label>
-                                                            <label className="flex items-center gap-2 sm:pt-4 text-xs font-semibold text-slate-600"><input type="checkbox" checked={Boolean(override.breakBefore)} onChange={event => updateQuestionLayout(overrideKey, 'breakBefore', event.target.checked || undefined)} className="rounded" />Start on new page</label>
-                                                        </div>;
-                                                    };
-                                                    if (seqItem.hasInternalChoice) {
-                                                        return (
-                                                            <React.Fragment key={itemId}>
-                                                                {renderRow(`${itemId}__a`, `Q${number} (அ).`, item.questionText, item.questionContent, itemId)}
-                                                                {renderRow(`${itemId}__b`, `Q${number} (ஆ - அல்லது).`, item.questionTextB, item.questionContentB)}
-                                                            </React.Fragment>
-                                                        );
-                                                    }
-                                                    return renderRow(itemId, `Q${number}.`, item.questionText, item.questionContent);
-                                                })}
+                                                <div className="grid grid-cols-2 gap-2 items-center">
+                                                    <label className="text-[10px] font-semibold text-amber-800">
+                                                        Gap after (mm)
+                                                        <input
+                                                            type="number"
+                                                            min="0"
+                                                            max="40"
+                                                            step="0.5"
+                                                            value={readNumber(notesOverride.spacingAfter, 6)}
+                                                            onChange={event => updateNotesLayout('spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))}
+                                                            className="mt-0.5 w-full rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs text-slate-800"
+                                                        />
+                                                    </label>
+                                                    <label className="flex items-center gap-1.5 pt-3.5 text-[11px] font-semibold text-amber-900 cursor-pointer">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={Boolean(notesOverride.breakBefore)}
+                                                            onChange={event => updateNotesLayout('breakBefore', event.target.checked || undefined)}
+                                                            className="rounded"
+                                                        />
+                                                        <span>அடுத்த பக்கம்</span>
+                                                    </label>
+                                                </div>
                                             </div>
-                                        );
-                                    })}
-                                </div>
-                            </details>
+                                        )}
+
+                                        {/* Sections & Questions */}
+                                        {(layoutSequence?.sections || []).filter(sec => sec.items.length > 0).map(sec => {
+                                            const secOverride = questionPaperLayout.sectionOverrides?.[sec.id] || {};
+                                            const secPage = pageByBlockId.get(`block-section-${sec.id}`);
+                                            return (
+                                                <div key={sec.id} className="space-y-2">
+                                                    <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/70 p-2.5 space-y-2">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-indigo-900" title={sec.instruction || sec.rangeLabel}>
+                                                                {secPage && <span className="shrink-0 rounded bg-indigo-200/80 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900">P{secPage}</span>}
+                                                                <span className="truncate">பகுதி {sec.roman}. {sec.rangeLabel || sec.instruction}</span>
+                                                            </div>
+                                                            <select
+                                                                value={secOverride.preferredPage ?? ''}
+                                                                onChange={event => updateSectionLayout(sec.id, 'preferredPage', event.target.value === '' ? undefined : Number(event.target.value))}
+                                                                className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800 cursor-pointer"
+                                                                aria-label={`Section ${sec.roman} target page`}
+                                                            >
+                                                                <option value="">{secPage ? `Auto (P${secPage})` : 'Auto'}</option>
+                                                                {pageChoices.map(p => (
+                                                                    <option key={p} value={p}>Page {p}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+                                                        <div className="grid grid-cols-3 gap-1.5 items-center">
+                                                            <label className="text-[10px] font-semibold text-indigo-700">
+                                                                Gap before
+                                                                <input type="number" min="0" max="40" step="0.5" value={readNumber(secOverride.spacingBefore, Number(questionPaperLayout.sectionSpacing) || 6)} onChange={event => updateSectionLayout(sec.id, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-0.5 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1 text-xs text-slate-800" />
+                                                            </label>
+                                                            <label className="text-[10px] font-semibold text-indigo-700">
+                                                                Gap after
+                                                                <input type="number" min="0" max="40" step="0.5" value={readNumber(secOverride.spacingAfter, 2)} onChange={event => updateSectionLayout(sec.id, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-0.5 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1 text-xs text-slate-800" />
+                                                            </label>
+                                                            <label className="flex items-center gap-1.5 pt-3.5 text-[11px] font-semibold text-indigo-800 cursor-pointer">
+                                                                <input type="checkbox" checked={Boolean(secOverride.breakBefore)} onChange={event => updateSectionLayout(sec.id, 'breakBefore', event.target.checked || undefined)} className="rounded" />
+                                                                <span>அடுத்த பக்கம்</span>
+                                                            </label>
+                                                        </div>
+                                                    </div>
+
+                                                    {sec.items.map(seqItem => {
+                                                        const item = seqItem.item;
+                                                        const itemId = String(seqItem.itemId);
+                                                        const number = seqItem.displayNumber === seqItem.endNumber ? String(seqItem.displayNumber) : `${seqItem.displayNumber}-${seqItem.endNumber}`;
+                                                        const renderRow = (overrideKey: string, labelPrefix: string, textHtml: string | undefined, contentObj: any, fallbackKey?: string) => {
+                                                            const override = questionPaperLayout.questionOverrides?.[overrideKey] || (fallbackKey ? questionPaperLayout.questionOverrides?.[fallbackKey] : undefined) || {};
+                                                            const hasMcqOptions = Boolean(contentObj?.multipleChoice?.options?.length);
+                                                            const authoredPerLine = contentObj?.multipleChoice?.optionsPerLine;
+                                                            const autoLabel = authoredPerLine === 1 ? 'Auto (வரிக்கு 1)' : authoredPerLine === 2 ? 'Auto (வரிக்கு 2)' : 'Auto';
+                                                            const plain = String(textHtml || contentObj?.multipleChoice?.prompt || 'Question').replace(/<[^>]*>/g, ' ').trim();
+                                                            const qPage = pageByBlockId.get(`block-question-${overrideKey}`) || pageByBlockId.get(`block-question-${itemId}`);
+                                                            return (
+                                                                <div key={overrideKey} className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 space-y-2">
+                                                                    <div className="flex items-center justify-between gap-2">
+                                                                        <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-slate-700" title={plain}>
+                                                                            {qPage && <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800">P{qPage}</span>}
+                                                                            <span className="truncate">{labelPrefix} {plain}</span>
+                                                                        </div>
+                                                                        <select
+                                                                            value={override.preferredPage ?? ''}
+                                                                            onChange={event => updateQuestionLayout(overrideKey, 'preferredPage', event.target.value === '' ? undefined : Number(event.target.value))}
+                                                                            className="shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800 cursor-pointer"
+                                                                            aria-label={`${labelPrefix} target page`}
+                                                                        >
+                                                                            <option value="">{qPage ? `Auto (P${qPage})` : 'Auto'}</option>
+                                                                            {pageChoices.map(p => (
+                                                                                <option key={p} value={p}>Page {p}</option>
+                                                                            ))}
+                                                                        </select>
+                                                                    </div>
+                                                                    <div className={`grid ${hasMcqOptions ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'} gap-1.5 items-center`}>
+                                                                        <label className="text-[10px] font-semibold text-slate-500">
+                                                                            Gap before (mm)
+                                                                            <input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingBefore, 0)} onChange={event => updateQuestionLayout(overrideKey, 'spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800" />
+                                                                        </label>
+                                                                        <label className="text-[10px] font-semibold text-slate-500">
+                                                                            Gap after (mm)
+                                                                            <input type="number" min="0" max="40" step="0.5" value={readNumber(override.spacingAfter, Number(questionPaperLayout.questionSpacing) || 4)} onChange={event => updateQuestionLayout(overrideKey, 'spacingAfter', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800" />
+                                                                        </label>
+                                                                        <label className="text-[10px] font-semibold text-slate-500">
+                                                                            Line spacing
+                                                                            <input type="number" min="1" max="2.5" step="0.1" value={readNumber(override.lineHeight, Number(questionPaperLayout.typography?.bodyLineHeight) || 1.6)} onChange={event => updateQuestionLayout(overrideKey, 'lineHeight', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800" />
+                                                                        </label>
+                                                                        {hasMcqOptions && (
+                                                                            <label className="text-[10px] font-semibold text-slate-500">
+                                                                                Options / line
+                                                                                <select value={override.optionsPerLine ?? ''} onChange={event => updateQuestionLayout(overrideKey, 'optionsPerLine', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-800"><option value="">{autoLabel}</option><option value="2">வரிக்கு 2</option><option value="1">வரிக்கு 1</option></select>
+                                                                            </label>
+                                                                        )}
+                                                                        <label className="flex items-center gap-1.5 pt-3 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                                                                            <input type="checkbox" checked={Boolean(override.breakBefore)} onChange={event => updateQuestionLayout(overrideKey, 'breakBefore', event.target.checked || undefined)} className="rounded" />
+                                                                            <span>அடுத்த பக்கம்</span>
+                                                                        </label>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        };
+                                                        if (seqItem.hasInternalChoice) {
+                                                            return (
+                                                                <React.Fragment key={itemId}>
+                                                                    {renderRow(`${itemId}__a`, `Q${number} (அ).`, item.questionText, item.questionContent, itemId)}
+                                                                    {renderRow(`${itemId}__b`, `(அல்லது) Q${number} (ஆ).`, item.questionTextB, item.questionContentB)}
+                                                                </React.Fragment>
+                                                            );
+                                                        }
+                                                        return renderRow(itemId, `Q${number}.`, item.questionText, item.questionContent);
+                                                    })}
+                                                </div>
+                                            );
+                                        })}
+
+                                        {/* End Decoration Block Controls */}
+                                        <div className="rounded-xl border border-purple-200/80 bg-purple-50/50 p-2.5 space-y-2">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-purple-900">
+                                                    {showDecoration && decorationPage && (
+                                                        <span className="shrink-0 rounded bg-purple-200/80 px-1.5 py-0.5 text-[10px] font-bold text-purple-900">P{decorationPage}</span>
+                                                    )}
+                                                    <span className="truncate">முடிவுக் குறியீடு (──── ✦ ✦ ✦ ────)</span>
+                                                </div>
+                                                <label className="flex items-center gap-1 text-[11px] font-bold text-purple-900 cursor-pointer shrink-0">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={showDecoration}
+                                                        onChange={event => toggleShowDecoration(event.target.checked)}
+                                                        className="rounded"
+                                                    />
+                                                    <span>{showDecoration ? 'காட்டு' : 'மறை'}</span>
+                                                </label>
+                                            </div>
+                                            {showDecoration && (
+                                                <div className="grid grid-cols-3 gap-1.5 items-center">
+                                                    <label className="text-[10px] font-semibold text-purple-800">
+                                                        பக்கம்
+                                                        <select
+                                                            value={decorationOverride.preferredPage ?? ''}
+                                                            onChange={event => updateDecorationLayout('preferredPage', event.target.value === '' ? undefined : Number(event.target.value))}
+                                                            className="mt-0.5 w-full rounded-lg border border-purple-200 bg-white px-1.5 py-1 text-[11px] font-bold text-slate-800 cursor-pointer"
+                                                            aria-label="End decoration target page"
+                                                        >
+                                                            <option value="">{decorationPage ? `Auto (P${decorationPage})` : 'Auto'}</option>
+                                                            {pageChoices.map(p => (
+                                                                <option key={p} value={p}>Page {p}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                    <label className="text-[10px] font-semibold text-purple-800">
+                                                        Gap before
+                                                        <input
+                                                            type="number"
+                                                            min="0"
+                                                            max="40"
+                                                            step="0.5"
+                                                            value={readNumber(decorationOverride.spacingBefore, 6)}
+                                                            onChange={event => updateDecorationLayout('spacingBefore', event.target.value === '' ? undefined : Number(event.target.value))}
+                                                            className="mt-0.5 w-full rounded-lg border border-purple-200 bg-white px-2 py-1 text-xs text-slate-800"
+                                                        />
+                                                    </label>
+                                                    <label className="flex items-center gap-1 pt-3.5 text-[11px] font-semibold text-purple-900 cursor-pointer">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={Boolean(decorationOverride.breakBefore)}
+                                                            onChange={event => updateDecorationLayout('breakBefore', event.target.checked || undefined)}
+                                                            className="rounded"
+                                                        />
+                                                        <span>அடுத்த பக்கம்</span>
+                                                    </label>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </aside>
+                            )}
+
                             {massViewDocument ? <div className="w-full overflow-x-auto rounded-xl">
                                 <iframe
                                     title="A4 portrait question paper preview"

@@ -597,7 +597,6 @@ export function renderQuestionBlock(
 <div class="qp-block qp-q${continuation ? ' qp-q--continuation' : ''}" data-kind="question" data-item-id="${escapeHtml(item.itemId)}" data-display-number="${item.displayNumber}" style="line-height:${lineHeight}">
   ${numberHtml}
   <div class="qp-q__body">
-    ${continuation ? '<div class="qp-q__continued">(தொடர்ச்சி)</div>' : ''}
     ${body}
   </div>
 </div>`.trim();

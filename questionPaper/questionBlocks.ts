@@ -105,16 +105,18 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
   }
 
   if (layout.showNotes) {
+    const notesOverride = layout.notesOverride || {};
     blocks.push({
       id: 'block-notes',
       kind: 'notes',
       sectionId: '',
       questionSpans: 0,
-      breakBefore: false,
+      breakBefore: Boolean(notesOverride.breakBefore),
       keepTogether: true,
       allowSplit: false,
-      spacingBefore: 0,
-      spacingAfter: 6,
+      spacingBefore: notesOverride.spacingBefore ?? 0,
+      spacingAfter: notesOverride.spacingAfter ?? 6,
+      preferredPage: notesOverride.preferredPage,
       fragments: [],
       html: renderNotesBlock(notes),
       text: 'குறிப்புகள்',
@@ -136,6 +138,7 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
       allowSplit: false,
       spacingBefore: sectionOverride.spacingBefore ?? layout.sectionSpacing,
       spacingAfter: sectionOverride.spacingAfter ?? 2,
+      preferredPage: sectionOverride.preferredPage,
       fragments: [],
       html: renderSectionBlock(section),
       text: `${section.roman} ${section.rangeLabel} ${section.instruction}`,
@@ -159,7 +162,7 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
         stackOptions: decideStackedOptions(item, renderOptions, layout, measurer, overrideA.optionsPerLine),
       });
 
-      const bSplitIndex = item.hasInternalChoice && overrideB.breakBefore
+      const bSplitIndex = item.hasInternalChoice && (overrideB.breakBefore || overrideB.preferredPage !== undefined)
         ? fragments.findIndex(f => f.key === 'choice-or' || f.key === 'choice-b' || f.key.startsWith('choice-b-'))
         : -1;
 
@@ -199,7 +202,7 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
           displayNumber: item.displayNumber,
           endNumber: item.endNumber,
           questionSpans: 0,
-          breakBefore: true,
+          breakBefore: Boolean(overrideB.breakBefore),
           keepTogether: overrideB.keepTogether !== false && !overrideB.allowSplit,
           allowSplit: overrideB.allowSplit ?? layout.smart.allowLongQuestionSplit,
           spacingBefore: overrideB.spacingBefore ?? 0,
@@ -253,21 +256,25 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
     });
   });
 
-  blocks.push({
-    id: 'block-decoration',
-    kind: 'decoration',
-    sectionId: '',
-    questionSpans: 0,
-    breakBefore: false,
-    keepTogether: true,
-    allowSplit: false,
-    spacingBefore: 6,
-    spacingAfter: 0,
-    fragments: [],
-    html: renderDecorationBlock(),
-    text: '',
-    splittable: false,
-  });
+  if (layout.showDecoration !== false) {
+    const decOverride = layout.decorationOverride || {};
+    blocks.push({
+      id: 'block-decoration',
+      kind: 'decoration',
+      sectionId: '',
+      questionSpans: 0,
+      breakBefore: Boolean(decOverride.breakBefore),
+      keepTogether: true,
+      allowSplit: false,
+      spacingBefore: decOverride.spacingBefore ?? 6,
+      spacingAfter: decOverride.spacingAfter ?? 0,
+      preferredPage: decOverride.preferredPage,
+      fragments: [],
+      html: renderDecorationBlock(),
+      text: '',
+      splittable: false,
+    });
+  }
 
   return blocks;
 }

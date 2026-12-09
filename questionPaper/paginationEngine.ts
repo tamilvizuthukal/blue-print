@@ -144,9 +144,9 @@ export function planPages(input: PaginationInput): PaginationResult {
               blockId: block.id,
             });
           }
-        } else if (roomToClose && cappedOut) {
+        } else if (roomToClose && cappedOut && block.preferredPage !== current.pageNumber) {
           closeCurrent(`section-header-orphan:${block.id}`);
-        } else if (roomToClose && layout.smart.avoidOrphans && used + spacingBefore + headerHeight + nextHeight > current.availableHeightMm + 0.05) {
+        } else if (roomToClose && layout.smart.avoidOrphans && block.preferredPage !== current.pageNumber && used + spacingBefore + headerHeight + nextHeight > current.availableHeightMm + 0.05) {
           closeCurrent(`orphan-avoidance:${block.id}`);
         }
       }
@@ -164,7 +164,8 @@ export function planPages(input: PaginationInput): PaginationResult {
       activeRule?.maxQuestions &&
       current.questionCount < activeRule.maxQuestions
     );
-    if (ensureCapacity(effectiveBlock, height, spacingBefore) || forceFitForPageRule) {
+    const forceFitForPreferredPage = Boolean(block.preferredPage && block.preferredPage === current.pageNumber);
+    if (ensureCapacity(effectiveBlock, height, spacingBefore) || forceFitForPageRule || forceFitForPreferredPage) {
       used += (used === 0 ? 0 : spacingBefore) + height;
       pushBlock(current, effectiveBlock);
       previousSpacingAfter = effectiveBlock.spacingAfter;

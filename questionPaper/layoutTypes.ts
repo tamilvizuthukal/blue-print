@@ -86,6 +86,8 @@ export interface QuestionPaperSectionOverride {
   spacingBefore?: number;
   /** mm */
   spacingAfter?: number;
+  /** 1-based page number, or undefined for "Auto". */
+  preferredPage?: number;
 }
 
 export interface QuestionPaperLayout {
@@ -102,12 +104,16 @@ export interface QuestionPaperLayout {
   pageRules: QuestionPaperPageRule[];
   questionOverrides: Record<string, QuestionPaperQuestionOverride>;
   sectionOverrides?: Record<string, QuestionPaperSectionOverride>;
+  notesOverride?: QuestionPaperSectionOverride;
+  decorationOverride?: QuestionPaperSectionOverride;
   smart: QuestionPaperSmartOptions;
   footer: QuestionPaperFooterSettings;
   /** First-page-only official header. */
   showHeader: boolean;
   /** Plain notes block on page 1. */
   showNotes: boolean;
+  /** End ornament block (──── ✦ ✦ ✦ ────). */
+  showDecoration?: boolean;
   /** Optional running header on pages 2+. Off by default (reference style). */
   runningHeader: boolean;
   /** Manual mode: keep the configured question caps even if it means splitting. */
@@ -304,21 +310,30 @@ const normalizeOverrides = (raw: unknown): Record<string, QuestionPaperQuestionO
   return result;
 };
 
+const normalizeSectionOverrideItem = (value: unknown): QuestionPaperSectionOverride | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  const override: QuestionPaperSectionOverride = {};
+  if (typeof record.breakBefore === 'boolean') override.breakBefore = record.breakBefore;
+  if (record.spacingBefore !== undefined && record.spacingBefore !== null && record.spacingBefore !== '') {
+    override.spacingBefore = clampNumber(record.spacingBefore, 0, 40, DEFAULT_QUESTION_PAPER_LAYOUT.sectionSpacing);
+  }
+  if (record.spacingAfter !== undefined && record.spacingAfter !== null && record.spacingAfter !== '') {
+    override.spacingAfter = clampNumber(record.spacingAfter, 0, 40, 2);
+  }
+  if (record.preferredPage !== undefined && record.preferredPage !== null && record.preferredPage !== '') {
+    const page = Number(record.preferredPage);
+    if (Number.isFinite(page) && page >= 1) override.preferredPage = Math.round(page);
+  }
+  return Object.keys(override).length > 0 ? override : undefined;
+};
+
 const normalizeSectionOverrides = (raw: unknown): Record<string, QuestionPaperSectionOverride> => {
   const result: Record<string, QuestionPaperSectionOverride> = {};
   if (!raw || typeof raw !== 'object') return result;
   Object.entries(raw as Record<string, unknown>).forEach(([key, value]) => {
-    if (!value || typeof value !== 'object') return;
-    const record = value as Record<string, unknown>;
-    const override: QuestionPaperSectionOverride = {};
-    if (typeof record.breakBefore === 'boolean') override.breakBefore = record.breakBefore;
-    if (record.spacingBefore !== undefined && record.spacingBefore !== null && record.spacingBefore !== '') {
-      override.spacingBefore = clampNumber(record.spacingBefore, 0, 40, DEFAULT_QUESTION_PAPER_LAYOUT.sectionSpacing);
-    }
-    if (record.spacingAfter !== undefined && record.spacingAfter !== null && record.spacingAfter !== '') {
-      override.spacingAfter = clampNumber(record.spacingAfter, 0, 40, 2);
-    }
-    if (Object.keys(override).length > 0) result[key] = override;
+    const override = normalizeSectionOverrideItem(value);
+    if (override) result[key] = override;
   });
   return result;
 };
@@ -393,6 +408,8 @@ export function normalizeQuestionPaperLayout(
     ),
     questionOverrides: normalizeOverrides(source.questionOverrides),
     sectionOverrides: normalizeSectionOverrides(source.sectionOverrides),
+    notesOverride: normalizeSectionOverrideItem(source.notesOverride),
+    decorationOverride: normalizeSectionOverrideItem(source.decorationOverride),
     smart: {
       avoidOrphans: clampBoolean(smartSource.avoidOrphans, defaults.smart.avoidOrphans),
       optimizePageFill: clampBoolean(smartSource.optimizePageFill, defaults.smart.optimizePageFill),
@@ -405,6 +422,7 @@ export function normalizeQuestionPaperLayout(
     },
     showHeader: clampBoolean(source.showHeader, defaults.showHeader),
     showNotes: clampBoolean(source.showNotes, defaults.showNotes),
+    showDecoration: clampBoolean(source.showDecoration, true),
     runningHeader: clampBoolean(source.runningHeader, defaults.runningHeader),
     allowManualOverflow: clampBoolean(source.allowManualOverflow, defaults.allowManualOverflow),
   };

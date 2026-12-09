@@ -1488,7 +1488,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                             title="தமிழ் பாடநூல் (Textbook)"
                         >
                             <BookOpen size={15} />
-                            <span>Textbook</span>
+                            <span>பாடநூல்</span>
                         </button>
                         <button className="ud-logout-btn" onClick={onLogout} title="Logout">
                             <LogOut size={16} />
