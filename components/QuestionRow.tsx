@@ -67,7 +67,17 @@ const normalizeHalfMarkInput = (raw: string): string => {
 };
 
 export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, section, sectionItems, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false }: any) => {
-    const normalizeQuestionInput = (value: string) => value.replace(/௰/g, ')');
+    const stripLeadingNbsp = (value?: string): string => {
+        if (!value) return '';
+        let result = value.replace(/^(?:\s|&amp;nbsp;|&nbsp;|\u00a0)+/gi, '');
+        let prev: string;
+        do {
+            prev = result;
+            result = result.replace(/^((?:<(?:p|div|span|strong|em|b|i|u)\b[^>]*>\s*)+)(?:&amp;nbsp;|&nbsp;|\u00a0|\s)+/gi, '$1');
+        } while (result !== prev);
+        return result;
+    };
+    const normalizeQuestionInput = (value: string) => stripLeadingNbsp(value.replace(/௰/g, ')'));
     const normalizeQuestionContent = (value: any): any => {
         if (typeof value === 'string') return normalizeQuestionInput(value);
         if (Array.isArray(value)) return value.map(normalizeQuestionContent);
@@ -496,10 +506,29 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
             else setSelectedDiscourseId(id);
         };
         const selectedDiscourse = Number(marks) >= 3 ? availableDiscourses.find((d: Discourse) => d.id === discourseId) : undefined;
+        const currentContentObj = (optionB ? item.questionContentB : item.questionContent) || { type: 'text' as const };
+        const currentLayout = currentContentObj.type === 'word_sun' || currentContentObj.type === 'profile_table' ? currentContentObj.type : 'text';
+        const chooseQuestionLayout = (next: 'text' | 'word_sun' | 'profile_table') => {
+            const contentField = optionB ? 'questionContentB' : 'questionContent';
+            const textField = optionB ? 'questionTextB' : 'questionText';
+            const promptField = optionB ? 'questionPromptB' : 'questionPrompt';
+            const qText = optionB ? item.questionTextB : item.questionText;
+            const qPrompt = optionB ? (item.questionPromptB ?? readPlainText(qText)) : (item.questionPrompt ?? readPlainText(qText));
+            if (next === 'text') {
+                onUpdateItem(item.id, { [contentField]: { type: 'text' }, [textField]: qText || '', [promptField]: qPrompt || '' });
+            } else if (next === 'word_sun') {
+                const nextContent = { type: 'word_sun' as const, wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 6 }, (_, idx) => ({ id: Math.random().toString(36).slice(2, 11), text: '', position: idx, isBlank: true })) } };
+                onUpdateItem(item.id, { [contentField]: nextContent, [textField]: qPrompt || '' });
+            } else {
+                const nextContent = { type: 'profile_table' as const, profileTable: { prompt: '', rows: [{ id: Math.random().toString(36).slice(2, 11), label: '', value: '' }, { id: Math.random().toString(36).slice(2, 11), label: '', value: '' }], bordered: true } };
+                const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+                onUpdateItem(item.id, { [contentField]: nextContent, [textField]: qPrompt || '', [answerModeField]: 'paragraph' });
+            }
+        };
 
         return (
             <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
                 <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                     <span>Type <span className="text-red-600">*</span></span>
                     <select value={format} onChange={e => handleFormatChange(e.target.value, optionB)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
@@ -512,7 +541,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 </div>
                 <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                     <span>Time (நிமி.) <span className="text-red-600">*</span></span>
-                    <input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" onChange={e => onUpdateItem(item.id, optionB ? 'timeB' : 'time', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)} className="w-full border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200" />
+                    <input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" readOnly={optionB && item.hasInternalChoice} title={optionB && item.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} onChange={e => onUpdateItem(item.id, optionB ? 'timeB' : 'time', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)} className="w-full border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal read-only:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-200" />
                 </label>
                 {Number(marks) >= 3 && Number(marks) <= 6 && <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                     <span>Discourse / Rubrics <span className="text-red-600">*</span></span>
@@ -526,7 +555,17 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                         {cognitiveProcessOptions.map(process => <option key={process.code} value={process.value}>{process.code} — {process.label}</option>)}
                     </select>
                 </label>
-                {Number(marks) >= 3 && Number(marks) <= 6 && matchingDiscourses.length === 0 && <p className="xl:col-span-5 text-[11px] text-amber-700">{marks} மதிப்பெண்ணுக்கான Discourse / Rubrics இல்லை.</p>}
+                {!isChoiceFormat(optionB) && !isMatchingFormat(optionB) && (
+                    <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                        <span>வினா வடிவம் <span className="text-red-600">*</span></span>
+                        <select value={currentLayout} onChange={e => chooseQuestionLayout(e.target.value as 'text' | 'word_sun' | 'profile_table')} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
+                            <option value="text">சாதாரண வினா</option>
+                            <option value="word_sun">சொற்சூரியன்</option>
+                            <option value="profile_table">தன்விவர அட்டவணை</option>
+                        </select>
+                    </label>
+                )}
+                {Number(marks) >= 3 && Number(marks) <= 6 && matchingDiscourses.length === 0 && <p className="xl:col-span-6 text-[11px] text-amber-700">{marks} மதிப்பெண்ணுக்கான Discourse / Rubrics இல்லை.</p>}
             </div>
             {selectedDiscourse && selectedDiscourse.rubrics?.length > 0 && (
                 <div className="mb-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2">
@@ -608,7 +647,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         }
         return block?.content || prompt;
     };
-    const readPlainText = (value?: string) => (value || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
+    const readPlainText = (value?: string) => (value || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim();
     const getQuestionMode = (optionB: boolean): QuestionContentMode => (optionB ? item.mobileQuestionTextModeB : item.mobileQuestionTextMode) || 'paragraph';
     const getAnswerMode = (optionB: boolean): QuestionContentMode => (optionB ? item.mobileAnswerModeB : item.mobileAnswerMode) || 'paragraph';
     const getQuestionBlock = (optionB: boolean, mode: QuestionContentMode) => {
@@ -650,9 +689,9 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         const paragraphAnswerBlocks = isAnswer && mode === 'paragraph'
             ? existingAnswerBlocks.filter((entry: any) => entry.type === 'paragraph')
             : [];
-        const prompt = isAnswer
+        const prompt = stripLeadingNbsp(isAnswer
             ? mode === 'paragraph' ? block.content || (optionB ? item.answerTextB : item.answerText) || '' : ''
-            : optionB ? (item.questionPromptB ?? readPlainText(item.questionTextB)) : (item.questionPrompt ?? readPlainText(item.questionText));
+            : optionB ? (item.questionPromptB ?? readPlainText(item.questionTextB)) : (item.questionPrompt ?? readPlainText(item.questionText)));
         const save = (nextMode: QuestionContentMode, value = prompt, nextBlock = isAnswer ? getAnswerBlock(optionB, nextMode) : getQuestionBlock(optionB, nextMode)) =>
             isAnswer ? saveAnswerMode(optionB, nextMode, value, { ...nextBlock, title: nextBlock.title || block.title || '' }) : saveQuestionMode(optionB, nextMode, value, nextBlock);
         const saveParagraphBlocks = (nextBlocks: any[]) => {
@@ -680,12 +719,14 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                         }
                     }} placeholder="விடைத் தலைப்பு (தேவைப்பட்டால்)" className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200" />
                 </div>}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5">
-                    <span className="text-[11px] font-extrabold text-slate-600">{isAnswer ? 'விடை வடிவம்' : 'வினா வடிவம்'}</span>
-                    <div className="flex gap-1 rounded-lg bg-slate-200/70 p-0.5" role="group" aria-label={isAnswer ? 'விடை வடிவம்' : 'வினா வடிவம்'}>
-                        {modes.map(([value, title, icon]) => <button key={value} type="button" title={title} aria-label={title} aria-pressed={mode === value} onClick={() => save(value)} className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-bold transition-colors ${mode === value ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:bg-white/70'}`}>{icon}{value === 'paragraph' ? 'பத்தி' : value === 'table' ? null : value === 'list' ? null : null}</button>)}
+                {(isAnswer || mode !== 'paragraph') && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5">
+                        <span className="text-[11px] font-extrabold text-slate-600">{isAnswer ? 'விடை வடிவம்' : 'வினா வடிவம்'}</span>
+                        <div className="flex gap-1 rounded-lg bg-slate-200/70 p-0.5" role="group" aria-label={isAnswer ? 'விடை வடிவம்' : 'வினா வடிவம்'}>
+                            {modes.map(([value, title, icon]) => <button key={value} type="button" title={title} aria-label={title} aria-pressed={mode === value} onClick={() => save(value)} className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-bold transition-colors ${mode === value ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:bg-white/70'}`}>{icon}{value === 'paragraph' ? 'பத்தி' : value === 'table' ? null : value === 'list' ? null : null}</button>)}
+                        </div>
                     </div>
-                </div>
+                )}
                 {(!isAnswer || mode === 'paragraph') && <div>
                     {isAnswer && mode === 'paragraph' && paragraphAnswerBlocks.length > 1 ? <div className="space-y-2">
                         {paragraphAnswerBlocks.map((pBlock: any, pIdx: number) => (
@@ -695,7 +736,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                         autoGrow
                                         hideAIButtons={hideShortMarkTools}
                                         hideFormatButton={hideShortMarkTools}
-                                        value={pBlock.content || ''}
+                                        value={stripLeadingNbsp(pBlock.content || '')}
                                         onChange={value => {
                                             const next = paragraphAnswerBlocks.map((entry: any, i: number) => i === pIdx ? { ...entry, content: normalizeQuestionInput(value) } : entry);
                                             saveParagraphBlocks(next);
@@ -902,11 +943,16 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2 rounded-t-lg">
-                    <div className="flex items-center gap-2">
-                        <span className="flex h-7 min-w-7 items-center justify-center rounded-lg bg-blue-600 px-2 text-xs font-black text-white">{qNumber || `Q${index + 1}`}</span>
-                        <div className="text-sm font-bold text-slate-900">{item.hasInternalChoice ? 'வினா A / B' : `வினா ${qNumber || index + 1}`}</div>
-                    </div>
+            {(!desktopCombinedFlow || !isMarkRestricted) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2 rounded-t-lg">
+                    {!desktopCombinedFlow ? (
+                        <div className="flex items-center gap-2">
+                            <span className="flex h-7 min-w-7 items-center justify-center rounded-lg bg-blue-600 px-2 text-xs font-black text-white">{qNumber || `Q${index + 1}`}</span>
+                            <div className="text-sm font-bold text-slate-900">{item.hasInternalChoice ? 'வினா A / B' : `வினா ${qNumber || index + 1}`}</div>
+                        </div>
+                    ) : (
+                        <span className="text-xs font-bold text-slate-500">வினா</span>
+                    )}
                     {!isMarkRestricted && (
                     <label className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ${item.hasInternalChoice ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-600'} ${!canToggleOption ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
                         <span>Internal choice (A / B)</span>
@@ -926,6 +972,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                     </label>
                     )}
                 </div>
+            )}
 
             {/* Content Area */}
             <div className="p-2.5">
@@ -954,8 +1001,9 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                             <div>
                                 {item.hasInternalChoice && <div className="tamil-font font-bold text-red-600 mb-1">ஏதேனும் ஒன்றிற்கு விடையளிக்கவும்</div>}
                                 {item.hasInternalChoice && <div className="tamil-font font-bold text-blue-600 mb-1">(அ) வினா</div>}
-
-                                {renderTeacherQuestionMetadata(false)}
+                                {!item.hasInternalChoice && desktopCombinedFlow && isMarkRestricted && (
+                                    <div className="text-xs font-bold text-slate-500 mb-1.5">வினா</div>
+                                )}
                                 
                                 <div className="hidden">
                                 <StructuredQuestionEditor item={item} contentValue={item.questionContent || formatQuestionContent(item.itemFormat, false).questionContent as any} onTypeChange={setEditorContentType} onChange={content => handleStructuredQuestionChange(content, false)} />
@@ -990,6 +1038,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 )}
                                 </div>
                                 <div className="space-y-3">
+                                    {renderTeacherQuestionMetadata(false)}
                                     {isMatchingFormat(false) && (
                                         <label className="block text-xs font-bold text-slate-600">
                                             வினா அமைப்பு (MI)
@@ -1020,7 +1069,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     ) : (
                                         <>
                                             {renderMobileModeEditor(false)}
-                                            {Number(item.marksPerQuestion) <= 2 && (
+                                            {!desktopCombinedFlow && Number(item.marksPerQuestion) <= 2 && (
                                                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
                                                     <label className="block text-[11px] font-bold text-emerald-800 mb-1">
                                                         விரைவு விடை உள்ளீடு ({formatMarks(item.marksPerQuestion)} மதிப்பெண்)
@@ -1059,70 +1108,6 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                             {item.hasInternalChoice && (
                                 <div className="border-t pt-1 bg-purple-50/20 p-2 md:p-4 rounded-lg border border-purple-100">
                                     <div className="tamil-font font-bold text-purple-700 mb-2">(ஆ) வினா</div>
-                                    <div className="hidden">
-                                        <div className="flex items-center gap-4">
-                                            <div className="tamil-font font-bold text-blue-600 mb-1"> (ஆ) வினா </div>
-                                            
-                                            <div className="flex gap-2">
-                                                <select
-                                                    className="border rounded px-2 py-0.5 text-[10px] bg-white focus:ring-2 focus:ring-blue-100 outline-none"
-                                                    value={item.knowledgeLevelB || item.knowledgeLevel}
-                                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => onUpdateItem(item.id, 'knowledgeLevelB', e.target.value)}
-                                                >
-                                                    {systemSettings.knowledgeLevels.map((k: any) => <option key={k.code} value={k.name}>{k.name}</option>)}
-                                                </select>
-
-                                                <select
-                                                    className="border rounded px-2 py-0.5 text-[10px] bg-white focus:ring-2 focus:ring-blue-100 outline-none"
-                                                    value={item.cognitiveProcessB || item.cognitiveProcess}
-                                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => onUpdateItem(item.id, 'cognitiveProcessB', e.target.value)}
-                                                >
-                                                    {cognitiveProcessOptions.map(process => <option key={process.code} value={process.value}>{process.code} — {process.label}</option>)}
-                                                </select>
-
-                                                <select
-                                                    className="border rounded px-2 py-0.5 text-[10px] bg-white focus:ring-2 focus:ring-blue-100 outline-none"
-                                                    value={item.itemFormatB || item.itemFormat}
-                                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => handleFormatChange(e.target.value, true)}
-                                                >
-                                                    {systemSettings.itemFormats
-                                                        .filter((f: any) => {
-                                                            const code = f.code.toUpperCase();
-                                                            const marks = item.marksPerQuestionB ?? item.marksPerQuestion;
-                                                            if (marks === 1) return ['SR1', 'SR2', 'CRS1'].includes(code);
-                                                            if (marks === 2) return ['SR1', 'SR2', 'CRS1'].includes(code);
-                                                            if (marks === 3 || marks === 4) return ['SR1', 'SR2', 'CRS1', 'CRS2'].includes(code);
-                                                            if (marks >= 5) return !['SR1', 'SR2', 'CRS1', 'CRS2'].includes(code);
-                                                            return true;
-                                                        })
-                                                        .map((f: any) => <option key={f.code} value={f.name}>{f.name}</option>)}
-                                                </select>
-                                                {(item.marksPerQuestionB ?? item.marksPerQuestion) >= 3 && (item.marksPerQuestionB ?? item.marksPerQuestion) <= 6 && (
-                                                    <select
-                                                        aria-label="Discourse for (ஆ) question"
-                                                        title="(ஆ) வினாவிற்கான Discourse"
-                                                        className="border-2 border-purple-200 rounded px-2 py-0.5 text-[10px] bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 outline-none"
-                                                        value={item.discourseIdB || ''}
-                                                        onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-                                                            const id = e.target.value;
-                                                            setSelectedDiscourseIdB(id);
-                                                            const updates: Partial<BlueprintItem> = { discourseIdB: id, enableDiscourseB: !!id };
-                                                            if (id) Object.assign(updates, getDiscourseUpdates(id, 'answerTextB'));
-                                                            else updates.answerPromptB = '';
-                                                            onUpdateItem(item.id, updates);
-                                                        }}
-                                                    >
-                                                        <option value="">Discourse B: None</option>
-                                                        {availableDiscourses.filter((discourse: Discourse) => Number(discourse.marks) === Number(item.marksPerQuestionB ?? item.marksPerQuestion)).map((discourse: Discourse) => (
-                                                            <option key={discourse.id} value={discourse.id}>{discourse.name}</option>
-                                                        ))}
-                                                    </select>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {renderTeacherQuestionMetadata(true)}
                                     
                                     <div className="hidden">
                                     <StructuredQuestionEditor item={item} contentValue={item.questionContentB || formatQuestionContent(item.itemFormatB || item.itemFormat, true).questionContentB as any || { type: 'text' }} onChange={content => handleStructuredQuestionChange(content, true)} />
@@ -1157,6 +1142,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     )}
                                     </div>
                                     <div className="space-y-3">
+                                        {renderTeacherQuestionMetadata(true)}
                                         {isMatchingFormat(true) && (
                                             <label className="block text-xs font-bold text-slate-600">
                                                 வினா அமைப்பு (MI - B)
@@ -1214,95 +1200,35 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 </div>
                             )}
                             {/* Option A Answer */}
-                            <div className={`space-y-2 ${item.hasInternalChoice && activeAnswerOption === 'B' ? 'hidden' : ''}`}>
+                            <div className={`space-y-2 pt-2 border-t border-slate-100 ${item.hasInternalChoice && activeAnswerOption === 'B' ? 'hidden' : ''}`}>
+                                {!item.hasInternalChoice && (
+                                    <div className="text-xs font-bold text-emerald-700">விடை</div>
+                                )}
 
                                 {/* Universal Answer Builder A */}
                                 {(() => {
                                     const marksA = Number(item.marksPerQuestion);
                                     const isThreeToSixA = marksA >= 3 && marksA <= 6;
-                                    const isEnabledA = isThreeToSixA ? !!item.enableWriteContent : item.enableInputAnswer !== false;
-                                    const isTitleFilledA = !isThreeToSixA || !!(item.answerPrompt && item.answerPrompt.trim());
                                     return (
                                         <div className="space-y-2">
-                                            <div className="flex justify-between items-center pr-1">
-                                                <label className="flex items-center gap-2 cursor-pointer group">
-                                                    <input 
-                                                        type="checkbox" 
-                                                        className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                                                        checked={isEnabledA}
-                                                        onChange={(e) => onUpdateItem(item.id, isThreeToSixA ? 'enableWriteContent' : 'enableInputAnswer', e.target.checked)}
-                                                    />
-                                                    <span className="text-[11px] font-extrabold text-blue-700 pl-0.5">{isThreeToSixA ? 'விடை வடிவம்' : 'Answer Key Content'}</span>
-                                                </label>
-                                            </div>
-                                            {isEnabledA && (
-                                                <div className={isThreeToSixA ? 'rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2' : ''}>
-                                                    {isThreeToSixA && (
-                                                        <label className="block">
-                                                            <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு <span className="text-red-600">*</span></span>
-                                                            <input
-                                                                type="text"
-                                                                value={item.answerPrompt || ''}
-                                                                onChange={(e) => onUpdateItem(item.id, 'answerPrompt', e.target.value)}
-                                                                placeholder="விடைத் தலைப்பு"
-                                                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
-                                                            />
-                                                        </label>
-                                                    )}
-                                                    <div className={!isTitleFilledA ? 'pointer-events-none opacity-50 select-none' : ''} aria-disabled={!isTitleFilledA}>
-                                                        <div className="hidden">
-                                                        <UniversalAnswerBuilder
-                                                            key={`answer-key-a-${item.id}`}
-                                                            showMarks={true}
-                                                            blocks={getInitialBlocks(item.answerBlocks, item.answerText, item.structuredAnswers, item.enableInputAnswer)}
-                                                            onChange={(blocks) => {
-                                                                if (!isTitleFilledA) return;
-                                                                onUpdateItem(item.id, {
-                                                                    answerBlocks: blocks,
-                                                                    enableWriteContent: true,
-                                                                    answerText: convertAnswerBlocksToHtml(blocks)
-                                                                });
-                                                            }}
+                                            <div className={isThreeToSixA ? 'rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2' : ''}>
+                                                {isThreeToSixA && (
+                                                    <label className="block">
+                                                        <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு</span>
+                                                        <input
+                                                            type="text"
+                                                            value={stripLeadingNbsp(item.answerPrompt || '')}
+                                                            onChange={(e) => onUpdateItem(item.id, 'answerPrompt', e.target.value)}
+                                                            placeholder="விடைத் தலைப்பு"
+                                                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
                                                         />
-                                                        </div>
-                                                        <div>{renderMobileModeEditor(false, true)}</div>
-                                                    </div>
-                                                </div>
-                                            )}
+                                                    </label>
+                                                )}
+                                                <div>{renderMobileModeEditor(false, true)}</div>
+                                            </div>
                                         </div>
                                     );
                                 })()}
-
-                                {/* Further Information A */}
-                                <div className="mt-2 pt-2 border-t border-gray-100">
-                                    <label className="flex items-center gap-2 cursor-pointer group mb-2">
-                                        <input 
-                                            type="checkbox" 
-                                            className="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
-                                            checked={!!item.enableFurtherInfo}
-                                            onChange={(e) => onUpdateItem(item.id, 'enableFurtherInfo', e.target.checked)}
-                                        />
-                                        <span className="text-[11px] md:text-xs font-bold text-gray-700 group-hover:text-purple-600 transition-colors uppercase tracking-wider">Further Information</span>
-                                    </label>
-                                    
-                                    {item.enableFurtherInfo && (
-                                        <div className="space-y-2 animate-slide-up">
-                                            <UniversalAnswerBuilder
-                                                key={`further-info-a-${item.id}`}
-                                                showMarks={false}
-                                                blocks={item.furtherInfoBlocks && item.furtherInfoBlocks.length > 0 
-                                                    ? item.furtherInfoBlocks 
-                                                    : (item.furtherInfo ? convertHtmlToAnswerBlocks(item.furtherInfo, "Type your content here...") : [])}
-                                                onChange={(blocks) => {
-                                                    onUpdateItem(item.id, {
-                                                        furtherInfoBlocks: blocks,
-                                                        furtherInfo: convertAnswerBlocksToHtml(blocks)
-                                                    });
-                                                }}
-                                            />
-                                        </div>
-                                    )}
-                                </div>
                             </div>
 
                             {/* Option B Answer */}
@@ -1313,97 +1239,28 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     {(() => {
                                         const marksB = Number(item.marksPerQuestionB ?? item.marksPerQuestion);
                                         const isThreeToSixB = marksB >= 3 && marksB <= 6;
-                                        const isEnabledB = isThreeToSixB ? !!item.enableWriteContentB : item.enableInputAnswerB !== false;
-                                        const isTitleFilledB = !isThreeToSixB || !!(item.answerPromptB && item.answerPromptB.trim());
                                         return (
                                             <div className="space-y-2">
-                                                <div className="flex justify-between items-center pr-1">
-                                                    <label className="flex items-center gap-2 cursor-pointer group">
-                                                        <input 
-                                                            type="checkbox" 
-                                                            className="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
-                                                            checked={isEnabledB}
-                                                            onChange={(e) => onUpdateItem(item.id, isThreeToSixB ? 'enableWriteContentB' : 'enableInputAnswerB', e.target.checked)}
-                                                        />
-                                                        <span className="text-[11px] font-extrabold text-purple-700 pl-0.5">{isThreeToSixB ? 'விடை வடிவம் (B)' : 'Answer Key Content (B)'}</span>
-                                                    </label>
-                                                </div>
-                                                {isEnabledB && (
-                                                    <div className={isThreeToSixB ? 'rounded-xl border border-purple-200 bg-purple-50/40 p-2.5 space-y-2' : ''}>
-                                                        {isThreeToSixB && (
-                                                            <label className="block">
-                                                                <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு <span className="text-red-600">*</span></span>
-                                                                <input
-                                                                    type="text"
-                                                                    value={item.answerPromptB || ''}
-                                                                    onChange={(e) => onUpdateItem(item.id, 'answerPromptB', e.target.value)}
-                                                                    placeholder="விடைத் தலைப்பு"
-                                                                    className="w-full rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-200"
-                                                                />
-                                                            </label>
-                                                        )}
-                                                        <div className={!isTitleFilledB ? 'pointer-events-none opacity-50 select-none' : ''} aria-disabled={!isTitleFilledB}>
-                                                            <div className="hidden">
-                                                            <UniversalAnswerBuilder
-                                                                key={`answer-key-b-${item.id}`}
-                                                                showMarks={true}
-                                                                blocks={getInitialBlocks(item.answerBlocksB, item.answerTextB, item.structuredAnswersB, item.enableInputAnswerB)}
-                                                                onChange={(blocks) => {
-                                                                    if (!isTitleFilledB) return;
-                                                                    onUpdateItem(item.id, {
-                                                                        answerBlocksB: blocks,
-                                                                        enableWriteContentB: true,
-                                                                        answerTextB: convertAnswerBlocksToHtml(blocks)
-                                                                    });
-                                                                }}
+                                                <div className={isThreeToSixB ? 'rounded-xl border border-purple-200 bg-purple-50/40 p-2.5 space-y-2' : ''}>
+                                                    {isThreeToSixB && (
+                                                        <label className="block">
+                                                            <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு</span>
+                                                            <input
+                                                                type="text"
+                                                                value={stripLeadingNbsp(item.answerPromptB || '')}
+                                                                onChange={(e) => onUpdateItem(item.id, 'answerPromptB', e.target.value)}
+                                                                placeholder="விடைத் தலைப்பு"
+                                                                className="w-full rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-200"
                                                             />
-                                                            </div>
-                                                            <div>{renderMobileModeEditor(true, true)}</div>
-                                                        </div>
-                                                    </div>
-                                                )}
+                                                        </label>
+                                                    )}
+                                                    <div>{renderMobileModeEditor(true, true)}</div>
+                                                </div>
                                             </div>
                                         );
                                     })()}
-
-                                    {/* Further Information B */}
-                                    <div className="mt-2 pt-2 border-t border-gray-100">
-                                        <label className="flex items-center gap-2 cursor-pointer group mb-2">
-                                            <input 
-                                                type="checkbox" 
-                                                className="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
-                                                checked={!!item.enableFurtherInfoB}
-                                                onChange={(e) => onUpdateItem(item.id, 'enableFurtherInfoB', e.target.checked)}
-                                            />
-                                            <span className="text-[11px] md:text-xs font-bold text-gray-700 group-hover:text-purple-600 transition-colors uppercase tracking-wider">Further Information (B)</span>
-                                        </label>
-                                        
-                                        {item.enableFurtherInfoB && (
-                                            <div className="space-y-2 animate-slide-up">
-                                                <UniversalAnswerBuilder
-                                                    key={`further-info-b-${item.id}`}
-                                                    showMarks={false}
-                                                    blocks={item.furtherInfoBlocksB && item.furtherInfoBlocksB.length > 0 
-                                                        ? item.furtherInfoBlocksB 
-                                                        : (item.furtherInfoB ? convertHtmlToAnswerBlocks(item.furtherInfoB, "Type your content here...") : [])}
-                                                    onChange={(blocks) => {
-                                                        onUpdateItem(item.id, {
-                                                            furtherInfoBlocksB: blocks,
-                                                            furtherInfoB: convertAnswerBlocksToHtml(blocks)
-                                                        });
-                                                    }}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
                                 </div>
                             )}
-
-                            {/* Final Question Mark display */}
-                            <div className="flex items-center gap-2 text-xs font-bold text-gray-700 mt-2.5 border-t border-slate-100 pt-2 font-sans select-none no-print">
-                                <span>Question Mark :</span>
-                                <span className="text-blue-700 font-extrabold font-mono text-sm">[ {formatMarks(item.marksPerQuestion)} ]</span>
-                            </div>
                         </div>
                     )}
                 </div>

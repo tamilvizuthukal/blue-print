@@ -31,6 +31,32 @@
 .tm-save-dot.is-clean:active { transform: none; }
 .tm-save-dot.is-dirty { color: #fff; background: var(--tm-blue); cursor: pointer; box-shadow: 0 5px 13px #3159e82b; }
 .tm-save-dot.is-saving { color: #fff; background: var(--tm-blue); }
+.tm-local-saved-pill {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.tm-network-bar {
+  width: 100%;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  color: #ffffff;
+  flex-shrink: 0;
+  z-index: 9;
+  letter-spacing: 0.01em;
+}
+.tm-network-bar.is-offline { background: #dc2626; }
+.tm-network-bar.is-online { background: #16a34a; }
+.tm-network-bar.is-slow { background: #ea580c; }
 .tm-screen-content { min-height: 0; flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); scrollbar-width: none; }
 .tm-screen-content::-webkit-scrollbar { display: none; }
 .tm-home-page { min-height: 0; flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }

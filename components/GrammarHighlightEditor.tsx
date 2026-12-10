@@ -5,6 +5,7 @@ import { checkTamilSpelling, addTamilWord, getGrammarRules, getSpellingSuggestio
 import { Sparkles, Check, Plus, AlertCircle, X } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
+import { stripLeadingNbspHtml, stripLeadingNbspText } from '../utils/htmlSanitizer';
 
 // Helper to extract plain text from contentEditable DOM preserving trailing spaces and converting newlines properly
 const getRawTextFromElement = (element: HTMLElement): string => {
@@ -634,10 +635,10 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   // First sync
   useEffect(() => {
     if (editorRef.current) {
-      const cleanInput = DOMPurify.sanitize(value || '', {
+      const cleanInput = stripLeadingNbspHtml(DOMPurify.sanitize(stripLeadingNbspHtml(value || ''), {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
         ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
-      });
+      }));
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
       const rawText = getRawTextFromElement(tempDiv);
@@ -651,10 +652,10 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   // Update editor when value changes externally (and not focused)
   useEffect(() => {
     if (editorRef.current && document.activeElement !== editorRef.current) {
-      const cleanInput = DOMPurify.sanitize(value || '', {
+      const cleanInput = stripLeadingNbspHtml(DOMPurify.sanitize(stripLeadingNbspHtml(value || ''), {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
         ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
-      });
+      }));
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
       const rawText = getRawTextFromElement(tempDiv);
@@ -720,13 +721,13 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     triggerHighlight(rawText, misspelled, false);
 
     // Standard sanitize and pass changes to parent
-    const cleanHTML = DOMPurify.sanitize(rawHTML, {
+    const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(rawHTML, {
       ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
       ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
-    });
+    }));
     
     if (returnPlainText) {
-      onChange(rawText);
+      onChange(stripLeadingNbspText(rawText));
     } else {
       onChange(cleanHTML);
     }

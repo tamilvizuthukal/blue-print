@@ -28,6 +28,11 @@ import type { TeacherWorkspaceNavState } from '../App';
 import UserProfile from './UserProfile';
 import TextbookViewer from './TextbookViewer';
 import { TableRowSkeleton, CardSkeleton } from './LoadingSkeleton';
+import NetworkStatusBanner from './NetworkStatusBanner';
+import {
+    saveBlueprintDraft, clearBlueprintDraft, queuePendingBlueprintSave,
+    flushPendingBlueprintSaves, getBlueprintDraftAsync
+} from '../utils/offlineSync';
 
 interface UserDashboardProps {
     user: User;
@@ -603,19 +608,72 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         const updatedBp = { ...latestBlueprint, ...patch, updatedAt: new Date().toISOString() };
         setIsSaving(true);
         try {
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                throw new TypeError('Offline');
+            }
             await saveBlueprint(updatedBp);
             blueprintRef.current = updatedBp;
             setCurrentBlueprint(updatedBp);
+            clearBlueprintDraft(updatedBp.id);
             const updated = await getAllAccessibleBlueprints(user.id);
             setBlueprints(updated.filter(bp => isBlueprintExamActive(bp, managedExams)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
             Swal.fire("Saved", successMsg, "success");
         } catch (error) {
-            console.error("Save failed:", error);
-            Swal.fire("Error", error instanceof Error ? error.message : "Failed to save blueprint.", "error");
+            const isNetworkErr = (typeof navigator !== 'undefined' && !navigator.onLine)
+                || error instanceof TypeError
+                || /network|fetch|offline|timeout/i.test(error instanceof Error ? error.message : '');
+            if (isNetworkErr) {
+                blueprintRef.current = updatedBp;
+                setCurrentBlueprint(updatedBp);
+                saveBlueprintDraft(updatedBp, user.id);
+                queuePendingBlueprintSave(updatedBp, user.id);
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'info',
+                    title: 'ஆப்லைனில் சேமிக்கப்பட்டது — ஆன்லைன் வந்ததும் தானாக sync ஆகும்',
+                    timer: 2600,
+                    showConfirmButton: false
+                });
+            } else {
+                console.error("Save failed:", error);
+                Swal.fire("Error", error instanceof Error ? error.message : "Failed to save blueprint.", "error");
+            }
         } finally {
             setIsSaving(false);
         }
     };
+
+    // Auto-save local draft (localStorage + IndexedDB) while editing on desktop
+    useEffect(() => {
+        if (!currentBlueprint?.id || view === 'list') return;
+        saveBlueprintDraft(currentBlueprint, user.id);
+    }, [currentBlueprint, view, user.id]);
+
+    // Flush queued offline saves automatically when desktop reconnects
+    useEffect(() => {
+        const runSync = async () => {
+            if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+            const { syncedIds } = await flushPendingBlueprintSaves(user.id);
+            if (syncedIds.length > 0) {
+                const updated = await getAllAccessibleBlueprints(user.id).catch(() => null);
+                if (updated) {
+                    setBlueprints(updated.filter(bp => isBlueprintExamActive(bp, managedExams)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+                }
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'success',
+                    title: `${syncedIds.length} ஆப்லைன் சேமிப்பு sync செய்யப்பட்டது`,
+                    timer: 2400,
+                    showConfirmButton: false
+                });
+            }
+        };
+        void runSync();
+        window.addEventListener('online', runSync);
+        return () => window.removeEventListener('online', runSync);
+    }, [user.id, managedExams]);
 
     const handleSaveToDB = () => saveWithPatch({ isBlueprintSaved: true }, "Blueprint saved successfully!");
     const handleSaveBlueprint = () => saveWithPatch({ isBlueprintSaved: true }, "Blueprint saved successfully!");
@@ -1493,6 +1551,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                         </button>
                     </div>
                 </header>
+
+                <NetworkStatusBanner className="no-print" />
 
                 <div className={`ud-container ${currentBlueprint ? 'ud-container-compact' : ''}`}>
 

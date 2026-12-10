@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Save, RefreshCw, AlertTriangle, CheckCircle2, Clock, Info, X } from 'lucide-react';
+import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { Blueprint, BlueprintItem, QuestionPaperType, SystemSettings, Discourse, Curriculum } from '../types';
 import { getSettings, getDiscourses, getCurriculum, getDB, initDB, filterCurriculumByTerm } from '../services/db';
@@ -48,12 +48,12 @@ export const QuestionEntryForm = ({
         const discId = item[`discourseId${prefix}` as keyof BlueprintItem] as string;
         const struct = item[`structuredAnswers${prefix}` as keyof BlueprintItem] as any[];
         const blocks = item[`answerBlocks${prefix}` as keyof BlueprintItem] as any[];
-        const hasText = !!text && (/<img\b/i.test(text) || text.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim() !== '');
+        const hasText = !!text && (/<img\b/i.test(text) || text.replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim() !== '');
         const hasStructuredAnswers = !!struct?.some(v => !!v?.answer?.trim());
         const hasAnswerBlocks = !!blocks?.some(block =>
             !!block?.imageUrl ||
             !!block?.tableRows?.some((row: unknown[]) => row.some(cell => String(cell ?? '').trim())) ||
-            !!block?.content?.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim()
+            !!block?.content?.replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim()
         );
 
         // Older records can have valid answer content while their enable flags
@@ -86,7 +86,7 @@ export const QuestionEntryForm = ({
     const isTextEmpty = (html?: string) => {
         if (!html) return true;
         if (html.includes('<img')) return false;
-        const clean = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+        const clean = html.replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim();
         return clean === '';
     };
 
@@ -265,35 +265,6 @@ export const QuestionEntryForm = ({
 
     return (
         <div className="bg-white p-3 lg:p-3 rounded-xl shadow-sm mt-2 relative">
-            {/* ── Time Validation Alert (Floating Top-Right) ── */}
-            <div className={`fixed top-14 right-4 z-[60] transition-all duration-500 transform ${isTimeInvalid ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'}`}>
-                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl shadow-lg border backdrop-blur-md ${totalTime > 90 ? 'bg-rose-50/95 border-rose-200 text-rose-700' : 'bg-amber-50/95 border-amber-200 text-amber-700'}`}>
-                    <div className={`p-1 rounded-full ${totalTime > 90 ? 'bg-rose-100' : 'bg-amber-100'}`}>
-                        <Clock size={13} className="animate-pulse" />
-                    </div>
-                    <div className="flex flex-col">
-                        <span className="text-[10px] font-black uppercase tracking-wider leading-none">Time Limit: 90 Min</span>
-                        <span className="text-xs font-bold leading-tight">
-                            Current: {totalTime} Min 
-                            ({totalTime > 90 ? `+${totalTime - 90}` : `-${90 - totalTime}`})
-                        </span>
-                    </div>
-                    <AlertTriangle size={14} className="ml-0.5 opacity-80" />
-                </div>
-            </div>
-
-            {/* ── Time Success Alert (Briefly show when perfect) ── */}
-            {!isTimeInvalid && totalTime === 90 && (
-                 <div className="fixed top-14 right-4 z-[60] animate-bounce-in">
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl shadow-lg border border-emerald-200 bg-emerald-50/95 text-emerald-700 backdrop-blur-md">
-                        <div className="p-1 rounded-full bg-emerald-100 text-emerald-600">
-                            <CheckCircle2 size={13} />
-                        </div>
-                        <span className="text-xs font-bold uppercase tracking-wide">Perfect 90 Minutes</span>
-                    </div>
-                 </div>
-            )}
-
             {isReadyToSave && (
                 <button
                     onClick={handleSave}
@@ -324,69 +295,49 @@ export const QuestionEntryForm = ({
                 </button>
             )}
 
-            {/* Unified Confirmation Status Banner (Question Paper & Answer Key) */}
+            {/* Compact Confirmation Action Bar */}
             {(() => {
                 const isUnifiedConfirmed = !!(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed);
                 const unifiedValidationErrors = [...questionValidationErrors, ...answerValidationErrors];
                 const isUnifiedConfirmable = unifiedValidationErrors.length === 0;
                 const handleConfirm = onConfirmQuestions || onConfirmAnswerKey;
+                const completedCount = blueprint.items.filter(item => isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true))).length;
+
+                if (!isUnifiedConfirmed && !isUnifiedConfirmable) {
+                    return null;
+                }
 
                 return (
-                    <div className="mb-2.5 p-1.5 rounded-xl border transition-all no-print bg-white shadow-sm">
-                        {isUnifiedConfirmed ? (
-                            <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 px-3 py-2 rounded-lg text-emerald-800">
-                                <div className="flex items-center gap-2">
-                                    <CheckCircle2 className="text-emerald-500 shrink-0" size={18} />
-                                    <h4 className="font-bold text-xs md:text-sm">Question Paper &amp; Answer Key Confirmed</h4>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isUnifiedConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                                <div className="flex items-start gap-2.5">
-                                    {isUnifiedConfirmable ? (
-                                        <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
-                                    ) : (
-                                        <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
-                                    )}
-                                    <div>
-                                        <h4 className="font-bold text-xs md:text-sm">
-                                            {isUnifiedConfirmable
-                                                ? 'Question Paper & Answer Key Ready to Confirm'
-                                                : 'Question Paper & Answer Key Pending Confirmation'
-                                            }
-                                        </h4>
-                                        {unifiedValidationErrors.length > 0 && (
-                                            <ul className="text-xs list-disc list-inside mt-0.5 space-y-0.5 opacity-90">
-                                                {unifiedValidationErrors.map((err, idx) => (
-                                                    <li key={idx}>{err}</li>
-                                                ))}
-                                            </ul>
-                                        )}
-                                    </div>
-                                </div>
-                                {isUnifiedConfirmable && handleConfirm && (
-                                    <button
-                                        onClick={async () => {
-                                            const res = await Swal.fire({
-                                                title: 'Are you sure?',
-                                                text: 'Once confirmed, both the Question Paper and Answer Key will be marked as confirmed. Do you want to proceed?',
-                                                icon: 'warning',
-                                                showCancelButton: true,
-                                                confirmButtonColor: '#2563eb',
-                                                cancelButtonColor: '#64748b',
-                                                confirmButtonText: 'Yes, Confirm',
-                                                cancelButtonText: 'Cancel'
-                                            });
-                                            if (res.isConfirmed) {
-                                                handleConfirm();
-                                            }
-                                        }}
-                                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all shadow-md shadow-blue-100 flex items-center gap-1.5 shrink-0 self-start md:self-center cursor-pointer border-0"
-                                    >
-                                        <CheckCircle2 size={14} /> Confirm Question Paper &amp; Answer Key
-                                    </button>
-                                )}
-                            </div>
+                    <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 no-print">
+                        <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                            <CheckCircle2 className={isUnifiedConfirmed ? 'text-emerald-600 shrink-0' : 'text-blue-600 shrink-0'} size={16} />
+                            <span>
+                                {isUnifiedConfirmed
+                                    ? 'Question Paper & Answer Key Confirmed'
+                                    : `${completedCount}/${blueprint.items.length} வினாக்கள் முடிந்தது — உறுதி செய்யத் தயார்`}
+                            </span>
+                        </div>
+                        {!isUnifiedConfirmed && isUnifiedConfirmable && handleConfirm && (
+                            <button
+                                onClick={async () => {
+                                    const res = await Swal.fire({
+                                        title: 'Are you sure?',
+                                        text: 'Once confirmed, both the Question Paper and Answer Key will be marked as confirmed. Do you want to proceed?',
+                                        icon: 'warning',
+                                        showCancelButton: true,
+                                        confirmButtonColor: '#2563eb',
+                                        cancelButtonColor: '#64748b',
+                                        confirmButtonText: 'Yes, Confirm',
+                                        cancelButtonText: 'Cancel'
+                                    });
+                                    if (res.isConfirmed) {
+                                        handleConfirm();
+                                    }
+                                }}
+                                className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3.5 py-2 rounded-lg transition-all flex items-center gap-1.5 shrink-0 cursor-pointer border-0"
+                            >
+                                <CheckCircle2 size={14} /> Confirm Q &amp; A
+                            </button>
                         )}
                     </div>
                 );
@@ -539,6 +490,42 @@ export const QuestionEntryForm = ({
                             </div>
                         </div>
                         <div className="animate-fade-in">{renderQuestionRow(activeItem)}</div>
+                        {(() => {
+                            const currentIndex = sortedItems.findIndex(it => it.id === activeItem.id);
+                            const prevItem = currentIndex > 0 ? sortedItems[currentIndex - 1] : null;
+                            const nextItem = currentIndex >= 0 && currentIndex < sortedItems.length - 1 ? sortedItems[currentIndex + 1] : null;
+                            if (!prevItem && !nextItem) return null;
+                            return (
+                                <div className="flex items-center justify-between gap-3 pt-2 no-print">
+                                    <button
+                                        type="button"
+                                        disabled={!prevItem}
+                                        onClick={() => {
+                                            if (!prevItem) return;
+                                            setActiveMark(prevItem.marksPerQuestion);
+                                            setActiveQuestionId(prevItem.id);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    >
+                                        <ChevronLeft size={15} />
+                                        <span>முந்தைய வினா {prevItem ? (questionNumbersMap.get(prevItem.id) || '') : ''}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={!nextItem}
+                                        onClick={() => {
+                                            if (!nextItem) return;
+                                            setActiveMark(nextItem.marksPerQuestion);
+                                            setActiveQuestionId(nextItem.id);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer border-0"
+                                    >
+                                        <span>அடுத்த வினா {nextItem ? (questionNumbersMap.get(nextItem.id) || '') : ''}</span>
+                                        <ChevronRight size={15} />
+                                    </button>
+                                </div>
+                            );
+                        })()}
                     </main>
                 </div>
             ) : collapseQuestionTabs && activeItem ? (

@@ -34,10 +34,113 @@ import { WeightageConfigView } from './WeightageConfigView';
 import UserProfile from './UserProfile';
 import TextbookViewer from './TextbookViewer';
 import { useExport } from '../hooks/useExport';
+import { idbPutRecord, idbDeleteRecord } from '../utils/offlineIdb';
 import './TeacherMobileApp.css';
 
 type Screen = 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'share' | 'profile' | 'textbook';
 type SpellTarget = 'question' | 'answer';
+type NetworkStatus = 'offline' | 'online-recovered' | 'slow' | 'fast';
+
+interface BlueprintDraftRecord {
+  blueprint: Blueprint;
+  updatedAt: string;
+  serverUpdatedAt?: string;
+}
+
+const bpDraftKey = (userId: string, bpId: string) => `bp_draft_${userId}_${bpId}`;
+const bpPendingSyncKey = (userId: string) => `bp_pending_sync_${userId}`;
+
+function readBlueprintDraft(userId: string, bpId: string): BlueprintDraftRecord | null {
+  try {
+    const raw = localStorage.getItem(bpDraftKey(userId, bpId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BlueprintDraftRecord;
+    return parsed?.blueprint ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBlueprintDraft(userId: string, bp: Blueprint, serverUpdatedAt?: string): void {
+  const record: BlueprintDraftRecord = {
+    blueprint: bp,
+    updatedAt: bp.updatedAt || new Date().toISOString(),
+    serverUpdatedAt
+  };
+  void idbPutRecord('drafts', { id: bpDraftKey(userId, bp.id), ...record });
+  try {
+    localStorage.setItem(bpDraftKey(userId, bp.id), JSON.stringify(record));
+  } catch {
+    // IndexedDB holds large drafts even if localStorage quota is exceeded
+  }
+}
+
+function clearBlueprintDraft(userId: string, bpId: string): void {
+  void idbDeleteRecord('drafts', bpDraftKey(userId, bpId));
+  try {
+    localStorage.removeItem(bpDraftKey(userId, bpId));
+  } catch {}
+}
+
+function readPendingSyncMap(userId: string): Record<string, Blueprint> {
+  try {
+    const raw = localStorage.getItem(bpPendingSyncKey(userId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function queuePendingSyncBlueprint(userId: string, bp: Blueprint): void {
+  try {
+    const map = readPendingSyncMap(userId);
+    map[bp.id] = bp;
+    localStorage.setItem(bpPendingSyncKey(userId), JSON.stringify(map));
+  } catch {}
+}
+
+function removePendingSyncBlueprint(userId: string, bpId: string): void {
+  try {
+    const map = readPendingSyncMap(userId);
+    if (!(bpId in map)) return;
+    delete map[bpId];
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(bpPendingSyncKey(userId));
+    } else {
+      localStorage.setItem(bpPendingSyncKey(userId), JSON.stringify(map));
+    }
+  } catch {}
+}
+
+function isNetworkFailure(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (error instanceof TypeError) return true;
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error || '').toLowerCase();
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network error') ||
+    msg.includes('load failed') ||
+    msg.includes('offline')
+  );
+}
+
+function getConnectionQuality(): 'slow' | 'fast' {
+  if (typeof navigator === 'undefined') return 'fast';
+  const nav = navigator as Navigator & {
+    connection?: { effectiveType?: string; rtt?: number; downlink?: number };
+    mozConnection?: { effectiveType?: string; rtt?: number; downlink?: number };
+    webkitConnection?: { effectiveType?: string; rtt?: number; downlink?: number };
+  };
+  const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+  if (!conn) return 'fast';
+  if (conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g') return 'slow';
+  if (typeof conn.rtt === 'number' && conn.rtt > 600) return 'slow';
+  if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 0.4) return 'slow';
+  return 'fast';
+}
 let lastRichEditorSelection: { element: HTMLDivElement; range: Range; target?: SpellTarget } | null = null;
 
 function insertTextAtSavedCursor(target: SpellTarget, text: string): boolean {
@@ -80,7 +183,17 @@ const fitTextareaToContent = (textarea: HTMLTextAreaElement) => {
   textarea.style.height = `${textarea.scrollHeight + borders}px`;
 };
 const htmlEscape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const stripHtml = (value?: string) => (value || '').replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').trim();
+const stripLeadingNbsp = (value?: string): string => {
+  if (!value) return '';
+  let result = value.replace(/^(?:\s|&amp;nbsp;|&nbsp;|\u00a0)+/gi, '');
+  let prev: string;
+  do {
+    prev = result;
+    result = result.replace(/^((?:<(?:p|div|span|strong|em|b|i|u)\b[^>]*>\s*)+)(?:&amp;nbsp;|&nbsp;|\u00a0|\s)+/gi, '$1');
+  } while (result !== prev);
+  return result;
+};
+const stripHtml = (value?: string) => (value || '').replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').replace(/&amp;/gi, '&').trim();
 const replaceFirstHtmlText = (html: string, original: string, replacement: string): string | null => {
   if (!original) return null;
   const container = document.createElement('div');
@@ -407,6 +520,16 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const [discourses, setDiscourses] = useState<Discourse[]>([]);
   const [blueprint, setBlueprint] = useState<Blueprint | null>(null);
   const savedBlueprintSnapshot = useRef<string | null>(null);
+  const serverUpdatedAtRef = useRef<string | undefined>(undefined);
+  const blueprintRef = useRef<Blueprint | null>(null);
+  const hasUnsavedChangesRef = useRef(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => Object.keys(readPendingSyncMap(user.id)).length);
+  const [networkStatus, setNetworkStatus] = useState<NetworkStatus>(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
+    return getConnectionQuality();
+  });
+  const onlineRecoverTimerRef = useRef<number | null>(null);
+  const syncingPendingRef = useRef(false);
   const mobileRootRef = useRef<HTMLDivElement>(null);
   const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
   const [shareableUsers, setShareableUsers] = useState<User[]>([]);
@@ -509,6 +632,115 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
   const currentPaperType = useMemo(() => paperTypes.find(p => p.id === blueprint?.questionPaperTypeId), [paperTypes, blueprint?.questionPaperTypeId]);
   const hasUnsavedChanges = blueprint !== null && JSON.stringify(blueprint) !== savedBlueprintSnapshot.current;
+  blueprintRef.current = blueprint;
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
+
+  useEffect(() => {
+    if (!blueprint || !hasUnsavedChanges) return;
+    writeBlueprintDraft(user.id, blueprint, serverUpdatedAtRef.current);
+  }, [blueprint, hasUnsavedChanges, user.id]);
+
+  const flushPendingSync = useCallback(async () => {
+    if (syncingPendingRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const pendingMap = readPendingSyncMap(user.id);
+    const pendingList = Object.values(pendingMap);
+    if (pendingList.length === 0) {
+      setPendingSyncCount(0);
+      return;
+    }
+    syncingPendingRef.current = true;
+    let syncedCount = 0;
+    try {
+      for (const pendingBp of pendingList) {
+        try {
+          await saveBlueprint(pendingBp);
+          removePendingSyncBlueprint(user.id, pendingBp.id);
+          clearBlueprintDraft(user.id, pendingBp.id);
+          syncedCount += 1;
+          setBlueprints(old => old.map(bp => bp.id === pendingBp.id ? pendingBp : bp));
+          if (blueprintRef.current?.id === pendingBp.id) {
+            const currentTs = Date.parse(blueprintRef.current.updatedAt || '') || 0;
+            const pendingTs = Date.parse(pendingBp.updatedAt || '') || 0;
+            if (currentTs <= pendingTs) {
+              savedBlueprintSnapshot.current = JSON.stringify(pendingBp);
+              serverUpdatedAtRef.current = pendingBp.updatedAt;
+              setBlueprint(pendingBp);
+            }
+          }
+        } catch (err) {
+          if (isNetworkFailure(err)) break;
+        }
+      }
+      setPendingSyncCount(Object.keys(readPendingSyncMap(user.id)).length);
+      if (syncedCount > 0) {
+        await Swal.fire({
+          toast: true,
+          position: 'top',
+          title: 'இணையம் இணைக்கப்பட்டது — மாற்றங்கள் சேமிக்கப்பட்டன',
+          icon: 'success',
+          timer: 2000,
+          showConfirmButton: false
+        });
+      }
+    } finally {
+      syncingPendingRef.current = false;
+    }
+  }, [user.id]);
+
+  useEffect(() => {
+    setPendingSyncCount(Object.keys(readPendingSyncMap(user.id)).length);
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void flushPendingSync();
+    }
+    const nav = navigator as Navigator & {
+      connection?: { addEventListener?: (t: string, cb: () => void) => void; removeEventListener?: (t: string, cb: () => void) => void };
+      mozConnection?: { addEventListener?: (t: string, cb: () => void) => void; removeEventListener?: (t: string, cb: () => void) => void };
+      webkitConnection?: { addEventListener?: (t: string, cb: () => void) => void; removeEventListener?: (t: string, cb: () => void) => void };
+    };
+    const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+
+    const handleOffline = () => {
+      if (onlineRecoverTimerRef.current) {
+        window.clearTimeout(onlineRecoverTimerRef.current);
+        onlineRecoverTimerRef.current = null;
+      }
+      setNetworkStatus('offline');
+    };
+    const handleOnline = () => {
+      if (onlineRecoverTimerRef.current) {
+        window.clearTimeout(onlineRecoverTimerRef.current);
+      }
+      setNetworkStatus('online-recovered');
+      onlineRecoverTimerRef.current = window.setTimeout(() => {
+        onlineRecoverTimerRef.current = null;
+        setNetworkStatus(getConnectionQuality());
+      }, 3000);
+      void flushPendingSync();
+    };
+    const handleConnectionChange = () => {
+      if (!navigator.onLine) {
+        setNetworkStatus('offline');
+        return;
+      }
+      if (onlineRecoverTimerRef.current === null) {
+        setNetworkStatus(getConnectionQuality());
+      }
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    conn?.addEventListener?.('change', handleConnectionChange);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+      conn?.removeEventListener?.('change', handleConnectionChange);
+      if (onlineRecoverTimerRef.current) {
+        window.clearTimeout(onlineRecoverTimerRef.current);
+        onlineRecoverTimerRef.current = null;
+      }
+    };
+  }, [user.id, flushPendingSync]);
   const sortedItems = useMemo(() => blueprint ? sortBlueprintItems(blueprint.items, curriculum, currentPaperType) : [], [blueprint, curriculum, currentPaperType]);
   const activeItem = useMemo(() => sortedItems.find(item => item.id === activeQuestionId) || sortedItems[0] || null, [sortedItems, activeQuestionId]);
   const activeQuestionIndex = activeItem ? sortedItems.findIndex(item => item.id === activeItem.id) : -1;
@@ -561,9 +793,30 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   }, [blueprints, search]);
 
   const openExam = async (listItem: Blueprint, targetScreen: Screen = 'exam-home') => {
+    if (blueprintRef.current?.id === listItem.id && hasUnsavedChangesRef.current) {
+      const safeTargetScreen = targetScreen === 'analysis' && !(blueprintRef.current.isWeightageConfigured || blueprintRef.current.isConfirmed)
+        ? 'exam-home'
+        : targetScreen;
+      setScreen(safeTargetScreen);
+      onWorkspaceNavChange?.({ blueprintId: blueprintRef.current.id, screen: safeTargetScreen });
+      return;
+    }
     setLoadingBlueprint(true);
     try {
-      const full = await getBlueprintById(listItem.id);
+      let full: Blueprint | undefined;
+      let loadedFromOfflineCache = false;
+      try {
+        full = await getBlueprintById(listItem.id);
+      } catch (fetchErr) {
+        const pendingFallback = readPendingSyncMap(user.id)[listItem.id];
+        const draftFallback = readBlueprintDraft(user.id, listItem.id)?.blueprint;
+        if (isNetworkFailure(fetchErr) && (pendingFallback || draftFallback)) {
+          full = pendingFallback || draftFallback;
+          loadedFromOfflineCache = true;
+        } else {
+          throw fetchErr;
+        }
+      }
       if (!full) throw new Error('இந்தத் தேர்வைத் திறக்க முடியவில்லை.');
       const cur = curriculums.find(c => c.classLevel === full.classLevel && c.subject === full.subject) || null;
       let filtered = cur;
@@ -598,19 +851,37 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         return normalized;
       });
       const prepared = { ...full, items: preparedItems };
-      savedBlueprintSnapshot.current = JSON.stringify(prepared);
-      setBlueprint(prepared);
+      const preparedSnapshot = JSON.stringify(prepared);
+      serverUpdatedAtRef.current = loadedFromOfflineCache ? undefined : prepared.updatedAt;
+      savedBlueprintSnapshot.current = loadedFromOfflineCache ? null : preparedSnapshot;
+
+      const draftRecord = readBlueprintDraft(user.id, prepared.id);
+      const pendingRecord = readPendingSyncMap(user.id)[prepared.id];
+      const serverTs = loadedFromOfflineCache ? 0 : (Date.parse(prepared.updatedAt || '') || 0);
+      const draftTs = draftRecord ? (Date.parse(draftRecord.updatedAt || draftRecord.blueprint?.updatedAt || '') || 0) : 0;
+      const pendingTs = pendingRecord ? (Date.parse(pendingRecord.updatedAt || '') || 0) : 0;
+
+      let activeBlueprint = prepared;
+      if (!loadedFromOfflineCache) {
+        if (pendingRecord && pendingTs >= draftTs && (pendingTs > serverTs || (pendingTs === serverTs && JSON.stringify(pendingRecord) !== preparedSnapshot))) {
+          activeBlueprint = pendingRecord;
+        } else if (draftRecord && (draftTs > serverTs || (draftTs === serverTs && JSON.stringify(draftRecord.blueprint) !== preparedSnapshot))) {
+          activeBlueprint = draftRecord.blueprint;
+        }
+      }
+
+      setBlueprint(activeBlueprint);
       setCurriculum(filtered);
-      const orderedItems = sortBlueprintItems(prepared.items, filtered, paperTypes.find(p => p.id === prepared.questionPaperTypeId));
+      const orderedItems = sortBlueprintItems(activeBlueprint.items, filtered, paperTypes.find(p => p.id === activeBlueprint.questionPaperTypeId));
       let savedLastId = '';
-      try { savedLastId = localStorage.getItem(`tm-last-q-${prepared.id}`) || ''; } catch {}
+      try { savedLastId = localStorage.getItem(`tm-last-q-${activeBlueprint.id}`) || ''; } catch {}
       const restoredId = orderedItems.some(i => i.id === savedLastId) ? savedLastId : (orderedItems[0]?.id || '');
-      const safeTargetScreen = targetScreen === 'analysis' && !(prepared.isWeightageConfigured || prepared.isConfirmed)
+      const safeTargetScreen = targetScreen === 'analysis' && !(activeBlueprint.isWeightageConfigured || activeBlueprint.isConfirmed)
         ? 'exam-home'
         : targetScreen;
       setActiveQuestionId(restoredId);
       setScreen(safeTargetScreen);
-      onWorkspaceNavChange?.({ blueprintId: prepared.id, screen: safeTargetScreen });
+      onWorkspaceNavChange?.({ blueprintId: activeBlueprint.id, screen: safeTargetScreen });
       setSpellIssues([]);
     } catch (error) {
       await Swal.fire({ title: 'தேர்வைத் திறக்க முடியவில்லை', text: error instanceof Error ? error.message : 'தரவுத் தொடர்பைச் சரிபார்க்கவும்.', icon: 'error', confirmButtonText: 'சரி' });
@@ -678,6 +949,39 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     }) : previous);
   }, [curriculum]);
 
+  const persistBlueprintToServerOrQueue = useCallback(async (toSave: Blueprint): Promise<'saved' | 'queued'> => {
+    const queueLocally = () => {
+      queuePendingSyncBlueprint(user.id, toSave);
+      writeBlueprintDraft(user.id, toSave, serverUpdatedAtRef.current);
+      setPendingSyncCount(Object.keys(readPendingSyncMap(user.id)).length);
+      setBlueprint(toSave);
+      setBlueprints(old => old.map(bp => bp.id === toSave.id ? toSave : bp));
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      queueLocally();
+      return 'queued';
+    }
+
+    try {
+      await saveBlueprint(toSave);
+      savedBlueprintSnapshot.current = JSON.stringify(toSave);
+      serverUpdatedAtRef.current = toSave.updatedAt;
+      clearBlueprintDraft(user.id, toSave.id);
+      removePendingSyncBlueprint(user.id, toSave.id);
+      setPendingSyncCount(Object.keys(readPendingSyncMap(user.id)).length);
+      setBlueprint(toSave);
+      setBlueprints(old => old.map(bp => bp.id === toSave.id ? toSave : bp));
+      return 'saved';
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        queueLocally();
+        return 'queued';
+      }
+      throw error;
+    }
+  }, [user.id]);
+
   const saveCurrent = useCallback(async (showToast = true) => {
     if (!blueprint) return;
     if (screen === 'questions') {
@@ -706,18 +1010,21 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     };
     setSaving(true);
     try {
-      await saveBlueprint(toSave);
-      savedBlueprintSnapshot.current = JSON.stringify(toSave);
-      setBlueprint(toSave);
-      setBlueprints(old => old.map(bp => bp.id === toSave.id ? toSave : bp));
-      if (showToast) await Swal.fire({ toast: true, position: 'top', title: 'சேமிக்கப்பட்டது', icon: 'success', timer: 1300, showConfirmButton: false });
+      const status = await persistBlueprintToServerOrQueue(toSave);
+      if (showToast) {
+        if (status === 'queued') {
+          await Swal.fire({ toast: true, position: 'top', title: 'உள்ளூரில் சேமிக்கப்பட்டது — இணையம் வந்ததும் ஒத்திசைக்கப்படும்', icon: 'info', timer: 2200, showConfirmButton: false });
+        } else {
+          await Swal.fire({ toast: true, position: 'top', title: 'சேமிக்கப்பட்டது', icon: 'success', timer: 1300, showConfirmButton: false });
+        }
+      }
     } catch (error) {
       await Swal.fire({ title: 'சேமிக்க முடியவில்லை', text: error instanceof Error ? error.message : 'பிறகு முயற்சிக்கவும்.', icon: 'error', confirmButtonText: 'சரி' });
       throw error;
     } finally {
       setSaving(false);
     }
-  }, [blueprint, screen, sortedItems, activeItem]);
+  }, [blueprint, screen, sortedItems, activeItem, persistBlueprintToServerOrQueue]);
 
   const saveWeightages = async (weightages: UnitWeightage[], shouldRegenerate: boolean) => {
     if (!blueprint) return;
@@ -775,11 +1082,12 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     };
     setSaving(true);
     try {
-      await saveBlueprint(nextBp);
-      savedBlueprintSnapshot.current = JSON.stringify(nextBp);
-      setBlueprint(nextBp);
-      setBlueprints(old => old.map(bp => bp.id === nextBp.id ? nextBp : bp));
-      await Swal.fire({ toast: true, position: 'top', title: 'வெய்டேஜ் சேமிக்கப்பட்டது', icon: 'success', timer: 1300, showConfirmButton: false });
+      const status = await persistBlueprintToServerOrQueue(nextBp);
+      if (status === 'queued') {
+        await Swal.fire({ toast: true, position: 'top', title: 'வெய்டேஜ் உள்ளூரில் சேமிக்கப்பட்டது — இணையம் வந்ததும் ஒத்திசைக்கப்படும்', icon: 'info', timer: 2200, showConfirmButton: false });
+      } else {
+        await Swal.fire({ toast: true, position: 'top', title: 'வெய்டேஜ் சேமிக்கப்பட்டது', icon: 'success', timer: 1300, showConfirmButton: false });
+      }
       setScreen('blueprint');
     } catch (error) {
       await Swal.fire({ title: 'சேமிக்க முடியவில்லை', text: error instanceof Error ? error.message : 'மீண்டும் முயற்சிக்கவும்.', icon: 'error' });
@@ -803,7 +1111,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       const db = getDB() || await initDB();
       const rawItems = generateBlueprintTemplate(db, curriculum, blueprint.examTerm, blueprint.questionPaperTypeId, blueprint.weightages);
       const nextItems = ensureBlueprintItemsHaveQNo(rawItems, curriculum, currentPaperType);
-      const nextBp: Blueprint = { ...blueprint, items: nextItems, isConfirmed: false, isBlueprintSaved: false };
+      const nextBp: Blueprint = { ...blueprint, items: nextItems, isConfirmed: false, isBlueprintSaved: false, updatedAt: new Date().toISOString() };
       setBlueprint(nextBp);
       await Swal.fire({ toast: true, position: 'top', title: 'புதிய காம்பிநேஷன் உருவாக்கப்பட்டது', icon: 'success', timer: 1300, showConfirmButton: false });
     } catch (error) {
@@ -813,14 +1121,16 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
   const confirmBlueprint = async () => {
     if (!blueprint) return;
-    const approved = { ...blueprint, isConfirmed: true, isBlueprintSaved: true, isWeightageConfigured: true };
+    const approved = { ...blueprint, isConfirmed: true, isBlueprintSaved: true, isWeightageConfigured: true, updatedAt: new Date().toISOString() };
     setBlueprint(approved);
     setSaving(true);
     try {
-      await saveBlueprint(approved);
-      savedBlueprintSnapshot.current = JSON.stringify(approved);
-      setBlueprints(old => old.map(bp => bp.id === approved.id ? approved : bp));
-      await Swal.fire({ title: 'Blueprint உறுதி செய்யப்பட்டது', icon: 'success', confirmButtonText: 'சரி' });
+      const status = await persistBlueprintToServerOrQueue(approved);
+      if (status === 'queued') {
+        await Swal.fire({ toast: true, position: 'top', title: 'Blueprint உள்ளூரில் சேமிக்கப்பட்டது — இணையம் வந்ததும் ஒத்திசைக்கப்படும்', icon: 'info', timer: 2200, showConfirmButton: false });
+      } else {
+        await Swal.fire({ title: 'Blueprint உறுதி செய்யப்பட்டது', icon: 'success', confirmButtonText: 'சரி' });
+      }
     } catch (error) {
       await Swal.fire({ title: 'சேமிக்க முடியவில்லை', text: error instanceof Error ? error.message : 'மீண்டும் முயற்சிக்கவும்.', icon: 'error' });
     } finally { setSaving(false); }
@@ -830,14 +1140,16 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     if (!blueprint || completedCount !== blueprint.items.length) return;
     const result = await Swal.fire({ title: 'வினாக்களையும் விடைகளையும் உறுதி செய்யவா?', text: 'உறுதி செய்த பிறகும் மாற்றங்களைச் செய்து மீண்டும் சேமிக்கலாம்.', icon: 'question', showCancelButton: true, confirmButtonText: 'உறுதி செய்', cancelButtonText: 'திரும்பு' });
     if (!result.isConfirmed) return;
-    const next = { ...blueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true, isQuestionsSaved: true };
+    const next = { ...blueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true, isQuestionsSaved: true, updatedAt: new Date().toISOString() };
     setBlueprint(next);
     setSaving(true);
     try {
-      await saveBlueprint(next);
-      savedBlueprintSnapshot.current = JSON.stringify(next);
-      setBlueprints(old => old.map(bp => bp.id === next.id ? next : bp));
-      await Swal.fire({ title: 'வினா மற்றும் விடைகள் உறுதி செய்யப்பட்டன', icon: 'success', confirmButtonText: 'சரி' });
+      const status = await persistBlueprintToServerOrQueue(next);
+      if (status === 'queued') {
+        await Swal.fire({ toast: true, position: 'top', title: 'உள்ளூரில் சேமிக்கப்பட்டது — இணையம் வந்ததும் ஒத்திசைக்கப்படும்', icon: 'info', timer: 2200, showConfirmButton: false });
+      } else {
+        await Swal.fire({ title: 'வினா மற்றும் விடைகள் உறுதி செய்யப்பட்டன', icon: 'success', confirmButtonText: 'சரி' });
+      }
     } catch (error) {
       await Swal.fire({ title: 'உறுதிப்படுத்த முடியவில்லை', text: error instanceof Error ? error.message : 'மீண்டும் முயற்சிக்கவும்.', icon: 'error' });
     } finally { setSaving(false); }
@@ -1447,8 +1759,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const blocks = optionB ? activeItem.questionBlocksB : activeItem.questionBlocks;
     const block = blocks?.find((entry: any) => entry.type === mode) || emptyContentBlock(mode);
     const questionText = optionB ? activeItem.questionTextB : activeItem.questionText;
-    const prompt = optionB ? activeItem.questionPromptB ?? stripHtml(questionText) : activeItem.questionPrompt ?? stripHtml(questionText);
-    const ready = optionB ? questionMetaBReady : questionMetaReady;
+    const prompt = stripLeadingNbsp(optionB ? activeItem.questionPromptB ?? stripHtml(questionText) : activeItem.questionPrompt ?? stripHtml(questionText));
+    const ready = true;
     const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
     const time = optionB ? activeItem.timeB : activeItem.time;
     const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
@@ -1466,7 +1778,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
     if (isSR1(format)) {
       return <div className="tm-question-pattern-content">
-        <MCQEditor item={activeItem} optionB={optionB} kind="single" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'single', optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
+        <MCQEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-mcq-single`} item={activeItem} optionB={optionB} kind="single" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'single', optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
     if (isSR2(format)) {
@@ -1475,8 +1787,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         : 'match_pairs';
       return <div className="tm-question-pattern-content">
         {pattern === 'match_pairs'
-          ? <MatchEditor item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
-          : <MCQEditor item={activeItem} optionB={optionB} kind="multi" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'multi', optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>}
+          ? <MatchEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-match`} item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
+          : <MCQEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-mcq-multi`} item={activeItem} optionB={optionB} kind="multi" disabled={!ready} onChange={mc => updateMC(activeItem, mc, 'multi', optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>}
       </div>;
     }
 
@@ -1489,10 +1801,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         <ContentModeSelector title="வினா அமைப்பு" hidden={!SHOW_QUESTION_MODE_SELECTOR} value={mode} disabled={!ready} onChange={next => setQuestionTextMode(optionB, next)}/>
         <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-question`} pasteTarget="question" listIconsOnly enableTableAndImage value={prompt || ''} disabled={!ready} placeholder={optionB ? 'வினா B-ஐ எழுதவும்…' : 'வினாவை இங்கே உள்ளிடவும்…'} onChange={value => setQuestionText(optionB, value)} onCheck={Number(marks) > 2 ? () => void runSpelling('question') : undefined} checkBusy={spellBusy && spellTarget === 'question'} onCopy={() => void copyText(questionText || '')} onPaste={() => void pasteText('question')}/></div>
         {renderReviewSuggestions(optionB ? 'questionTextB' : 'questionText')}
-        {!ready && <p className="tm-meta-hint">வினா உரையைத் திறக்க முதலில் {missingFields || 'தேவையான விவரங்களை'} நிரப்பவும்.</p>}
-        <StructuredItemsEditor mode={mode} block={block} disabled={!ready} onChange={next => updateQuestionBlock(optionB, next)}/>
+        <StructuredItemsEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-q-items-${mode}`} mode={mode} block={block} disabled={!ready} onChange={next => updateQuestionBlock(optionB, next)}/>
       </> : <>
-        {!ready && <p className="tm-meta-hint">முதலில் {missingFields || 'தேவையான விவரங்களை'} நிரப்பவும்.</p>}
         <StructuredQuestionEditor
           key={`${activeItem.id}-${optionB ? 'b' : 'a'}-${layout}`}
           item={optionB ? { ...activeItem, questionContent: activeItem.questionContentB, questionText: activeItem.questionTextB } : activeItem}
@@ -1525,13 +1835,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         block.listStyle = 'none';
       }
     }
-    const ready = optionB ? questionMetaBReady : questionMetaReady;
     const answerMarks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
-    const format = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
-    const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
-    const answerTitleText = (optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '';
-    const requiresAnswerTitle = !isSR1(format) && !discourseId;
-    const answerInputReady = ready && (!requiresAnswerTitle || answerTitleText.trim().length > 0);
+    const answerInputReady = true;
     const answerCopyText = optionB ? currentAnswerTextB : currentAnswerText;
     const onAnswerCheck = Number(answerMarks) > 2 ? () => void runSpelling('answer') : undefined;
     const answerCheckBusy = spellBusy && spellTarget === 'answer';
@@ -1551,7 +1856,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
             <div key={pBlock.id || pIdx} className="tm-paragraph-block" style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '8px' }}>
               <div className="tm-paragraph-editor-row">
                 <div className="tm-field-label" style={{ flex: '1 1 0%', minWidth: 0, margin: 0 }} role="group" aria-label={`விடை ${pIdx + 1}`}>
-                  <RichTextEditor pasteTarget="answer" value={pBlock.content || ''} disabled={!answerInputReady} placeholder={`விடை ${pIdx + 1} இங்கே எழுதவும்…`} onChange={value => saveMultiParagraph(paragraphBlocks.map((entry: any, i: number) => i === pIdx ? { ...entry, content: value } : entry))} onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste}/>
+                  <RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-ans-para-${pBlock.id || pIdx}`} pasteTarget="answer" value={stripLeadingNbsp(pBlock.content || '')} disabled={!answerInputReady} placeholder={`விடை ${pIdx + 1} இங்கே எழுதவும்…`} onChange={value => saveMultiParagraph(paragraphBlocks.map((entry: any, i: number) => i === pIdx ? { ...entry, content: value } : entry))} onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste}/>
                 </div>
                 <label className="tm-row-mark tm-row-mark-stacked">
                   <span>Mark ({pIdx + 1})</span>
@@ -1562,7 +1867,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           ))}
         </div>
       ) : (
-        <StructuredItemsEditor mode={mode} block={block} disabled={!answerInputReady} missingMarkKeys={liveMissingMarkKeys.size > 0 ? liveMissingMarkKeys : highlightMissingMarkKeys} keyPrefix={optionB ? 'b' : 'a'} value={block?.content || (optionB ? activeItem.answerTextB : activeItem.answerText) || ''} onTextChange={value => updateAnswerBlock(optionB, { ...block, content: value })} onChange={next => updateAnswerBlock(optionB, next)} pasteTarget="answer" onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste}/>
+        <StructuredItemsEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-ans-items-${mode}`} mode={mode} block={block} disabled={!answerInputReady} missingMarkKeys={liveMissingMarkKeys.size > 0 ? liveMissingMarkKeys : highlightMissingMarkKeys} keyPrefix={optionB ? 'b' : 'a'} value={stripLeadingNbsp(block?.content || (optionB ? activeItem.answerTextB : activeItem.answerText) || '')} onTextChange={value => updateAnswerBlock(optionB, { ...block, content: value })} onChange={next => updateAnswerBlock(optionB, next)} pasteTarget="answer" onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste}/>
       )}
       {renderReviewSuggestions(optionB ? 'answerTextB' : 'answerText')}
     </>;
@@ -1609,8 +1914,22 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           <header className="tm-topbar">
             <button className="tm-icon-button" aria-label="பின்னால்" onClick={goBack}><ArrowLeft size={22}/></button>
             <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'Exam Home' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : screen === 'share' ? 'Share Paper' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · Class ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
+            {pendingSyncCount > 0 && <span className="tm-local-saved-pill" title="உள்ளூரில் சேமிக்கப்பட்டது">உள்ளூர் சேமிப்பு</span>}
             {blueprint && screen !== 'exam-home' && screen !== 'weightage' && screen !== 'share' && <button className={`tm-save-dot ${saving ? 'is-saving' : hasUnsavedChanges ? 'is-dirty' : 'is-clean'}`} onClick={() => void saveCurrent()} disabled={saving || !hasUnsavedChanges} aria-label={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'} title={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'}>{saving ? <LoaderCircle size={20} className="tm-spin"/> : <Save size={20}/>}</button>}
           </header>
+        )}
+        {networkStatus !== 'fast' && (
+          <div
+            className={`tm-network-bar ${networkStatus === 'offline' ? 'is-offline' : networkStatus === 'online-recovered' ? 'is-online' : 'is-slow'}`}
+            role="status"
+            aria-live="polite"
+          >
+            {networkStatus === 'offline'
+              ? 'No Network Available'
+              : networkStatus === 'online-recovered'
+                ? 'Network Available'
+                : 'Slow Network'}
+          </div>
         )}
 
         {screen === 'exams' && (
@@ -1821,9 +2140,15 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
             <div ref={questionPickerRef} className="tm-question-picker" aria-label="வினா தேர்வு">{sortedItems.map((item, index) => <button key={item.id} className={`${item.id === activeItem?.id ? 'active' : ''} ${item.hasInternalChoice ? 'has-internal-choice' : ''} ${isItemComplete(item, discourses, blueprint.subject) ? 'done' : isNonEmpty(item.questionText) ? 'saved' : ''}`} title={item.hasInternalChoice ? 'Internal choice (A/B) வினா' : undefined} onClick={() => { setActiveQuestionId(item.id); setSpellIssues([]); }}><strong>{item.qNo || `Q${index + 1}`}</strong><small>{item.hasInternalChoice && item.marksPerQuestionB && item.marksPerQuestionB !== item.marksPerQuestion ? `${formatMobileMark(item.marksPerQuestion)}/${formatMobileMark(item.marksPerQuestionB)}M` : `${formatMobileMark(item.marksPerQuestion)}M`}</small></button>)}</div>
             {activeItem ? <>
               <section className="tm-editor-card tm-question-card">
-                <div className="tm-card-heading"><div><span className="tm-step-chip">01</span><h2>வினா பகுதி</h2></div><button className="tm-info-button" onClick={() => setShowInfo(true)}><Info size={16}/> தகவல்</button></div>
+                <div className="tm-card-heading">
+                  <div>
+                    <span className="tm-step-chip">{activeItem.qNo || 'Q'}</span>
+                    <h2>வினா · {formatMobileMark(activeItem.marksPerQuestion)} மதிப்பெண்</h2>
+                  </div>
+                  <button className="tm-info-button" onClick={() => setShowInfo(true)}><Info size={16}/> தகவல்</button>
+                </div>
                 {blueprint.isLocked ? <p className="tm-lock-note"><LockKeyhole size={15}/> இந்தத் தேர்வு பூட்டப்பட்டுள்ளது.</p> : <>
-                  <div className={activeItem.hasInternalChoice ? 'tm-choice-side tm-choice-side-a' : ''}>{activeItem.hasInternalChoice && <strong>வினா A</strong>}{renderQuestionMetadata(false)}{renderQuestionBody(false)}</div>
+                  <div className={activeItem.hasInternalChoice ? 'tm-choice-side tm-choice-side-a' : ''}>{activeItem.hasInternalChoice && <strong>வினா A</strong>}{renderQuestionBody(false)}</div>
                   {activeItem.marksPerQuestion > 2 && (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) > 2 && (() => {
                     const otherChoiceExists = !activeItem.hasInternalChoice && blueprint.items.some(
                       other => other.id !== activeItem.id && Number(other.marksPerQuestion) === Number(activeItem.marksPerQuestion) && other.hasInternalChoice
@@ -1835,97 +2160,36 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                       </label>
                     );
                   })()}
-                  {activeItem.hasInternalChoice && <div className="tm-choice-side tm-choice-side-b"><strong>வினா B</strong>{renderQuestionMetadata(true)}{renderQuestionBody(true)}</div>}
+                  {activeItem.hasInternalChoice && <div className="tm-choice-side tm-choice-side-b"><strong>வினா B</strong>{renderQuestionBody(true)}</div>}
                   {renderReviewSuggestions('option')}{renderReviewSuggestions('optionB')}
                 </>}
               </section>
 
               <section className="tm-editor-card tm-answer-card">
-                <div className="tm-card-heading"><div><span className="tm-step-chip tm-step-green">02</span><h2>விடை பகுதி</h2></div><span className={`tm-answer-state ${activeQuestionComplete ? 'ready' : ''}`}>{activeQuestionComplete ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {activeQuestionComplete ? 'முடிந்தது' : 'நிரப்பவும்'}</span></div>
+                <div className="tm-card-heading"><div><span className="tm-step-chip tm-step-green">விடை</span><h2>விடை பகுதி</h2></div><span className={`tm-answer-state ${activeQuestionComplete ? 'ready' : ''}`}>{activeQuestionComplete ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {activeQuestionComplete ? 'முடிந்தது' : 'நிரப்பவும்'}</span></div>
                 {[false, ...(activeItem.hasInternalChoice ? [true] : [])].map((optionB) => {
                   const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
-                  const ready = optionB ? questionMetaBReady : questionMetaReady;
                   const format = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
                   const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
-                  const isThreeToSix = Number(marks) >= 3 && Number(marks) <= 6;
-                  const answerFormatEnabled = !isThreeToSix || !!(optionB ? activeItem.enableWriteContentB : activeItem.enableWriteContent);
-                  const furtherEnabled = !!(optionB ? activeItem.enableFurtherInfoB : activeItem.enableFurtherInfo);
-                  const furtherText = (optionB ? activeItem.furtherInfoB : activeItem.furtherInfo) || '';
-                  const promptVal = (optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '';
-                  const furtherReady = optionB ? isQuestionMetaComplete(activeItem, true) : questionMetaReady;
+                  const promptVal = stripLeadingNbsp((optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '');
+                  const showAnswerTitle = !isSR1(format) && !discourseId && Number(marks) >= 2;
                   return (
                     <div key={optionB ? 'ans-b' : 'ans-a'} className={activeItem.hasInternalChoice ? (optionB ? 'tm-choice-side tm-choice-answer-b' : 'tm-choice-side tm-choice-answer-a') : ''}>
                       {activeItem.hasInternalChoice && <strong>{optionB ? 'விடை B' : 'விடை A'}</strong>}
-                      {isThreeToSix ? (
-                        <>
-                          <label className="tm-further-info-toggle">
-                            <input
-                              type="checkbox"
-                              checked={answerFormatEnabled}
-                              disabled={!ready}
-                              onChange={e => updateItem(activeItem.id, optionB ? { enableWriteContentB: e.target.checked } : { enableWriteContent: e.target.checked })}
-                            />
-                            <span>விடை வடிவம்</span>
-                          </label>
-                          {answerFormatEnabled && (
-                            <div className="tm-answer-format-box">
-                              <label className="tm-field-label" style={{ marginTop: 0 }}>
-                                <span>விடைத் தலைப்பு <em>*</em></span>
-                                <input
-                                  disabled={!ready}
-                                  value={promptVal}
-                                  placeholder="விடைத் தலைப்பு"
-                                  onChange={e => updateItem(activeItem.id, optionB
-                                    ? { answerPromptB: e.target.value, mobileAnswerModeB: activeItem.mobileAnswerModeB || 'paragraph' }
-                                    : { answerPrompt: e.target.value, mobileAnswerMode: activeItem.mobileAnswerMode || 'paragraph' }
-                                  )}
-                                />
-                              </label>
-                              {renderAnswerBody(optionB)}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {!isSR1(format) && !discourseId && (
-                            <label className="tm-field-label">
-                              <span>விடைத் தலைப்பு <em>*</em></span>
-                              <input
-                                disabled={!ready}
-                                required
-                                value={promptVal}
-                                placeholder="விடைத் தலைப்பு (கட்டாயம்)"
-                                onChange={e => updateItem(activeItem.id, optionB
-                                  ? { answerPromptB: e.target.value, mobileAnswerModeB: activeItem.mobileAnswerModeB || 'paragraph' }
-                                  : { answerPrompt: e.target.value, mobileAnswerMode: activeItem.mobileAnswerMode || 'paragraph' }
-                                )}
-                              />
-                            </label>
-                          )}
-                          {renderAnswerBody(optionB)}
-                        </>
-                      )}
-                      {discourseId && discourseRequired(marks) && <RubricsPreview discourse={discourses.find(d => d.id === discourseId)} />}
-                      <label className="tm-further-info-toggle">
-                        <input
-                          type="checkbox"
-                          checked={furtherEnabled}
-                          disabled={!furtherReady}
-                          onChange={e => updateItem(activeItem.id, optionB ? { enableFurtherInfoB: e.target.checked } : { enableFurtherInfo: e.target.checked })}
-                        />
-                        <span>Further Information</span>
-                      </label>
-                      {furtherEnabled && (
-                        <label className="tm-field-label">
-                          <textarea
-                            disabled={!furtherReady}
-                            rows={3}
-                            value={furtherText}
-                            placeholder="Further Information..."
-                            onChange={e => updateItem(activeItem.id, optionB ? { furtherInfoB: e.target.value } : { furtherInfo: e.target.value })}
+                      {showAnswerTitle && (
+                        <label className="tm-field-label" style={{ marginTop: 0 }}>
+                          <span>விடைத் தலைப்பு</span>
+                          <input
+                            value={promptVal}
+                            placeholder="விடைத் தலைப்பு"
+                            onChange={e => updateItem(activeItem.id, optionB
+                              ? { answerPromptB: e.target.value, mobileAnswerModeB: activeItem.mobileAnswerModeB || 'paragraph' }
+                              : { answerPrompt: e.target.value, mobileAnswerMode: activeItem.mobileAnswerMode || 'paragraph' }
+                            )}
                           />
                         </label>
                       )}
+                      {renderAnswerBody(optionB)}
                     </div>
                   );
                 })}
@@ -1951,7 +2215,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           </main>
         )}
 
-        {screen === 'reports' && blueprint && curriculum && <main className="tm-screen-content tm-reports-screen"><ReportsView blueprint={blueprint} curriculum={curriculum} discourses={discourses} paperType={currentPaperType} onDownloadPDF={(type) => void exportPDF(blueprint, curriculum, type, false)} onDownloadWord={(type) => void exportWord(blueprint, curriculum, discourses, type)} isAdmin={false} fitMobileA4 onUpdateReportSettings={(settings, perReport) => setBlueprint(prev => prev ? { ...prev, reportSettings: settings, perReportSettings: perReport } : prev)} onSaveSettings={() => saveCurrent()} onUpdateItemField={(id, field, value) => updateItem(id, field, value)} onMoveItem={moveItem} onConfirmAnswerKey={async () => { if (!blueprint) return; const next = { ...blueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true, isQuestionsSaved: true }; setBlueprint(next); await saveBlueprint(next); savedBlueprintSnapshot.current = JSON.stringify(next); }}/></main>}
+        {screen === 'reports' && blueprint && curriculum && <main className="tm-screen-content tm-reports-screen"><ReportsView blueprint={blueprint} curriculum={curriculum} discourses={discourses} paperType={currentPaperType} onDownloadPDF={(type) => void exportPDF(blueprint, curriculum, type, false)} onDownloadWord={(type) => void exportWord(blueprint, curriculum, discourses, type)} isAdmin={false} fitMobileA4 onUpdateReportSettings={(settings, perReport) => setBlueprint(prev => prev ? { ...prev, reportSettings: settings, perReportSettings: perReport, updatedAt: new Date().toISOString() } : prev)} onSaveSettings={() => saveCurrent()} onUpdateItemField={(id, field, value) => updateItem(id, field, value)} onMoveItem={moveItem} onConfirmAnswerKey={async () => { if (!blueprint) return; const next = { ...blueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true, isQuestionsSaved: true, updatedAt: new Date().toISOString() }; const status = await persistBlueprintToServerOrQueue(next); if (status === 'queued') { await Swal.fire({ toast: true, position: 'top', title: 'உள்ளூரில் சேமிக்கப்பட்டது — இணையம் வந்ததும் ஒத்திசைக்கப்படும்', icon: 'info', timer: 2200, showConfirmButton: false }); } }}/></main>}
 
         {screen === 'analysis' && blueprint && curriculum && (blueprint.isWeightageConfigured || blueprint.isConfirmed) && <AnalysisScreen blueprint={blueprint} curriculum={curriculum} paperType={currentPaperType} onGoQuestions={() => setScreen('questions')} />}
 
@@ -2059,11 +2323,11 @@ function MCQEditor({ item, optionB = false, kind, disabled = false, onChange, on
   const mc = getMC(item, optionB);
   const selectedIds = mc.correctOptionIds || (mc.correctOptionId ? [mc.correctOptionId] : []);
   return <div className="tm-mcq-editor">
-    <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${item.id}-${optionB ? 'b' : 'a'}-mcq-prompt`} pasteTarget="question" listIconsOnly enableTableAndImage value={mc.prompt || ''} disabled={disabled} placeholder="வினாவை எழுதவும்…" onChange={prompt => onChange({ ...mc, prompt })} onCopy={onCopy ? () => onCopy(mc.prompt || '') : undefined} onPaste={onPaste}/></div>
+    <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${item.id}-${optionB ? 'b' : 'a'}-mcq-prompt`} pasteTarget="question" listIconsOnly enableTableAndImage value={stripLeadingNbsp(mc.prompt || '')} disabled={disabled} placeholder="வினாவை எழுதவும்…" onChange={prompt => onChange({ ...mc, prompt })} onCopy={onCopy ? () => onCopy(mc.prompt || '') : undefined} onPaste={onPaste}/></div>
     <div className="tm-mcq-heading"><strong>{kind === 'single' ? 'பல்தேர்வு · ஒரே விடை' : 'சரியான கூற்றுகள் · பல விடைகள்'}</strong><span>{selectedIds.length} தேர்வு</span></div>
     {mc.options.map((option, index) => <div className={`tm-option-row ${selectedIds.includes(option.id) ? 'selected' : ''}`} key={option.id}>
       <span className="tm-option-letter">{formatLetter(index)}</span>
-      <textarea rows={1} disabled={disabled} value={option.text} placeholder={`தேர்வு ${index + 1}`} onChange={e => onChange({ ...mc, options: mc.options.map(o => o.id === option.id ? { ...o, text: e.target.value } : o) })}/>
+      <textarea rows={1} disabled={disabled} value={stripLeadingNbsp(option.text)} placeholder={`தேர்வு ${index + 1}`} onChange={e => onChange({ ...mc, options: mc.options.map(o => o.id === option.id ? { ...o, text: e.target.value } : o) })}/>
       <label className="tm-option-correct" aria-label="சரியான விடை"><input type={kind === 'single' ? 'radio' : 'checkbox'} name={`correct-${item.id}-${optionB ? 'b' : 'a'}`} disabled={disabled} checked={kind === 'single' ? mc.correctOptionId === option.id : selectedIds.includes(option.id)} onChange={e => {
         if (kind === 'single') onChange({ ...mc, correctOptionId: e.target.checked ? option.id : '', correctOptionIds: e.target.checked ? [option.id] : [], selectionMode: 'single' });
         else {
@@ -2093,7 +2357,7 @@ function MatchEditor({ item, optionB = false, disabled = false, onChange, onCopy
   const patchLeft = (id: string, text: string) => onChange({ ...data, leftItems: data.leftItems.map(row => row.id === id ? { ...row, text } : row) });
   const patchRight = (id: string, text: string) => onChange({ ...data, rightItems: data.rightItems.map(row => row.id === id ? { ...row, text } : row) });
   return <div className="tm-match-editor">
-    <div className="tm-field-label" role="group" aria-label="வினா உரை"><span>வினா / வழிமுறை</span><RichTextEditor key={`${item.id}-${optionB ? 'b' : 'a'}-match-prompt`} pasteTarget="question" listIconsOnly enableTableAndImage value={data.prompt || ''} disabled={disabled} placeholder="பொருத்துக என்று வினாவை எழுதவும்…" onChange={prompt => onChange({ ...data, prompt })} onCopy={onCopy ? () => onCopy(data.prompt || '') : undefined} onPaste={onPaste}/></div>
+    <div className="tm-field-label" role="group" aria-label="வினா உரை"><span>வினா / வழிமுறை</span><RichTextEditor key={`${item.id}-${optionB ? 'b' : 'a'}-match-prompt`} pasteTarget="question" listIconsOnly enableTableAndImage value={stripLeadingNbsp(data.prompt || '')} disabled={disabled} placeholder="பொருத்துக என்று வினாவை எழுதவும்…" onChange={prompt => onChange({ ...data, prompt })} onCopy={onCopy ? () => onCopy(data.prompt || '') : undefined} onPaste={onPaste}/></div>
     <div className="tm-match-labels"><span>பொருத்த வேண்டியவை</span><span>பொருத்தங்கள்</span></div>
     {Array.from({ length: Math.max(data.leftItems.length, data.rightItems.length) }, (_, i) => <div className="tm-match-row" key={data.leftItems[i]?.id || data.rightItems[i]?.id || i}>
       <div>{data.leftItems[i] && <textarea rows={1} disabled={disabled} value={data.leftItems[i].text} placeholder={`உருப்படி ${i + 1}`} onChange={e => patchLeft(data.leftItems[i].id, e.target.value)}/>}</div>

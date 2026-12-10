@@ -5,6 +5,12 @@ import Swal from 'sweetalert2';
 import { runSpellCheck, SpellCheckIssue, improveAIText } from '../services/db';
 import GrammarHighlightEditor from './GrammarHighlightEditor';
 import ImageEditorOverlay from './ImageEditorOverlay';
+import { stripLeadingNbspHtml, stripLeadingNbspText } from '../utils/htmlSanitizer';
+
+const SANITIZE_CONFIG = {
+    ADD_TAGS: ['table', 'tbody', 'tr', 'th', 'td', 'br', 'span', 'b', 'i', 'u', 'img', 'ul', 'ol', 'li', 'p'],
+    ADD_ATTR: ['style', 'class', 'src', 'alt', 'width', 'height', 'border', 'padding', 'margin', 'id', 'contenteditable'],
+};
 
 const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = false, onToggleStructured, hideAIButtons = false, hideFormatButton = false, isDarkMode = false, showAIAnalysisButton = false, onAIAnalysis, autoGrow = false }: any) => {
     const ref = useRef<HTMLDivElement>(null);
@@ -17,18 +23,17 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
         return true;
     });
 
+    const sanitizedValue = stripLeadingNbspHtml(value || '');
+
     // Sync external value changes only when not focused to avoid cursor loss
     useEffect(() => {
         if (ref.current && document.activeElement !== ref.current) {
-            const cleanHTML = DOMPurify.sanitize(value || '', {
-                ADD_TAGS: ['table', 'tbody', 'tr', 'th', 'td', 'br', 'span', 'b', 'i', 'u', 'img', 'ul', 'ol', 'li', 'p'],
-                ADD_ATTR: ['style', 'class', 'src', 'alt', 'width', 'height', 'border', 'padding', 'margin', 'id', 'contenteditable'],
-            });
+            const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(sanitizedValue, SANITIZE_CONFIG));
             if (ref.current.innerHTML !== cleanHTML) {
                 ref.current.innerHTML = cleanHTML;
             }
         }
-    }, [value]);
+    }, [sanitizedValue]);
 
     useEffect(() => {
         const handleClickOutside = () => setContextMenu(prev => ({ ...prev, visible: false }));
@@ -39,10 +44,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
     const handleInput = () => {
         if (ref.current) {
             const rawHTML = ref.current.innerHTML;
-            const cleanHTML = DOMPurify.sanitize(rawHTML, {
-                ADD_TAGS: ['table', 'tbody', 'tr', 'th', 'td', 'br', 'span', 'b', 'i', 'u', 'img', 'ul', 'ol', 'li', 'p'],
-                ADD_ATTR: ['style', 'class', 'src', 'alt', 'width', 'height', 'border', 'padding', 'margin', 'id', 'contenteditable'],
-            });
+            const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(rawHTML, SANITIZE_CONFIG));
             onChange(cleanHTML);
         }
     };
@@ -51,10 +53,15 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'Tab') {
+            if (!isAnswerTab) {
+                // Let Tab move focus naturally in question inputs instead of inserting &nbsp; runs
+                tabCount.current = 0;
+                return;
+            }
             e.preventDefault();
             tabCount.current += 1;
             
-            if (isAnswerTab && tabCount.current >= 3) {
+            if (tabCount.current >= 3) {
                 // Intelligently delete the spaces from previous tabs (4 spaces * 2 tabs = 8 spaces)
                 const selection = window.getSelection();
                 if (selection && selection.rangeCount > 0) {
@@ -162,12 +169,19 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
     };
 
     const handlePaste = (e: React.ClipboardEvent) => {
-        if (!preservePasteFormat) {
-            e.preventDefault();
-            const text = e.clipboardData.getData('text/plain');
-            document.execCommand('insertText', false, text);
-            handleInput();
+        e.preventDefault();
+        if (preservePasteFormat) {
+            const html = e.clipboardData.getData('text/html');
+            if (html) {
+                const cleanHtml = stripLeadingNbspHtml(DOMPurify.sanitize(html, SANITIZE_CONFIG));
+                document.execCommand('insertHTML', false, cleanHtml);
+                handleInput();
+                return;
+            }
         }
+        const text = stripLeadingNbspText(e.clipboardData.getData('text/plain'));
+        document.execCommand('insertText', false, text);
+        handleInput();
     };
 
     const handleDoubleClick = (e: React.MouseEvent) => {
@@ -357,11 +371,11 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
             for (let i = 0; i < r; i++) {
                 tableHtml += '<tr>';
                 for (let j = 0; j < c; j++) {
-                    tableHtml += '<td style="border: 1px solid black; padding: 8px; min-width: 50px;">&nbsp;</td>';
+                    tableHtml += '<td style="border: 1px solid black; padding: 8px; min-width: 50px;"><br></td>';
                 }
                 tableHtml += '</tr>';
             }
-            tableHtml += '</table><p>&nbsp;</p>';
+            tableHtml += '</table><p><br></p>';
             exec('insertHTML', tableHtml);
         }
     };
@@ -374,7 +388,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
         const newRow = row.cloneNode(true);
         // Clear content in new row cells
         //@ts-ignore
-        Array.from(newRow.cells).forEach((c: any) => c.innerHTML = '&nbsp;');
+        Array.from(newRow.cells).forEach((c: any) => c.innerHTML = '<br>');
         if (above) row.before(newRow);
         else row.after(newRow);
         handleInput();
@@ -387,7 +401,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
         //@ts-ignore
         Array.from(table.rows).forEach((row: any) => {
             const newCell = row.insertCell(after ? index + 1 : index);
-            newCell.innerHTML = '&nbsp;';
+            newCell.innerHTML = '<br>';
             newCell.style.border = '1px solid black';
             newCell.style.padding = '8px';
             newCell.style.minWidth = '50px';
@@ -737,24 +751,11 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertOrderedList'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Numbered List"><ListOrdered size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('indent'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Indent"><IndentIncrease size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('outdent'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Outdent"><IndentDecrease size={14} /></button>
-                <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertHTML', '\u00a0\u00a0\u00a0\u00a0'); }} className={`px-2 py-1.5 rounded-xl text-[11px] font-bold transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Tab Space">⇥ Tab</button>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertHTML', '<span style="display:inline-block;width:2em;"></span>'); }} className={`px-2 py-1.5 rounded-xl text-[11px] font-bold transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Tab Space">⇥ Tab</button>
                 <div className={`w-px h-5 mx-1 ${isDarkMode ? 'bg-slate-700' : 'bg-slate-200'}`}></div>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); handleImageUpload(); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Image"><Image size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); handleInsertTable(); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Insert Table"><TableIcon size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('removeFormat'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Clear Formatting"><RemoveFormatting size={14} /></button>
-                {!isAnswerTab && (
-                    <button
-                        type="button"
-                        onMouseDown={(e) => {
-                            e.preventDefault();
-                            exec('insertHTML', '<p>கூற்று : &nbsp;</p><p>காரணம் : &nbsp;</p>');
-                        }}
-                        className={`px-2 py-1.5 rounded-xl text-[10px] font-bold border transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'border-indigo-700 bg-indigo-950/60 text-indigo-300 hover:bg-indigo-900/60' : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
-                        title="Insert கூற்று / காரணம் template"
-                    >
-                        + கூற்று / காரணம்
-                    </button>
-                )}
                 
                 {showAIAnalysisButton && !hideAIButtons && (
                     <div className="ai-analysis-btn-wrapper">
@@ -785,7 +786,7 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                                 type="button"
                                 onMouseDown={(e) => {
                                     e.preventDefault();
-                                    const html = `<ul class="custom-bullet-list" style="list-style-type: '${b}';"><li style="padding-left: 0.2rem;">&nbsp;</li></ul>`;
+                                    const html = `<ul class="custom-bullet-list" style="list-style-type: '${b}';"><li style="padding-left: 0.2rem;"><br></li></ul>`;
                                     exec('insertHTML', html);
                                 }}
                                 className="w-6 h-6 flex items-center justify-center bg-white hover:bg-green-500 hover:text-white border border-gray-100 rounded text-xs transition-all active:scale-90"
@@ -806,8 +807,8 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
             </div>
             <GrammarHighlightEditor
                 ref={ref}
-                value={value}
-                onChange={onChange}
+                value={sanitizedValue}
+                onChange={(nextVal: string) => onChange(stripLeadingNbspHtml(nextVal))}
                 placeholder={placeholder}
                 className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-5' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-[12px] font-['TAU-Paalai',serif] prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
                 onKeyDown={handleKeyDown}

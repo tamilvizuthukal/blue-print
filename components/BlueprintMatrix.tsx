@@ -201,13 +201,22 @@ const RelativeSelect: React.FC<RelativeSelectProps> = ({
   }, [normalizedOptions, value]);
 
   useEffect(() => {
-    if (isOpen && containerRef.current) {
+    if (!isOpen) return;
+    const updatePosition = () => {
+      if (!containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
       const viewportHeight = window.innerHeight;
       const spaceBelow = viewportHeight - rect.bottom;
       const spaceAbove = rect.top;
       setOpenUpwards(spaceBelow < 180 && spaceAbove > spaceBelow);
-    }
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('orientationchange', updatePosition);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('orientationchange', updatePosition);
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -2737,8 +2746,13 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const isBlueprintSaved = !!(blueprint.isBlueprintSaved || blueprint.isConfirmed || blueprint.isQuestionsSaved || hasSavedLocally);
 
   // Mobile & Landscape Orientation State
-  const [isMobileDevice, setIsMobileDevice] = useState(false);
-  const [isPortrait, setIsPortrait] = useState(false);
+  const [isMobileDevice, setIsMobileDevice] = useState(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 768)
+  );
+  const [isPortrait, setIsPortrait] = useState(() =>
+    typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+  );
   const [dismissedRotateBanner, setDismissedRotateBanner] = useState(false);
   const rootWrapperRef = useRef<HTMLDivElement>(null);
 
@@ -2810,6 +2824,19 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       setIsPortrait(window.innerHeight > window.innerWidth);
     };
 
+    const handleOrientationChange = () => {
+      checkViewport();
+      // Cancel any in-flight touch drag so ghost state cannot get stuck across rotation,
+      // while preserving all local edits, modals, and unsaved blueprint state.
+      if (touchDragRef.current) {
+        if (touchDragRef.current.timerId) window.clearTimeout(touchDragRef.current.timerId);
+        touchDragRef.current = null;
+        setDraggingItemId(null);
+        setDropTarget(null);
+        setTouchGhost(null);
+      }
+    };
+
     checkViewport();
 
     // Attempt automatic landscape lock on mount for mobile devices
@@ -2831,11 +2858,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     void tryAutoLockLandscape();
 
     window.addEventListener('resize', checkViewport);
-    window.addEventListener('orientationchange', checkViewport);
+    window.addEventListener('orientationchange', handleOrientationChange);
 
     return () => {
       window.removeEventListener('resize', checkViewport);
-      window.removeEventListener('orientationchange', checkViewport);
+      window.removeEventListener('orientationchange', handleOrientationChange);
       try {
         const orientationApi = screen.orientation as ScreenOrientation & { unlock?: () => void };
         orientationApi?.unlock?.();
@@ -3224,7 +3251,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   };
 
   return (
-    <div ref={rootWrapperRef} className="flex flex-col space-y-2 sm:space-y-3 text-black w-full">
+    <div ref={rootWrapperRef} className="flex flex-col space-y-2 sm:space-y-3 text-black w-full min-w-0">
       {/* Floating Ghost Indicator during Touch Drag */}
       {touchGhost && createPortal(
         <div
@@ -3270,7 +3297,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
             className="w-full overflow-x-auto border border-slate-200/90 rounded-2xl bg-white shadow-sm custom-scrollbar"
             id="matrix-scroll-container"
           >
-            <table className="w-full text-[10px] border-collapse border border-slate-300 table-fixed">
+            <table className={`w-full ${isMobileDevice && isPortrait ? 'min-w-[520px]' : ''} text-[10px] border-collapse border border-slate-300 table-fixed`}>
               <colgroup>
                 <col style={{ width: columnWidths.num }} />
                 <col style={{ width: columnWidths.unit }} />

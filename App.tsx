@@ -33,27 +33,76 @@ export interface TeacherWorkspaceNavState {
     screen: 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'profile';
 }
 
+const WORKSPACE_NAV_STORAGE_KEY = 'teacher_workspace_nav_v1';
+const VALID_WORKSPACE_SCREENS = new Set<TeacherWorkspaceNavState['screen']>([
+    'exams',
+    'exam-home',
+    'weightage',
+    'blueprint',
+    'questions',
+    'reports',
+    'analysis',
+    'profile',
+]);
+
+const readStoredWorkspaceNav = (): TeacherWorkspaceNavState => {
+    try {
+        if (typeof window === 'undefined') return { blueprintId: null, screen: 'exams' };
+        const raw = window.sessionStorage.getItem(WORKSPACE_NAV_STORAGE_KEY);
+        if (!raw) return { blueprintId: null, screen: 'exams' };
+        const parsed = JSON.parse(raw);
+        if (
+            parsed &&
+            typeof parsed === 'object' &&
+            (parsed.blueprintId === null || typeof parsed.blueprintId === 'string') &&
+            typeof parsed.screen === 'string' &&
+            VALID_WORKSPACE_SCREENS.has(parsed.screen as TeacherWorkspaceNavState['screen'])
+        ) {
+            return {
+                blueprintId: parsed.blueprintId,
+                screen: parsed.screen as TeacherWorkspaceNavState['screen'],
+            };
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return { blueprintId: null, screen: 'exams' };
+};
+
 const App = () => {
     const [currentUser, setCurrentUser] = useState<User | null>(null);
     const [initialized, setInitialized] = useState(false);
     const [initError, setInitError] = useState('');
     const [showSpellCheckPage, setShowSpellCheckPage] = useState(false);
     const checkCompactViewport = () =>
-        typeof window !== 'undefined' && (window.innerWidth <= 1023 || window.matchMedia('(max-width: 1023px)').matches);
+        typeof window !== 'undefined' &&
+        ((window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 900) ||
+            window.innerWidth <= 1023);
     const [isMobileViewport, setIsMobileViewport] = useState(checkCompactViewport);
-    const [workspaceNav, setWorkspaceNav] = useState<TeacherWorkspaceNavState>({ blueprintId: null, screen: 'exams' });
+    const [workspaceNav, setWorkspaceNav] = useState<TeacherWorkspaceNavState>(readStoredWorkspaceNav);
+
+    useEffect(() => {
+        try {
+            window.sessionStorage.setItem(WORKSPACE_NAV_STORAGE_KEY, JSON.stringify(workspaceNav));
+        } catch {
+            // Ignore storage errors
+        }
+    }, [workspaceNav]);
 
     useEffect(() => {
         const media = window.matchMedia('(max-width: 1023px)');
+        const pointerMedia = window.matchMedia('(pointer: coarse)');
         const update = () => setIsMobileViewport(checkCompactViewport());
         update();
         media.addEventListener?.('change', update);
+        pointerMedia.addEventListener?.('change', update);
         window.addEventListener('resize', update);
         window.addEventListener('orientationchange', update);
         const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
         ro?.observe(document.documentElement);
         return () => {
             media.removeEventListener?.('change', update);
+            pointerMedia.removeEventListener?.('change', update);
             window.removeEventListener('resize', update);
             window.removeEventListener('orientationchange', update);
             ro?.disconnect();
@@ -69,6 +118,11 @@ const App = () => {
         logout();
         setCurrentUser(null);
         setWorkspaceNav({ blueprintId: null, screen: 'exams' });
+        try {
+            window.sessionStorage.removeItem(WORKSPACE_NAV_STORAGE_KEY);
+        } catch {
+            // Ignore storage errors
+        }
         localStorage.removeItem('currentUser');
     };
 
