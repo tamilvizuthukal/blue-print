@@ -78,11 +78,10 @@ export async function createDomMeasurer(
       const probe = doc.createElement('div');
       if (context.block.kind === 'question') {
         const block = context.block;
-        const marks = Number((block.sourceItem as any)?.item?.marksPerQuestion ?? (block.sourceItem as any)?.item?.marksPerItem ?? 0);
         probe.className = 'qp-block qp-q';
         probe.dataset.kind = 'question';
         probe.style.lineHeight = String(block.lineHeight ?? layout.typography.bodyLineHeight);
-        probe.innerHTML = `<div class="qp-q__number">${block.displayNumber || '1'}.</div><div class="qp-q__body">${fragment.html}</div><div class="qp-q__marks">(${marks})</div>`;
+        probe.innerHTML = `<div class="qp-q__number">${block.displayNumber || '1'}.</div><div class="qp-q__body">${fragment.html}</div>`;
       } else {
         probe.innerHTML = fragment.html;
       }

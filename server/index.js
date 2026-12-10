@@ -26,6 +26,12 @@ const {
 const EMAIL_PATTERN = /^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*@[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*\.[A-Za-z]{2,}$/;
 
 const app = express();
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'display-capture=()');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use('/images', express.static(path.resolve(__dirname, '../public/images')));
@@ -1758,6 +1764,13 @@ app.post('/blueprints', auth, async (req, res, next) => {
       bpData.isBlueprintSaved = true;
     }
 
+    if (bpData.isQuestionConfirmed || bpData.isAnswerKeyConfirmed) {
+      bpData.isQuestionConfirmed = true;
+      bpData.isAnswerKeyConfirmed = true;
+      bpData.isQuestionsSaved = true;
+      bpData.isBlueprintSaved = true;
+    }
+
     bpData.updatedAt = new Date().toISOString();
 
     const bp = await Blueprint.findOneAndUpdate({ id }, bpData, { upsert: true, new: true });
@@ -1813,9 +1826,41 @@ app.delete('/blueprints/:id', auth, async (req, res, next) => {
 // 5. Sharing
 app.get('/share-users', auth, async (req, res, next) => {
   try {
+    const normalizeYear = (val) => {
+      const m = String(val || '').trim().match(/^(\d{4})-(\d{2,4})$/);
+      return m ? `${m[1]}-${m[2].slice(-2)}` : String(val || '').trim();
+    };
+
+    const userFilter = { role: { $ne: 'ADMIN' }, status: { $ne: 'blocked' } };
+    const { blueprintId, examTerm, academicYear } = req.query || {};
+
+    let targetTerm = examTerm ? String(examTerm).trim() : '';
+    let targetYear = academicYear ? normalizeYear(academicYear) : '';
+
+    if (blueprintId) {
+      const refBp = await Blueprint.findOne({ id: String(blueprintId) }, { examTerm: 1, academicYear: 1, _id: 0 }).lean();
+      if (refBp) {
+        targetTerm = String(refBp.examTerm || '').trim();
+        targetYear = normalizeYear(refBp.academicYear);
+      }
+    }
+
+    if (targetTerm) {
+      const termBps = await Blueprint.find({ examTerm: targetTerm }, { ownerId: 1, academicYear: 1, _id: 0 }).lean();
+      const assignedOwnerIds = [
+        ...new Set(
+          termBps
+            .filter(bp => !targetYear || !bp.academicYear || normalizeYear(bp.academicYear) === targetYear)
+            .map(bp => bp.ownerId)
+            .filter(Boolean)
+        )
+      ];
+      userFilter.id = { $in: assignedOwnerIds };
+    }
+
     const users = await User.find(
-      { role: { $ne: 'ADMIN' }, status: { $ne: 'blocked' } },
-      { id: 1, name: 1, username: 1, role: 1, schoolName: 1, _id: 0 }
+      userFilter,
+      { id: 1, name: 1, username: 1, role: 1, schoolName: 1, pen: 1, _id: 0 }
     ).lean();
     res.json(users);
   } catch (err) { next(err); }
@@ -2019,7 +2064,8 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
       const tauPaalaiBold = getFontBase64('TAU-Paalai Bold.ttf');
       const tauUrai = getFontBase64('TAU-Urai.ttf');
       const tauUraiBold = getFontBase64('TAU-Urai Bold.ttf');
-      const tauMarutham = getFontBase64('TAU-Marutham.ttf'); // Just in case
+      const tauMarutham = getFontBase64('TAU-Marutham_0.ttf') || getFontBase64('TAU-Marutham.ttf');
+      const tauMaruthamBold = getFontBase64('TAU-Marutham Bold.ttf');
       const times = getFontBase64('times.ttf');
       const timesBold = getFontBase64('timesbd.ttf');
       const timesItalic = getFontBase64('timesi.ttf');
@@ -2036,6 +2082,7 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
       if (tauUrai) fontCss += `@font-face { font-family: 'TAU-Urai'; src: url(data:font/truetype;charset=utf-8;base64,${tauUrai}) format('truetype'); font-weight: normal; font-style: normal; unicode-range: U+0B80-0BFF, U+200C-200D; }\n`;
       if (tauUraiBold) fontCss += `@font-face { font-family: 'TAU-Urai'; src: url(data:font/truetype;charset=utf-8;base64,${tauUraiBold}) format('truetype'); font-weight: bold; font-style: normal; unicode-range: U+0B80-0BFF, U+200C-200D; }\n`;
       if (tauMarutham) fontCss += `@font-face { font-family: 'TAU-Marutham'; src: url(data:font/truetype;charset=utf-8;base64,${tauMarutham}) format('truetype'); font-weight: normal; font-style: normal; }\n`;
+      if (tauMaruthamBold) fontCss += `@font-face { font-family: 'TAU-Marutham'; src: url(data:font/truetype;charset=utf-8;base64,${tauMaruthamBold}) format('truetype'); font-weight: bold; font-style: normal; }\n`;
 
       if (fontCss) {
         html = html.replace('</head>', `<style>${fontCss}</style></head>`);
@@ -2047,21 +2094,23 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 30000 });
     await page.evaluateHandle('document.fonts.ready');
 
-    // Run layout engine validation: hide divider if it falls onto a new page alone
-    await page.evaluate(() => {
-      const divider = document.querySelector('.last-page-decoration');
-      if (divider) {
-        const rect = divider.getBoundingClientRect();
-        const pageHeight = 1123;
-        const topOffsetOnPage = rect.top % pageHeight;
-        if (topOffsetOnPage < 120) {
-          divider.style.display = 'none';
+    if (!canonicalPaper) {
+      // Run layout engine validation: hide divider if it falls onto a new page alone
+      await page.evaluate(() => {
+        const divider = document.querySelector('.last-page-decoration');
+        if (divider) {
+          const rect = divider.getBoundingClientRect();
+          const pageHeight = 1123;
+          const topOffsetOnPage = rect.top % pageHeight;
+          if (topOffsetOnPage < 120) {
+            divider.style.display = 'none';
+          }
         }
-      }
-      
-      // Remove fake print headers to rely strictly on Puppeteer headerTemplate
-      document.querySelectorAll('.print-header, .header-cover').forEach(el => el.remove());
-    });
+
+        // Remove fake print headers to rely strictly on Puppeteer headerTemplate
+        document.querySelectorAll('.print-header, .header-cover').forEach(el => el.remove());
+      });
+    }
 
     // Inject print-critical CSS including Font Fallback and spacing
     // (`customPrintCss` lets standalone reports keep their own colours, borders and @page margins.)

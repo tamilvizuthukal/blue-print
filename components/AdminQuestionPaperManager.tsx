@@ -124,7 +124,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     };
 
     const handleBulkConfirmAll = async () => {
-        const targets = filteredBlueprints.filter(bp => !(bp.isConfirmed && bp.isQuestionConfirmed && bp.isAnswerKeyConfirmed));
+        const targets = filteredBlueprints.filter(bp => !(bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed)));
 
         if (targets.length === 0) {
             Swal.fire('Already Confirmed', 'Every question paper in the selected exam is already confirmed.', 'info');
@@ -493,7 +493,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     }, [groupedBlueprints, currentPage, pageSize]);
 
     const pendingConfirmCount = React.useMemo(
-        () => filteredBlueprints.filter(bp => !(bp.isConfirmed && bp.isQuestionConfirmed && bp.isAnswerKeyConfirmed)).length,
+        () => filteredBlueprints.filter(bp => !(bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed))).length,
         [filteredBlueprints]
     );
 
@@ -712,7 +712,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                         </div>
                                         <div className="flex items-center gap-1 shrink-0">
                                             <button onClick={() => handleUpdateSet(ids, bp.setId || 'SET A')} className="px-2 py-1 rounded-lg bg-purple-50 text-purple-700 text-[9px] font-black uppercase border border-purple-200/80 shrink-0 active:scale-95 transition-transform" title="Change set">{setLabel}</button>
-                                            <span className={`px-2 py-1 rounded-full text-[9px] font-black uppercase shrink-0 ${allConfirmed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{allConfirmed ? 'Confirmed' : 'Draft'}</span>
+                                            <span className={`px-2 py-1 rounded-full text-[9px] font-black uppercase shrink-0 ${allConfirmed ? 'bg-emerald-100 text-emerald-700' : group.some(b => b.isBlueprintSaved || b.isConfirmed) ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{allConfirmed ? 'Completed' : group.some(b => b.isBlueprintSaved || b.isConfirmed) ? 'Pending' : 'Not Started'}</span>
                                         </div>
                                     </div>
                                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
@@ -962,11 +962,15 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                                                 <div key={b.id} className="w-full flex flex-col gap-1 mb-2 last:mb-0 border-b border-gray-50 pb-2 last:border-0">
                                                                     {b.isConfirmed ? (
                                                                         <span className="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-black bg-green-100 text-green-700 gap-1 uppercase w-full justify-center tracking-tighter">
-                                                                            <CheckCircle size={10} /> {displayName}: Confirmed
+                                                                            <CheckCircle size={10} /> {displayName}: Completed
+                                                                        </span>
+                                                                    ) : b.isBlueprintSaved ? (
+                                                                        <span className="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-black bg-amber-100 text-amber-700 gap-1 uppercase w-full justify-center tracking-tighter">
+                                                                            <Clock size={10} /> {displayName}: Pending
                                                                         </span>
                                                                     ) : (
-                                                                        <span className="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-black bg-amber-100 text-amber-700 gap-1 uppercase w-full justify-center tracking-tighter">
-                                                                            <Clock size={10} /> {displayName}: Draft
+                                                                        <span className="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-black bg-gray-100 text-gray-500 gap-1 uppercase w-full justify-center tracking-tighter">
+                                                                            <Clock size={10} /> {displayName}: Not Started
                                                                         </span>
                                                                     )}
                                                                     <div className="flex gap-1 w-full">
@@ -1141,7 +1145,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                             </div>
                                         </div>
                                         <div className="flex items-center justify-start gap-2">
-                                            <div className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${allConfirmed ? 'bg-green-100 text-green-700' : anyConfirmed ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-600'}`}>{allConfirmed ? 'Confirmed' : anyConfirmed ? 'Partial' : 'Draft'}</div>
+                                            <div className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${allConfirmed ? 'bg-green-100 text-green-700' : anyConfirmed ? 'bg-orange-100 text-orange-700' : group.some(b => b.isBlueprintSaved) ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>{allConfirmed ? 'Completed' : anyConfirmed ? 'Partial' : group.some(b => b.isBlueprintSaved) ? 'Pending' : 'Not Started'}</div>
                                             <div className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${anyLocked ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>{anyLocked ? 'Locked' : 'Open'}</div>
                                             {anyHidden && <div className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-gray-200 text-gray-700">Hidden</div>}
                                         </div>

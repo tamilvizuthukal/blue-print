@@ -559,8 +559,8 @@ export const runBulkExamExport = async (
         return bp.examTerm === term && bpYear === year;
     });
 
-    // Only include confirmed blueprints and confirmed answer keys
-    const eligibleBlueprints = examBlueprints.filter(bp => bp.isConfirmed && bp.isAnswerKeyConfirmed);
+    // Only include confirmed blueprints and confirmed question papers / answer keys
+    const eligibleBlueprints = examBlueprints.filter(bp => bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed));
 
     if (eligibleBlueprints.length === 0) {
         Swal.fire({
@@ -832,8 +832,8 @@ export const runBulkExamExportAndMerge = async (
         return bp.examTerm === term && bpYear === year;
     });
 
-    // Only include confirmed blueprints and confirmed answer keys
-    const eligibleBlueprints = examBlueprints.filter(bp => bp.isConfirmed && bp.isAnswerKeyConfirmed);
+    // Only include confirmed blueprints and confirmed question papers / answer keys
+    const eligibleBlueprints = examBlueprints.filter(bp => bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed));
 
     if (eligibleBlueprints.length === 0) {
         Swal.fire({

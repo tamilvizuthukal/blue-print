@@ -3,7 +3,7 @@ import Swal from 'sweetalert2';
 import {
   ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Image as ImageIcon, List, ListOrdered,
   FileText, Grid2X2, Info, Layers3, ListChecks, LoaderCircle, LockKeyhole, Columns2,
-  PencilLine, Search, SpellCheck2, Table2, BarChart3, Plus, UserRound, LogOut,
+  PencilLine, Search, Share2, SpellCheck2, Table2, BarChart3, Plus, UserRound, Users, LogOut,
   Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock
 } from 'lucide-react';
 import {
@@ -16,6 +16,7 @@ import {
   getBlueprintById, getCurrentAcademicYear, getDB, initDB, getDiscourses, getFilteredCurriculum,
   getQuestionPaperTypes, saveBlueprint, reviewQuestionWithGemini,
   getManagedExams, isBlueprintExamActive,
+  getShareableUsers, shareBlueprint, removeShare, getSharedWithUsers,
   QuestionReviewSuggestion
 } from '../services/db';
 import { ensureBlueprintItemsHaveQNo, sortBlueprintItems } from '../utils/reportCalculations';
@@ -35,7 +36,7 @@ import TextbookViewer from './TextbookViewer';
 import { useExport } from '../hooks/useExport';
 import './TeacherMobileApp.css';
 
-type Screen = 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'profile' | 'textbook';
+type Screen = 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'share' | 'profile' | 'textbook';
 type SpellTarget = 'question' | 'answer';
 let lastRichEditorSelection: { element: HTMLDivElement; range: Range; target?: SpellTarget } | null = null;
 
@@ -271,7 +272,12 @@ function normalizeCognitiveProcess(value?: CognitiveProcess): CognitiveProcess {
   return match || CognitiveProcess.CP1;
 }
 
-function ContentModeSelector({ value, onChange, disabled = false, title }: { value: ContentMode; onChange: (mode: ContentMode) => void; disabled?: boolean; title: string }) {
+// Question format toggles (பத்தி / டேபிள் / லிஸ்ட் / ஸ்பிளிட் லிஸ்ட்) are not
+// needed for now. They stay in the code so they can be shown again later.
+const SHOW_QUESTION_MODE_SELECTOR = false;
+
+function ContentModeSelector({ value, onChange, disabled = false, title, hidden = false }: { value: ContentMode; onChange: (mode: ContentMode) => void; disabled?: boolean; title: string; hidden?: boolean }) {
+  if (hidden) return null;
   const modes: [ContentMode, string, React.ReactNode][] = [['paragraph', 'பத்தி', 'பத்தி'], ['table', 'டேபிள்', <Table2 size={15}/>], ['list', 'லிஸ்ட்', <List size={15}/>], ['split_list', 'ஸ்பிளிட் லிஸ்ட்', <Columns2 size={15}/>]];
   return <div className="tm-answer-mode-row"><span>{title}</span><div>{modes.map(([mode, label, content]) => <button key={mode} title={label} aria-label={label} disabled={disabled} className={value === mode ? 'active' : ''} onClick={() => onChange(mode)}>{content}</button>)}</div></div>;
 }
@@ -403,6 +409,12 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const savedBlueprintSnapshot = useRef<string | null>(null);
   const mobileRootRef = useRef<HTMLDivElement>(null);
   const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
+  const [shareableUsers, setShareableUsers] = useState<User[]>([]);
+  const [sharedUsers, setSharedUsers] = useState<User[]>([]);
+  const [selectedShareUserId, setSelectedShareUserId] = useState('');
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareBusyUserId, setShareBusyUserId] = useState<string | null>(null);
+  const [shareToast, setShareToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingBlueprint, setLoadingBlueprint] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -565,6 +577,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         normalized.cognitiveProcess = normalizeCognitiveProcess(item.cognitiveProcess);
         if (item.cognitiveProcessB) normalized.cognitiveProcessB = normalizeCognitiveProcess(item.cognitiveProcessB);
         if (Number(normalized.marksPerQuestion) <= 2 || Number(normalized.marksPerQuestionB ?? normalized.marksPerQuestion) <= 2) normalized.hasInternalChoice = false;
+        if (normalized.hasInternalChoice) normalized.timeB = normalized.time;
         const oldDiscourseA = discourses.find(d => d.id === normalized.discourseId);
         const oldRubricsA = oldDiscourseA?.rubrics?.map(r => `${r.point} — ${r.marks} Mark`).join('\n');
         if (oldRubricsA && normalized.answerText === oldRubricsA) { normalized.answerText = ''; normalized.answerBlocks = undefined; }
@@ -637,10 +650,13 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           if (patch.cognitiveProcess !== undefined) next.cognitiveProcessB = next.cognitiveProcess;
           if (!next.unitIdB) next.unitIdB = next.unitId;
           if (!next.subUnitIdB) next.subUnitIdB = next.subUnitId;
+          // The B option of an internal choice always uses the time set for A.
+          if (patch.time !== undefined) next.timeB = next.time;
+          if (patch.hasInternalChoice === true && patch.timeB === undefined) next.timeB = next.time;
         }
         return next;
       });
-      return { ...previous, items, isAnswerKeyConfirmed: false, updatedAt: new Date().toISOString() };
+      return { ...previous, items, isQuestionConfirmed: false, isAnswerKeyConfirmed: false, updatedAt: new Date().toISOString() };
     });
   }, [discourses]);
 
@@ -814,7 +830,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     if (!blueprint || completedCount !== blueprint.items.length) return;
     const result = await Swal.fire({ title: 'வினாக்களையும் விடைகளையும் உறுதி செய்யவா?', text: 'உறுதி செய்த பிறகும் மாற்றங்களைச் செய்து மீண்டும் சேமிக்கலாம்.', icon: 'question', showCancelButton: true, confirmButtonText: 'உறுதி செய்', cancelButtonText: 'திரும்பு' });
     if (!result.isConfirmed) return;
-    const next = { ...blueprint, isAnswerKeyConfirmed: true, isQuestionsSaved: true };
+    const next = { ...blueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true, isQuestionsSaved: true };
     setBlueprint(next);
     setSaving(true);
     try {
@@ -1212,6 +1228,70 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     }
   };
 
+  const loadShareData = async (bpId: string) => {
+    setShareLoading(true);
+    try {
+      const [allUsers, shared] = await Promise.all([
+        getShareableUsers(bpId),
+        getSharedWithUsers(bpId),
+      ]);
+      setShareableUsers(allUsers.filter(u => u.id !== user.id && u.role !== 'ADMIN'));
+      setSharedUsers(shared);
+      setBlueprint(prev => prev && prev.id === bpId ? { ...prev, sharedWith: shared.map(s => s.id) } : prev);
+    } catch {
+      setShareToast({ type: 'error', text: 'ஆசிரியர் பட்டியலைப் பெற முடியவில்லை' });
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const openShareScreen = () => {
+    if (!blueprint) return;
+    setSelectedShareUserId('');
+    setShareToast(null);
+    setScreen('share');
+    void loadShareData(blueprint.id);
+  };
+
+  const handleShareWithTeacher = async (targetUserId: string) => {
+    if (!blueprint || !targetUserId) return;
+    setShareBusyUserId(targetUserId);
+    try {
+      const ok = await shareBlueprint(blueprint.id, user.id, targetUserId);
+      if (ok) {
+        setSelectedShareUserId('');
+        setShareToast({ type: 'success', text: 'வினாத்தாள் பகிரப்பட்டது!' });
+        await loadShareData(blueprint.id);
+        setTimeout(() => setShareToast(null), 2000);
+      } else {
+        setShareToast({ type: 'error', text: 'பகிர முடியவில்லை. ஏற்கனவே பகிரப்பட்டிருக்கலாம்.' });
+      }
+    } catch {
+      setShareToast({ type: 'error', text: 'பகிரும்போது பிழை ஏற்பட்டது.' });
+    } finally {
+      setShareBusyUserId(null);
+    }
+  };
+
+  const handleRemoveTeacherShare = async (targetUserId: string) => {
+    if (!blueprint) return;
+    setShareBusyUserId(targetUserId);
+    try {
+      const ok = await removeShare(blueprint.id, targetUserId);
+      if (ok) {
+        setShareToast({ type: 'success', text: 'பகிர்வு நீக்கப்பட்டது!' });
+        await loadShareData(blueprint.id);
+        setTimeout(() => setShareToast(null), 2000);
+      } else {
+        setShareToast({ type: 'error', text: 'பகிர்வை நீக்க முடியவில்லை.' });
+      }
+    } catch {
+      setShareToast({ type: 'error', text: 'நீக்கும்போது பிழை ஏற்பட்டது.' });
+    } finally {
+      setShareBusyUserId(null);
+    }
+  };
+
   const goBack = () => {
     setShowInfo(false);
     setSpellIssues([]);
@@ -1315,7 +1395,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-primary">
         <label><span>Type <em>*</em></span><select value={format || ''} onChange={e => changeItemFormat(e.target.value)}><option value="">Type தேர்வு</option>{formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label><span>Mark 🔒</span><select value={String(marks)} disabled title="Blueprint-ல் அமைக்கப்பட்ட Mark பூட்டப்பட்டுள்ளது">{markValues.map(mark => <option key={mark} value={mark}>{formatMobileMark(mark)}</option>)}</select></label>
-        <label><span>Time (நிமி.) <em>*</em></span><input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" onChange={e => updateItem(activeItem.id, optionB ? { timeB: e.target.value ? Math.max(1, Number(e.target.value)) : undefined } : { time: e.target.value ? Math.max(1, Number(e.target.value)) : undefined })}/></label>
+        <label><span>Time (நிமி.) <em>*</em></span><input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" readOnly={optionB && activeItem.hasInternalChoice} title={optionB && activeItem.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} aria-readonly={optionB && activeItem.hasInternalChoice} onChange={e => updateItem(activeItem.id, optionB ? { timeB: e.target.value ? Math.max(1, Number(e.target.value)) : undefined } : { time: e.target.value ? Math.max(1, Number(e.target.value)) : undefined })}/></label>
       </div>
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-secondary">
         {discourseRequired(marks) && <label><span>Discourse & Rubrics <em>*</em></span><select value={discourseId || ''} disabled={matchingDiscourses.length === 0} onChange={e => chooseDiscourse(e.target.value)}>
@@ -1350,7 +1430,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       ...(enabled ? {
         itemFormatB: activeItem.itemFormatB || activeItem.itemFormat,
         marksPerQuestionB: activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion,
-        timeB: activeItem.timeB ?? activeItem.time,
+        timeB: activeItem.time,
         discourseIdB: activeItem.discourseIdB || (canReuseDiscourseA && discourses.some(d => d.id === activeItem.discourseId && Number(d.marks) === Number(marksB)) ? activeItem.discourseId : undefined),
         cognitiveProcessB: activeItem.cognitiveProcessB || activeItem.cognitiveProcess,
         unitIdB: activeItem.unitIdB || activeItem.unitId,
@@ -1406,7 +1486,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
     return <>
       {layout === 'text' ? <>
-        <ContentModeSelector title="வினா அமைப்பு" value={mode} disabled={!ready} onChange={next => setQuestionTextMode(optionB, next)}/>
+        <ContentModeSelector title="வினா அமைப்பு" hidden={!SHOW_QUESTION_MODE_SELECTOR} value={mode} disabled={!ready} onChange={next => setQuestionTextMode(optionB, next)}/>
         <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-question`} pasteTarget="question" listIconsOnly enableTableAndImage value={prompt || ''} disabled={!ready} placeholder={optionB ? 'வினா B-ஐ எழுதவும்…' : 'வினாவை இங்கே உள்ளிடவும்…'} onChange={value => setQuestionText(optionB, value)} onCheck={Number(marks) > 2 ? () => void runSpelling('question') : undefined} checkBusy={spellBusy && spellTarget === 'question'} onCopy={() => void copyText(questionText || '')} onPaste={() => void pasteText('question')}/></div>
         {renderReviewSuggestions(optionB ? 'questionTextB' : 'questionText')}
         {!ready && <p className="tm-meta-hint">வினா உரையைத் திறக்க முதலில் {missingFields || 'தேவையான விவரங்களை'} நிரப்பவும்.</p>}
@@ -1528,8 +1608,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         {screen !== 'exams' && screen !== 'profile' && screen !== 'textbook' && (
           <header className="tm-topbar">
             <button className="tm-icon-button" aria-label="பின்னால்" onClick={goBack}><ArrowLeft size={22}/></button>
-            <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'Exam Home' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · Class ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
-            {blueprint && screen !== 'exam-home' && screen !== 'weightage' && <button className={`tm-save-dot ${saving ? 'is-saving' : hasUnsavedChanges ? 'is-dirty' : 'is-clean'}`} onClick={() => void saveCurrent()} disabled={saving || !hasUnsavedChanges} aria-label={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'} title={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'}>{saving ? <LoaderCircle size={20} className="tm-spin"/> : <Save size={20}/>}</button>}
+            <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'Exam Home' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : screen === 'share' ? 'Share Paper' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · Class ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
+            {blueprint && screen !== 'exam-home' && screen !== 'weightage' && screen !== 'share' && <button className={`tm-save-dot ${saving ? 'is-saving' : hasUnsavedChanges ? 'is-dirty' : 'is-clean'}`} onClick={() => void saveCurrent()} disabled={saving || !hasUnsavedChanges} aria-label={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'} title={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'}>{saving ? <LoaderCircle size={20} className="tm-spin"/> : <Save size={20}/>}</button>}
           </header>
         )}
 
@@ -1703,9 +1783,10 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 <div className="tm-feature-grid">
                   <button className="tm-feature-card tm-weightage-feature" onClick={() => setScreen('weightage')}><span className="tm-feature-icon"><Scale size={23}/></span><strong>Weightage Config</strong><small>Unit Weightage &amp; Marks</small>{isWeightageDone && <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span>}<ChevronRight size={17}/></button>
                   <button className="tm-feature-card tm-blueprint-feature" disabled={!isWeightageDone} onClick={() => isWeightageDone && setScreen('blueprint')}><span className="tm-feature-icon"><Grid2X2 size={23}/></span><strong>Blue Print</strong><small>Matrix &amp; Weightage</small>{!isWeightageDone ? <span className="tm-feature-locked"><Lock size={11}/> Save Weightage First</span> : blueprint.isConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span> : null}<ChevronRight size={17}/></button>
-                  <button className="tm-feature-card tm-question-feature" disabled={!isBlueprintDone} onClick={() => isBlueprintDone && setScreen('questions')}><span className="tm-feature-icon"><PencilLine size={23}/></span><strong>Question Paper</strong><small>Questions &amp; Answers</small>{!isBlueprintDone ? <span className="tm-feature-locked"><Lock size={11}/> Save Blueprint First</span> : blueprint.isAnswerKeyConfirmed ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span> : null}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-question-feature" disabled={!isBlueprintDone} onClick={() => isBlueprintDone && setScreen('questions')}><span className="tm-feature-icon"><PencilLine size={23}/></span><strong>Question Paper</strong><small>Questions &amp; Answers</small>{!isBlueprintDone ? <span className="tm-feature-locked"><Lock size={11}/> Save Blueprint First</span> : (blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? <span className="tm-feature-confirmation"><CheckCircle2 size={12}/> Confirmed</span> : null}<ChevronRight size={17}/></button>
                   <button className="tm-feature-card tm-report-feature" disabled={!isQuestionsDone} onClick={() => isQuestionsDone && setScreen('reports')}><span className="tm-feature-icon"><FileText size={23}/></span><strong>Reports View</strong><small>Reports &amp; Answer Key</small>{!isQuestionsDone && <span className="tm-feature-locked"><Lock size={11}/> Save Questions First</span>}<ChevronRight size={17}/></button>
                   <button className="tm-feature-card tm-analysis-feature" disabled={!isWeightageDone} onClick={() => isWeightageDone && setScreen('analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>Marks &amp; Completion</small>{!isWeightageDone && <span className="tm-feature-locked"><Lock size={11}/> Save Weightage First</span>}<ChevronRight size={17}/></button>
+                  <button className="tm-feature-card tm-share-feature" onClick={openShareScreen}><span className="tm-feature-icon"><Share2 size={23}/></span><strong>Share Paper</strong><small>Share with Teachers</small>{(blueprint.sharedWith?.length || 0) > 0 && <span className="tm-feature-confirmation"><Users size={11}/> {blueprint.sharedWith?.length} Shared</span>}<ChevronRight size={17}/></button>
                 </div>
               );
             })()}
@@ -1736,8 +1817,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         {screen === 'questions' && blueprint && curriculum && !blueprint.isLocked && (
           <main className="tm-question-screen tm-screen-content">
             <div className="tm-question-progress"><div><span>வினாக்கள்</span><strong>{completedCount}/{blueprint.items.length} முடிந்தது</strong></div><div className="tm-progress-track"><span style={{ width: `${completedCount / Math.max(1, blueprint.items.length) * 100}%` }}/></div></div>
-            {completedCount === blueprint.items.length && <button className={`tm-confirm-answers ${blueprint.isAnswerKeyConfirmed ? 'confirmed' : ''}`} onClick={() => void confirmQuestionAnswers()} disabled={saving}><CheckCircle2 size={16}/>{blueprint.isAnswerKeyConfirmed ? 'வினா / விடை உறுதி செய்யப்பட்டது' : 'வினா / விடையை உறுதி செய்'}</button>}
-            <div ref={questionPickerRef} className="tm-question-picker" aria-label="வினா தேர்வு">{sortedItems.map((item, index) => <button key={item.id} className={`${item.id === activeItem?.id ? 'active' : ''} ${isItemComplete(item, discourses, blueprint.subject) ? 'done' : isNonEmpty(item.questionText) ? 'saved' : ''}`} onClick={() => { setActiveQuestionId(item.id); setSpellIssues([]); }}><strong>{item.qNo || `Q${index + 1}`}</strong><small>{item.hasInternalChoice && item.marksPerQuestionB && item.marksPerQuestionB !== item.marksPerQuestion ? `${formatMobileMark(item.marksPerQuestion)}/${formatMobileMark(item.marksPerQuestionB)}M` : `${formatMobileMark(item.marksPerQuestion)}M`}</small></button>)}</div>
+            {completedCount === blueprint.items.length && <button className={`tm-confirm-answers ${(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? 'confirmed' : ''}`} onClick={() => void confirmQuestionAnswers()} disabled={saving}><CheckCircle2 size={16}/>{(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? 'வினா / விடை உறுதி செய்யப்பட்டது' : 'வினா / விடையை உறுதி செய்'}</button>}
+            <div ref={questionPickerRef} className="tm-question-picker" aria-label="வினா தேர்வு">{sortedItems.map((item, index) => <button key={item.id} className={`${item.id === activeItem?.id ? 'active' : ''} ${item.hasInternalChoice ? 'has-internal-choice' : ''} ${isItemComplete(item, discourses, blueprint.subject) ? 'done' : isNonEmpty(item.questionText) ? 'saved' : ''}`} title={item.hasInternalChoice ? 'Internal choice (A/B) வினா' : undefined} onClick={() => { setActiveQuestionId(item.id); setSpellIssues([]); }}><strong>{item.qNo || `Q${index + 1}`}</strong><small>{item.hasInternalChoice && item.marksPerQuestionB && item.marksPerQuestionB !== item.marksPerQuestion ? `${formatMobileMark(item.marksPerQuestion)}/${formatMobileMark(item.marksPerQuestionB)}M` : `${formatMobileMark(item.marksPerQuestion)}M`}</small></button>)}</div>
             {activeItem ? <>
               <section className="tm-editor-card tm-question-card">
                 <div className="tm-card-heading"><div><span className="tm-step-chip">01</span><h2>வினா பகுதி</h2></div><button className="tm-info-button" onClick={() => setShowInfo(true)}><Info size={16}/> தகவல்</button></div>
@@ -1870,9 +1951,102 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           </main>
         )}
 
-        {screen === 'reports' && blueprint && curriculum && <main className="tm-screen-content tm-reports-screen"><ReportsView blueprint={blueprint} curriculum={curriculum} discourses={discourses} paperType={currentPaperType} onDownloadPDF={(type) => void exportPDF(blueprint, curriculum, type, false)} onDownloadWord={(type) => void exportWord(blueprint, curriculum, discourses, type)} isAdmin={false} fitMobileA4 onUpdateReportSettings={(settings, perReport) => setBlueprint(prev => prev ? { ...prev, reportSettings: settings, perReportSettings: perReport } : prev)} onSaveSettings={() => saveCurrent()} onUpdateItemField={(id, field, value) => updateItem(id, field, value)} onMoveItem={moveItem} onConfirmAnswerKey={async () => { if (!blueprint) return; const next = { ...blueprint, isAnswerKeyConfirmed: true }; setBlueprint(next); await saveBlueprint(next); savedBlueprintSnapshot.current = JSON.stringify(next); }}/></main>}
+        {screen === 'reports' && blueprint && curriculum && <main className="tm-screen-content tm-reports-screen"><ReportsView blueprint={blueprint} curriculum={curriculum} discourses={discourses} paperType={currentPaperType} onDownloadPDF={(type) => void exportPDF(blueprint, curriculum, type, false)} onDownloadWord={(type) => void exportWord(blueprint, curriculum, discourses, type)} isAdmin={false} fitMobileA4 onUpdateReportSettings={(settings, perReport) => setBlueprint(prev => prev ? { ...prev, reportSettings: settings, perReportSettings: perReport } : prev)} onSaveSettings={() => saveCurrent()} onUpdateItemField={(id, field, value) => updateItem(id, field, value)} onMoveItem={moveItem} onConfirmAnswerKey={async () => { if (!blueprint) return; const next = { ...blueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true, isQuestionsSaved: true }; setBlueprint(next); await saveBlueprint(next); savedBlueprintSnapshot.current = JSON.stringify(next); }}/></main>}
 
         {screen === 'analysis' && blueprint && curriculum && (blueprint.isWeightageConfigured || blueprint.isConfirmed) && <AnalysisScreen blueprint={blueprint} curriculum={curriculum} paperType={currentPaperType} onGoQuestions={() => setScreen('questions')} />}
+
+        {screen === 'share' && blueprint && (() => {
+          const availableTeachers = shareableUsers
+            .filter(u => !sharedUsers.some(s => s.id === u.id))
+            .sort((a, b) => a.name.localeCompare(b.name));
+          return (
+            <main className="tm-screen-content tm-share-screen">
+              <div className="tm-share-hero">
+                <div className="tm-share-hero-top">
+                  <span className="tm-share-hero-badge"><Share2 size={12} /> வினாத்தாள் பகிர்வு</span>
+                  <span className="tm-share-hero-badge"><Users size={12} /> {sharedUsers.length} பகிர்வுகள்</span>
+                </div>
+                <h2>Class {blueprint.classLevel} · {blueprint.subject}</h2>
+                <p>{blueprint.examTerm} · {blueprint.setId || 'Set A'} · {blueprint.questionPaperTypeName}</p>
+              </div>
+
+              {shareToast && (
+                <div style={{ flexShrink: 0, padding: '10px 14px', borderRadius: '14px', fontSize: '12.5px', fontWeight: 700, background: shareToast.type === 'success' ? '#dcfce7' : '#fee2e2', color: shareToast.type === 'success' ? '#166534' : '#991b1b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CheckCircle2 size={16} />
+                  <span>{shareToast.text}</span>
+                </div>
+              )}
+
+              {shareLoading ? (
+                <div className="tm-share-empty">
+                  <LoaderCircle size={24} className="animate-spin" style={{ margin: '0 auto 8px', color: '#4f46e5' }} />
+                  தேர்வுக்கு அசைன் செய்யப்பட்ட ஆசிரியர்கள் ஏற்றப்படுகிறார்கள்...
+                </div>
+              ) : (
+                <>
+                  <div className="tm-share-picker-card">
+                    <label htmlFor="tm-share-teacher-select">ஆசிரியரைத் தேர்ந்தெடுக்கவும் ({availableTeachers.length})</label>
+                    <select
+                      id="tm-share-teacher-select"
+                      value={selectedShareUserId}
+                      onChange={e => setSelectedShareUserId(e.target.value)}
+                      className="tm-share-select"
+                    >
+                      <option value="">-- ஆசிரியரைத் தேர்ந்தெடுக்கவும் --</option>
+                      {availableTeachers.map(u => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}{u.schoolName ? ` · ${u.schoolName}` : ''}{u.pen ? ` (${u.pen})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="tm-share-submit-btn"
+                      disabled={!selectedShareUserId || shareBusyUserId === selectedShareUserId}
+                      onClick={() => void handleShareWithTeacher(selectedShareUserId)}
+                    >
+                      <Share2 size={15} />
+                      <span>{shareBusyUserId ? 'பகிரப்படுகிறது...' : 'வினாத்தாளைப் பகிர் (Share)'}</span>
+                    </button>
+                  </div>
+
+                  <div>
+                    <div className="tm-share-section-label">
+                      <span>பகிரப்பட்ட ஆசிரியர்கள்</span>
+                      <span>{sharedUsers.length}</span>
+                    </div>
+                    {sharedUsers.length === 0 ? (
+                      <div className="tm-share-empty">
+                        இதுவரை இந்த வினாத்தாள் யாருடனும் பகிரப்படவில்லை.
+                      </div>
+                    ) : (
+                      <div className="tm-share-list">
+                        {sharedUsers.map(u => (
+                          <div key={u.id} className="tm-share-row is-shared">
+                            <div className="tm-share-avatar">{u.name.charAt(0).toUpperCase()}</div>
+                            <div className="tm-share-user-info">
+                              <strong>{u.name}</strong>
+                              <small>{[u.schoolName, u.pen ? `PEN: ${u.pen}` : ''].filter(Boolean).join(' · ') || u.username}</small>
+                            </div>
+                            <button
+                              type="button"
+                              className="tm-share-action-btn danger"
+                              disabled={shareBusyUserId === u.id}
+                              onClick={() => void handleRemoveTeacherShare(u.id)}
+                            >
+                              <Trash2 size={13} />
+                              <span>நீக்கு</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </main>
+          );
+        })()}
 
         {showInfo && activeItem && blueprint && <div className="tm-drawer-backdrop" role="presentation" onClick={() => setShowInfo(false)}><aside className="tm-info-drawer" role="dialog" aria-modal="true" aria-label="வினா தகவல்" onClick={e => e.stopPropagation()}><div className="tm-drawer-head"><div><span>QUESTION DETAILS</span><h2>வினா விவரங்கள்</h2></div><button className="tm-icon-button" onClick={() => setShowInfo(false)} aria-label="மூடு"><X size={21}/></button></div><div className="tm-drawer-scroll"><div className="tm-info-qno"><span>{activeItem.qNo || 'வினா'}</span><b>{formatMobileMark(activeItem.marksPerQuestion)} Markகள்</b></div><InfoRow label="தேர்வு" value={blueprint.questionPaperTypeName}/><InfoRow label="பாடம்" value={blueprint.subject}/><InfoRow label="வகுப்பு" value={String(blueprint.classLevel)}/><InfoRow label="Term" value={blueprint.examTerm}/><InfoRow label="Unit" value={curriculum.units.find(u => u.id === activeItem.unitId)?.name || '—'}/><InfoRow label="பாடப்பகுதி" value={curriculum.units.flatMap(u => u.subUnits).find(s => s.id === activeItem.subUnitId)?.name || '—'}/><InfoRow label="Knowledge Level" value={activeItem.knowledgeLevel}/><InfoRow label="Cognitive Process" value={activeItem.cognitiveProcess}/><InfoRow label="வினா Type" value={activeItem.itemFormat}/><InfoRow label="Question count" value={String(activeItem.questionCount)}/><InfoRow label="மொத்த Mark" value={formatMobileMark(activeItem.totalMarks)}/><InfoRow label="Section" value={currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.instruction || currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.id || '—'}/><InfoRow label="Learning outcome" value={curriculum.units.find(u => u.id === activeItem.unitId)?.subUnits.find(s => s.id === activeItem.subUnitId)?.learningOutcomes || curriculum.units.find(u => u.id === activeItem.unitId)?.learningOutcomes || '—'}/><InfoRow label="Discourse" value={discourses.find(d => d.id === activeItem.discourseId)?.name || 'தேர்வு செய்யப்படவில்லை'}/><InfoRow label="உறுதி நிலை" value={activeQuestionComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்'}/></div><button className="tm-primary-action tm-drawer-done" onClick={() => setShowInfo(false)}>முடிந்தது</button></aside></div>}
 

@@ -21,7 +21,7 @@ interface AdminDashboardProps {
 
 import { TableRowSkeleton } from './LoadingSkeleton';
 
-type ConfirmStatus = 'Confirmed' | 'Pending' | 'Not Yet Started';
+type ConfirmStatus = 'Completed' | 'Pending' | 'Not Started';
 
 const isEmptyHtml = (html?: string) => {
     if (!html) return true;
@@ -30,17 +30,23 @@ const isEmptyHtml = (html?: string) => {
     return clean === '';
 };
 
+const getBlueprintStatus = (bp: Blueprint): ConfirmStatus => {
+    if (bp.isConfirmed) return 'Completed';
+    if (bp.isBlueprintSaved) return 'Pending';
+    return 'Not Started';
+};
+
 const getQuestionStatus = (bp: Blueprint): ConfirmStatus => {
-    if (bp.isQuestionConfirmed) return 'Confirmed';
+    if (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed) return 'Completed';
     const hasStarted = bp.items.some(item =>
         (item.questionText && !isEmptyHtml(item.questionText)) ||
         (item.questionTextB && !isEmptyHtml(item.questionTextB))
     );
-    return hasStarted ? 'Pending' : 'Not Yet Started';
+    return hasStarted ? 'Pending' : 'Not Started';
 };
 
 const getAnswerKeyStatus = (bp: Blueprint): ConfirmStatus => {
-    if (bp.isAnswerKeyConfirmed) return 'Confirmed';
+    if (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed) return 'Completed';
     const hasStarted = bp.items.some(item =>
         (item.answerText && !isEmptyHtml(item.answerText)) ||
         (item.answerTextB && !isEmptyHtml(item.answerTextB)) ||
@@ -51,7 +57,7 @@ const getAnswerKeyStatus = (bp: Blueprint): ConfirmStatus => {
         (item.furtherInfo && item.furtherInfo.trim() !== '') ||
         (item.furtherInfoB && item.furtherInfoB.trim() !== '')
     );
-    return hasStarted ? 'Pending' : 'Not Yet Started';
+    return hasStarted ? 'Pending' : 'Not Started';
 };
 
 const getSubjectCode = (subject: string) => {
@@ -131,7 +137,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
 
                 const groupList = Object.values(groups);
                 const completedSetsCount = groupList.filter(group => 
-                    group.some(bp => bp.isConfirmed && bp.isAnswerKeyConfirmed)
+                    group.some(bp => bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed))
                 ).length;
                 
                 const pendingSetsCount = groupList.length - completedSetsCount;
@@ -219,8 +225,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
         }
 
         return {
-            pending: filtered.filter(bp => !(bp.isConfirmed && bp.isAnswerKeyConfirmed)).length,
-            completed: filtered.filter(bp => bp.isConfirmed && bp.isAnswerKeyConfirmed).length
+            pending: filtered.filter(bp => !(bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed))).length,
+            completed: filtered.filter(bp => bp.isConfirmed && (bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed)).length
         };
     }, [allBlueprints, selectedFilter, selectedClass, selectedSubject]);
 
@@ -242,11 +248,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
             filtered = filtered.filter(bp => bp.subject === selectedSubject);
         }
 
-        // Filter based on completion status (Both must be confirmed for Completed list)
+        // Filter based on completion status (Blueprint & Question Paper/Answer Key must be confirmed for Completed list)
         if (activeTab === 'completed') {
-            filtered = filtered.filter(bp => bp.isConfirmed === true && bp.isAnswerKeyConfirmed === true);
+            filtered = filtered.filter(bp => bp.isConfirmed === true && (bp.isQuestionConfirmed === true || bp.isAnswerKeyConfirmed === true));
         } else {
-            filtered = filtered.filter(bp => !(bp.isConfirmed === true && bp.isAnswerKeyConfirmed === true));
+            filtered = filtered.filter(bp => !(bp.isConfirmed === true && (bp.isQuestionConfirmed === true || bp.isAnswerKeyConfirmed === true)));
         }
 
         const groups: Record<string, Blueprint[]> = {};
@@ -282,10 +288,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
 
     const renderStatusBadge = (status: ConfirmStatus) => {
         switch (status) {
-            case 'Confirmed':
+            case 'Completed':
                 return (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-green-100 text-green-700 border border-green-200">
-                        Confirmed
+                        Completed
                     </span>
                 );
             case 'Pending':
@@ -294,17 +300,17 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                         Pending
                     </span>
                 );
-            case 'Not Yet Started':
+            case 'Not Started':
                 return (
                     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest bg-gray-100 text-gray-500 border border-gray-200">
-                        Not Yet Started
+                        Not Started
                     </span>
                 );
         }
     };
 
     const getStatusTone = (status: ConfirmStatus) => {
-        if (status === 'Confirmed') return { dot: 'bg-emerald-500', text: 'text-emerald-600' };
+        if (status === 'Completed') return { dot: 'bg-emerald-500', text: 'text-emerald-600' };
         if (status === 'Pending') return { dot: 'bg-amber-500', text: 'text-amber-600' };
         return { dot: 'bg-slate-300', text: 'text-slate-400' };
     };
@@ -610,7 +616,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                         const assignedTeachers = users.filter(u => allOwners.includes(u.id) && u.role !== 'ADMIN');
                                         const isLatest = currentPage === 1 && i === 0;
                                         const statuses: Array<{ label: string; status: ConfirmStatus }> = [
-                                            { label: 'Blueprint', status: bp.isConfirmed ? 'Confirmed' : 'Pending' },
+                                            { label: 'Blueprint', status: getBlueprintStatus(bp) },
                                             { label: 'Question', status: getQuestionStatus(bp) },
                                             { label: 'Answer Key', status: getAnswerKeyStatus(bp) }
                                         ];
@@ -672,7 +678,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                                                     {label}
                                                                 </div>
                                                                 <div className={`mt-1 text-[10px] font-black uppercase tracking-wide ${tone.text}`}>
-                                                                    {status === 'Not Yet Started' ? 'Not Yet' : status}
+                                                                    {status}
                                                                 </div>
                                                             </div>
                                                         );
@@ -763,7 +769,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                                         </div>
                                                     </td>
                                                     <td className="p-5 sm:p-6 text-center">
-                                                        {renderStatusBadge(bp.isConfirmed ? 'Confirmed' : 'Pending')}
+                                                        {renderStatusBadge(getBlueprintStatus(bp))}
                                                     </td>
                                                     <td className="p-5 sm:p-6 text-center">
                                                         {renderStatusBadge(getQuestionStatus(bp))}

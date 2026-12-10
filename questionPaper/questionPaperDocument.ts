@@ -271,6 +271,7 @@ function mergeDecorationTail(pages: PlannedPage[], measureBlock: (block: PaperBl
   if (lastPage.blocks.length !== 1) return result;
   const decoration = lastPage.blocks[0];
   if (decoration.kind !== 'decoration') return result;
+  if (decoration.breakBefore || decoration.preferredPage) return result;
 
   const previous = result[lastIndex - 1];
   const decorationHeight = measureBlock(decoration);
@@ -280,6 +281,8 @@ function mergeDecorationTail(pages: PlannedPage[], measureBlock: (block: PaperBl
   if (previous.usedHeightMm + spacing + decorationHeight <= available + 0.05) {
     previous.blocks.push(decoration);
     previous.usedHeightMm = Math.round((previous.usedHeightMm + spacing + decorationHeight) * 10) / 10;
+    previous.freeHeightMm = Math.round(Math.max(0, available - previous.usedHeightMm) * 10) / 10;
+    previous.overflowMm = Math.round(Math.max(0, previous.usedHeightMm - available) * 10) / 10;
     result.pop();
   }
   return result;
@@ -370,7 +373,7 @@ export function renderDocumentHtml(input: RenderDocumentHtmlInput): string {
 ${fontCss}
 </style>
 <style>
-${buildPrintPageRuleCss({ isolate: !standalone })}
+${buildPrintPageRuleCss({ isolate: !standalone, orientation: layout.orientation })}
 ${css}
 </style>
 `;

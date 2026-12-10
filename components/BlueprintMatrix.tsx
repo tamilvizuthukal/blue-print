@@ -44,6 +44,7 @@ import {
   validateMatrixDrop,
 } from '../utils/matrixAdvisorDataset';
 import { computeRoundedUnitTargets } from '../utils/exactWeightageAllocator';
+import { analyzeSubUnitBalance } from '../utils/subUnitBalancer';
 
 // ─── Exported Question Number Utility ────────────────────────────────────────
 /**
@@ -326,17 +327,27 @@ const sanitizeBlueprintItem = (item: BlueprintItem): Partial<BlueprintItem> => {
   }
 
   if (item.hasInternalChoice) {
-    if (!item.unitIdB) patch.unitIdB = item.unitId;
-    if (!item.subUnitIdB) patch.subUnitIdB = item.subUnitId;
-    if (!item.knowledgeLevelB) patch.knowledgeLevelB = item.knowledgeLevel;
+    if (!item.unitIdB && item.unitId) patch.unitIdB = item.unitId;
+    if (!item.subUnitIdB && item.subUnitId) patch.subUnitIdB = item.subUnitId;
+    if (!item.knowledgeLevelB && item.knowledgeLevel) patch.knowledgeLevelB = item.knowledgeLevel;
     if (!item.cognitiveProcessB) patch.cognitiveProcessB = safeCP;
-    if (!item.itemFormatB) patch.itemFormatB = item.itemFormat;
-  } else if (item.unitIdB || item.subUnitIdB || item.knowledgeLevelB || item.cognitiveProcessB || item.itemFormatB) {
+    if (!item.itemFormatB && item.itemFormat) patch.itemFormatB = item.itemFormat;
+  } else if (
+    item.unitIdB ||
+    item.subUnitIdB ||
+    item.knowledgeLevelB ||
+    item.cognitiveProcessB ||
+    item.itemFormatB ||
+    item.discourseIdB ||
+    item.enableDiscourseB
+  ) {
     patch.unitIdB = undefined;
     patch.subUnitIdB = undefined;
     patch.knowledgeLevelB = undefined;
     patch.cognitiveProcessB = undefined;
     patch.itemFormatB = undefined;
+    patch.discourseIdB = undefined;
+    patch.enableDiscourseB = undefined;
   }
 
   return patch;
@@ -540,6 +551,19 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
     }
   };
 
+  const normClass = (v: unknown) => {
+    if (v === 'SSLC') return 'SSLC';
+    const n = Number(v);
+    return Number.isFinite(n) ? String(n) : String(v ?? '').trim();
+  };
+  const matchingAdminConfigs = (db.examConfigs || []).filter(
+    c =>
+      normClass(c.classLevel) === normClass(blueprint.classLevel) &&
+      String(c.subject).trim() === String(curriculum?.subject ?? blueprint.subject).trim() &&
+      String(c.term).trim() === String(blueprint.examTerm).trim()
+  );
+  const adminConfig = matchingAdminConfigs[matchingAdminConfigs.length - 1];
+
   const configuredWeightages = getTermConfiguration(db, blueprint.examTerm, curriculum.subject, curriculum.classLevel, blueprint.weightages);
   if (configuredWeightages.length === 0) {
     pushError({
@@ -556,18 +580,6 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
       detail: `காரணம்: தற்போது ${Math.round(configuredWeightages.reduce((sum, weightage) => sum + weightage.w, 0) * 100)}% உள்ளது. Weightage Config-இல் மொத்தத்தை 100% ஆக சரிசெய்யவும்.`,
     });
   } else if (curriculum?.units && curriculum.units.length > 0) {
-    const normClass = (v: unknown) => {
-      if (v === 'SSLC') return 'SSLC';
-      const n = Number(v);
-      return Number.isFinite(n) ? String(n) : String(v ?? '').trim();
-    };
-    const matchingAdminConfigs = (db.examConfigs || []).filter(
-      c =>
-        normClass(c.classLevel) === normClass(blueprint.classLevel) &&
-        String(c.subject).trim() === String(curriculum.subject).trim() &&
-        String(c.term).trim() === String(blueprint.examTerm).trim()
-    );
-    const adminConfig = matchingAdminConfigs[matchingAdminConfigs.length - 1];
     const weightageRuleCheck = validateUnitWeightages({
       classLevel: blueprint.classLevel,
       subject: curriculum.subject,
@@ -796,8 +808,6 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
   const subUnitTargets: ValidationResult['analytics']['subUnitTargets'] = [];
   let uncoveredSubUnits = 0;
   const totalSubUnitCount = curriculum.units.reduce((sum, unit) => sum + unit.subUnits.length, 0);
-  const idealSubUnitMarks = totalSubUnitCount > 0 ? blueprint.totalMarks / totalSubUnitCount : 0;
-  const balancingTolerance = Math.max(...paperType.sections.map(s => s.marks), 2);
 
   const matchedUnitWeights = curriculum.units
     .map(u => {
@@ -814,12 +824,8 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
     const hasExplicitZeroWeightage = !configuredWeightage && (
       (Array.isArray(blueprint.weightages) &&
         blueprint.weightages.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0)) ||
-      (!blueprint.weightages?.length && (db.examConfigs || []).some(
-        c =>
-          String(c.subject).trim() === String(curriculum.subject).trim() &&
-          String(c.term).trim() === String(blueprint.examTerm).trim() &&
-          c.weightages?.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0)
-      ))
+      (!blueprint.weightages?.length &&
+        Boolean(adminConfig?.weightages?.some(w => Number(w.unitNumber) === unit.unitNumber && Number(w.percentage) === 0)))
     );
     const roundedInfo = roundedUnitTargetMap.get(unit.id);
     const idealUnitMarks = roundedInfo ? roundedInfo.roundedTarget : 0;
@@ -862,7 +868,7 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
       allowedCombinations: unitComboRules.combos.map(unitComboRules.describe),
     });
 
-    if (items.length > 0 && configuredWeightage && !isWithinRoundedTarget) {
+    if (items.length > 0 && (configuredWeightage || hasExplicitZeroWeightage) && !isWithinRoundedTarget) {
       const direction = unitDeviation > 0 ? 'அதிகமாக' : 'குறைவாக';
       const absDiff = Math.abs(unitDeviation);
       const fixSuggestion = unitDeviation > 0
@@ -874,7 +880,7 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
       pushError({
         type: 'error',
         code: `UNIT_BALANCE_${unit.id}`,
-        message: `"${unit.name}" — ${Math.round(configuredWeightage.w * 100)}% இலக்கு ${formatMarks(idealUnitMarks)}M${roundRangeHint}; தற்போது ${formatMarks(unitMarks)}M (${formatMarks(absDiff)}M ${direction}).`,
+        message: `"${unit.name}" — ${Math.round((configuredWeightage?.w || 0) * 100)}% இலக்கு ${formatMarks(idealUnitMarks)}M${roundRangeHint}; தற்போது ${formatMarks(unitMarks)}M (${formatMarks(absDiff)}M ${direction}).`,
         detail: `காரணம்: யூனிட்டின் மொத்த மதிப்பெண் நிர்ணயிக்கப்பட்ட weightage இலக்குடன் பொருந்தவில்லை. ${fixSuggestion}`,
         comboOptions: unitComboRules.combos.map(unitComboRules.describe),
       });
@@ -888,20 +894,43 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
       });
     }
 
-    unit.subUnits.forEach(su => {
+    // Compare the unit against the best whole-mark partition that the same
+    // questions can actually create. This prevents false "unbalanced" alerts
+    // for unavoidable combinations such as 6+1+1 or 5+3 in a unit.
+    const balanceUnitItems = items.filter(i => i.unitId === unit.id);
+    const balance = analyzeSubUnitBalance(
+      balanceUnitItems.map(item => {
+        const bin = unit.subUnits.findIndex(su => su.id === item.subUnitId);
+        return {
+          marks: Number(item.totalMarks) || 0,
+          bin: bin >= 0 ? bin : 0,
+          id: item.id,
+          label: item.qNo || `${item.totalMarks}M வினா`,
+        };
+      }),
+      unit.subUnits.length,
+      { randomize: false }
+    );
+    const suggestedDistributionText = unit.subUnits
+      .map((su, index) => `${su.name} ${balance.bestLoads[index] || 0}M`)
+      .join(' + ');
+
+    unit.subUnits.forEach((su, suIndex) => {
       const suMarks = items
         .filter(i => (i.unitId === unit.id && i.subUnitId === su.id) || (i.hasInternalChoice && i.unitIdB === unit.id && i.subUnitIdB === su.id))
         .reduce((acc, i) => acc + i.totalMarks, 0);
       const pct = blueprint.totalMarks > 0 ? Math.round((suMarks / blueprint.totalMarks) * 100) : 0;
       subUnitCoverage.push({ unitId: unit.id, subUnitId: su.id, marks: suMarks, pct });
-      const subDeviation = Math.round((suMarks - idealSubUnitMarks) * 10) / 10;
+      const balanceMarks = balance.currentLoads[suIndex] || 0;
+      const targetMarks = balance.bestLoads[suIndex] || 0;
+      const subDeviation = Math.round((balanceMarks - targetMarks) * 10) / 10;
       subUnitTargets.push({
         unitId: unit.id,
         unitName: unit.name,
         subUnitId: su.id,
         subUnitName: su.name,
-        actual: suMarks,
-        ideal: Math.round(idealSubUnitMarks * 10) / 10,
+        actual: balanceMarks,
+        ideal: targetMarks,
         deviation: subDeviation,
         pct,
       });
@@ -912,12 +941,22 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
           message: `"${su.name}" — வினாக்கள் ஒதுக்கப்படவில்லை (விருப்பம்)`,
           detail: 'ஒரே அலகின் எந்த துணை அலகிலும் வினாக்கள் இருக்கலாம். தேவைப்பட்டால் இந்த துணை அலகிலும் வினா சேர்க்கலாம்.'
         });
-      } else if (items.length > 0 && Math.abs(subDeviation) > balancingTolerance) {
+      } else if (items.length > 0 && balance.overfullBins.includes(suIndex)) {
+        const relevantMoves = balance.moves.filter(move => move.fromBin === suIndex);
+        const moveHint = (relevantMoves.length > 0 ? relevantMoves : balance.moves)
+          .map(move => {
+            const item = balanceUnitItems[move.tokenIndex];
+            const label = item?.qNo || `${move.marks}M வினா`;
+            const fromName = unit.subUnits[move.fromBin]?.name || '';
+            const toName = unit.subUnits[move.toBin]?.name || '';
+            return `${label}: "${fromName}" → "${toName}"`;
+          })
+          .join('; ');
         pushError({
           type: 'info',
           code: `SUBUNIT_BALANCE_${su.id}`,
-          message: `"${su.name}" — ideal ${Math.round(idealSubUnitMarks)}M-இல் இருந்து ${subDeviation > 0 ? '+' : ''}${subDeviation}M வேறுபாடு (பரிந்துரை)`,
-          detail: 'துணை அலகுகளுக்கு சம சதவீதம் கட்டாயமில்லை. ஒரே அலகின் எந்த துணை அலகிலும் வினாக்களை அமைக்கலாம்; சமநிலை விரும்பினால் இதை கருத்தில் கொள்ளலாம்.',
+          message: `"${su.name}" — ${balanceMarks}M; சாத்தியமான அதிகபட்சம் ${balance.bestMaxLoad}M (பரிந்துரை)`,
+          detail: `காரணம்: இந்த அலகின் வினா மதிப்பெண்களை முழு எண்ணாகப் பிரிக்கும்போது ${suggestedDistributionText} என்பதே சிறந்த சமநிலை. தற்போது "${su.name}"-ல் ${balanceMarks}M உள்ளது.${moveHint ? ` செய்ய வேண்டியது: ${moveHint}.` : ''} முழு மதிப்பெண் வினாக்களைப் பிரிக்க முடியாததால் இது கட்டாயப் பிழையல்ல.`,
         });
       }
     });
@@ -932,20 +971,9 @@ export function validateBlueprint(blueprint: Blueprint, paperType: PaperType, cu
   }
 
   if (items.length > 0) {
-    const allSubMarks = subUnitCoverage.filter(s => s.marks > 0).map(s => s.marks);
-    if (allSubMarks.length > 1) {
-      const maxM = Math.max(...allSubMarks);
-      const minM = Math.min(...allSubMarks);
-      const sectionMarkValues = paperType.sections.map(s => s.marks);
-      const maxAllowedDiff = Math.max(...sectionMarkValues, 2);
-      if ((maxM - minM) > maxAllowedDiff * 2) {
-        pushError({
-          type: 'info', code: 'SUBUNIT_IMBALANCE',
-          message: `பாடப்பகுதி மதிப்பெண் வேறுபாடு: ${minM}M – ${maxM}M`,
-          detail: 'இது சாதாரணமானது. தேவைப்பட்டால் மதிப்பெண்களை சமப்படுத்தலாம்.'
-        });
-      }
-    }
+    // Per-unit SUBUNIT_BALANCE advisories above already use the best achievable
+    // whole-mark distribution, so a global min–max warning would be redundant
+    // and would re-introduce false positives for unavoidable combinations.
   }
 
   if (items.length > 0) {
@@ -1673,10 +1701,10 @@ const ItemCard: React.FC<ItemCardProps> = ({
     const marks = item.marksPerQuestion;
     const normalizedVal = (val as string).toUpperCase();
 
-    const isSR1 = normalizedVal.includes('SR1') || normalizedVal.includes('MCI');
-    const isSR2 = normalizedVal.includes('SR2') || normalizedVal.includes('MI');
-    const isCRS1 = normalizedVal.includes('CRS1') || normalizedVal.includes('VSA');
-    const isCRS2 = normalizedVal.includes('CRS2') || normalizedVal.includes('SA');
+    const isSR1 = /\bSR1\b|\bMCI\b/.test(normalizedVal);
+    const isSR2 = /\bSR2\b|\bMI\b/.test(normalizedVal);
+    const isCRS1 = /\bCRS1\b|\bVSA\b/.test(normalizedVal);
+    const isCRS2 = /\bCRS2\b|\bSA\b/.test(normalizedVal);
 
     if (marks === 1 || marks === 2) {
       if (!isSR1 && !isSR2 && !isCRS1) {

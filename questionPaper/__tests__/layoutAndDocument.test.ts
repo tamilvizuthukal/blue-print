@@ -25,7 +25,7 @@ test('an unknown or empty payload produces the full default v2 layout', () => {
     assert.equal(layout.mode, 'smart', 'pages must fill continuously by default');
     assert.deepEqual(layout.pageRules, defaultPageRulesForQuestionCount(15));
     assert.equal(layout.footer.showPageNumber, true);
-    assert.equal(layout.runningHeader, false);
+    assert.equal(layout.runningHeader, DEFAULT_QUESTION_PAPER_LAYOUT.runningHeader);
   });
 });
 

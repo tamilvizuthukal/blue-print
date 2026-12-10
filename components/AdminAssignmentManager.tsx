@@ -1355,11 +1355,17 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                             const bp = assignment.blueprint;
                                             const teacher = assignment.teacher;
                                             
-                                            // Calculate confirmed components count
+                                            // Calculate confirmed components count (Question Paper & Answer Key are unified)
+                                            const isQpOrAkConfirmed = !!(bp.isQuestionConfirmed || bp.isAnswerKeyConfirmed);
+                                            const blueprintStatus = bp.isConfirmed
+                                                ? 'Completed'
+                                                : bp.isBlueprintSaved
+                                                    ? 'Pending'
+                                                    : 'Not Started';
                                             const confirmedCount = [
-                                                bp.isConfirmed, 
-                                                bp.isQuestionConfirmed, 
-                                                bp.isAnswerKeyConfirmed
+                                                bp.isConfirmed,
+                                                isQpOrAkConfirmed,
+                                                isQpOrAkConfirmed
                                             ].filter(Boolean).length;
                                             
                                             let badgeClass = "bg-amber-50 text-amber-700 border-amber-200";
@@ -1439,20 +1445,20 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-600 font-medium">
                                                                 <span className="flex items-center gap-1">
                                                                     <span>📊 Blueprint:</span>
-                                                                    <span className={`font-black text-xs ${bp.isConfirmed ? "text-green-600" : "text-amber-500"}`}>
-                                                                        {bp.isConfirmed ? "✅" : "⏳"}
+                                                                    <span className={`font-black text-xs ${blueprintStatus === 'Completed' ? "text-green-600" : blueprintStatus === 'Pending' ? "text-amber-500" : "text-gray-400"}`}>
+                                                                        {blueprintStatus === 'Completed' ? "✅ Completed" : blueprintStatus === 'Pending' ? "⏳ Pending" : "Not Started"}
                                                                     </span>
                                                                 </span>
                                                                 <span className="flex items-center gap-1">
                                                                     <span>📄 Question Paper:</span>
-                                                                    <span className={`font-black text-xs ${bp.isQuestionConfirmed ? "text-green-600" : "text-amber-500"}`}>
-                                                                        {bp.isQuestionConfirmed ? "✅" : "⏳"}
+                                                                    <span className={`font-black text-xs ${isQpOrAkConfirmed ? "text-green-600" : "text-amber-500"}`}>
+                                                                        {isQpOrAkConfirmed ? "✅ Completed" : "⏳ Pending"}
                                                                     </span>
                                                                 </span>
                                                                 <span className="flex items-center gap-1">
                                                                     <span>🔑 Answer Key:</span>
-                                                                    <span className={`font-black text-xs ${bp.isAnswerKeyConfirmed ? "text-green-600" : "text-amber-500"}`}>
-                                                                        {bp.isAnswerKeyConfirmed ? "✅" : "⏳"}
+                                                                    <span className={`font-black text-xs ${isQpOrAkConfirmed ? "text-green-600" : "text-amber-500"}`}>
+                                                                        {isQpOrAkConfirmed ? "✅ Completed" : "⏳ Pending"}
                                                                     </span>
                                                                 </span>
                                                             </div>

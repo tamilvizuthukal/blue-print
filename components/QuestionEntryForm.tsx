@@ -324,113 +324,73 @@ export const QuestionEntryForm = ({
                 </button>
             )}
 
-            {/* Confirmation Status Banner */}
-            {!(activeEntryCategory === 'question' && blueprint.isQuestionConfirmed) && <div className="mb-2.5 p-1.5 rounded-xl border transition-all no-print bg-white shadow-sm">
-                {activeEntryCategory === 'question' ? (
-                    <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isQuestionConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                            <div className="flex items-start gap-2.5">
-                                {isQuestionConfirmable ? (
-                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
-                                ) : (
-                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
-                                )}
-                                <div>
-                                    <h4 className="font-bold text-xs md:text-sm">
-                                        {isQuestionConfirmable 
-                                            ? 'Question Paper Ready to Confirm' 
-                                            : 'Question Paper Pending Confirmation'
-                                        }
-                                    </h4>
-                                    {questionValidationErrors.length > 0 && (
-                                        <ul className="text-xs list-disc list-inside mt-0.5 space-y-0.5 opacity-90">
-                                            {questionValidationErrors.map((err, idx) => (
-                                                <li key={idx}>{err}</li>
-                                            ))}
-                                        </ul>
-                                    )}
+            {/* Unified Confirmation Status Banner (Question Paper & Answer Key) */}
+            {(() => {
+                const isUnifiedConfirmed = !!(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed);
+                const unifiedValidationErrors = [...questionValidationErrors, ...answerValidationErrors];
+                const isUnifiedConfirmable = unifiedValidationErrors.length === 0;
+                const handleConfirm = onConfirmQuestions || onConfirmAnswerKey;
+
+                return (
+                    <div className="mb-2.5 p-1.5 rounded-xl border transition-all no-print bg-white shadow-sm">
+                        {isUnifiedConfirmed ? (
+                            <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 px-3 py-2 rounded-lg text-emerald-800">
+                                <div className="flex items-center gap-2">
+                                    <CheckCircle2 className="text-emerald-500 shrink-0" size={18} />
+                                    <h4 className="font-bold text-xs md:text-sm">Question Paper &amp; Answer Key Confirmed</h4>
                                 </div>
                             </div>
-                            {isQuestionConfirmable && onConfirmQuestions && (
-                                <button
-                                    onClick={async () => {
-                                        const res = await Swal.fire({
-                                            title: 'Are you sure?',
-                                            text: 'Once confirmed, you will not be able to edit the question paper. Do you want to proceed?',
-                                            icon: 'warning',
-                                            showCancelButton: true,
-                                            confirmButtonColor: '#2563eb',
-                                            cancelButtonColor: '#64748b',
-                                            confirmButtonText: 'Yes, Confirm',
-                                            cancelButtonText: 'Cancel'
-                                        });
-                                        if (res.isConfirmed) {
-                                            onConfirmQuestions();
-                                        }
-                                    }}
-                                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all shadow-md shadow-blue-100 flex items-center gap-1.5 shrink-0 self-start md:self-center cursor-pointer border-0"
-                                >
-                                    <CheckCircle2 size={14} /> Confirm Question Paper
-                                </button>
-                            )}
+                        ) : (
+                            <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isUnifiedConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                                <div className="flex items-start gap-2.5">
+                                    {isUnifiedConfirmable ? (
+                                        <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
+                                    ) : (
+                                        <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
+                                    )}
+                                    <div>
+                                        <h4 className="font-bold text-xs md:text-sm">
+                                            {isUnifiedConfirmable
+                                                ? 'Question Paper & Answer Key Ready to Confirm'
+                                                : 'Question Paper & Answer Key Pending Confirmation'
+                                            }
+                                        </h4>
+                                        {unifiedValidationErrors.length > 0 && (
+                                            <ul className="text-xs list-disc list-inside mt-0.5 space-y-0.5 opacity-90">
+                                                {unifiedValidationErrors.map((err, idx) => (
+                                                    <li key={idx}>{err}</li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </div>
+                                </div>
+                                {isUnifiedConfirmable && handleConfirm && (
+                                    <button
+                                        onClick={async () => {
+                                            const res = await Swal.fire({
+                                                title: 'Are you sure?',
+                                                text: 'Once confirmed, both the Question Paper and Answer Key will be marked as confirmed. Do you want to proceed?',
+                                                icon: 'warning',
+                                                showCancelButton: true,
+                                                confirmButtonColor: '#2563eb',
+                                                cancelButtonColor: '#64748b',
+                                                confirmButtonText: 'Yes, Confirm',
+                                                cancelButtonText: 'Cancel'
+                                            });
+                                            if (res.isConfirmed) {
+                                                handleConfirm();
+                                            }
+                                        }}
+                                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all shadow-md shadow-blue-100 flex items-center gap-1.5 shrink-0 self-start md:self-center cursor-pointer border-0"
+                                    >
+                                        <CheckCircle2 size={14} /> Confirm Question Paper &amp; Answer Key
+                                    </button>
+                                )}
+                            </div>
+                        )}
                     </div>
-                ) : (
-                    blueprint.isAnswerKeyConfirmed ? (
-                        <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 px-3 py-2 rounded-lg text-emerald-800">
-                            <div className="flex items-center gap-2">
-                                <CheckCircle2 className="text-emerald-500 shrink-0" size={18} />
-                                <h4 className="font-bold text-xs md:text-sm">Answer Key Confirmed</h4>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-lg border ${isAnswerConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                            <div className="flex items-start gap-2.5">
-                                {isAnswerConfirmable ? (
-                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
-                                ) : (
-                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 lg:w-4 lg:h-4" size={20} />
-                                )}
-                                <div>
-                                    <h4 className="font-bold text-xs md:text-sm">
-                                        {isAnswerConfirmable 
-                                            ? 'Ready to Confirm' 
-                                            : 'Pending Confirmation'
-                                        }
-                                    </h4>
-                                    {answerValidationErrors.length > 0 && (
-                                        <ul className="text-xs list-disc list-inside mt-0.5 space-y-0.5 opacity-90">
-                                            {answerValidationErrors.map((err, idx) => (
-                                                <li key={idx}>{err}</li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                </div>
-                            </div>
-                            {isAnswerConfirmable && onConfirmAnswerKey && (
-                                <button
-                                    onClick={async () => {
-                                        const res = await Swal.fire({
-                                            title: 'Are you sure?',
-                                            text: 'Once confirmed, you will not be able to edit the answer key. Do you want to proceed?',
-                                            icon: 'warning',
-                                            showCancelButton: true,
-                                            confirmButtonColor: '#2563eb',
-                                            cancelButtonColor: '#64748b',
-                                            confirmButtonText: 'Yes, Confirm',
-                                            cancelButtonText: 'Cancel'
-                                        });
-                                        if (res.isConfirmed) {
-                                            onConfirmAnswerKey();
-                                        }
-                                    }}
-                                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all shadow-md shadow-blue-100 flex items-center gap-1.5 shrink-0 self-start md:self-center cursor-pointer border-0"
-                                >
-                                    <CheckCircle2 size={14} /> Confirm Answer Key
-                                </button>
-                            )}
-                        </div>
-                    )
-                )}
-            </div>}
+                );
+            })()}
 
             {/* Mark Grouping Tabs (hidden when unified native workspace is active) */}
             {availableMarks.length > 1 && !showDesktopAnswerWorkspace && (

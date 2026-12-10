@@ -167,29 +167,18 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
 
     const handleConfirmQuestions = async () => {
         if (!viewingBlueprint) return;
-        const confirmed = { ...viewingBlueprint, isQuestionConfirmed: true };
+        const confirmed = { ...viewingBlueprint, isQuestionConfirmed: true, isAnswerKeyConfirmed: true };
         setViewingBlueprint(confirmed);
         setIsSaving(true);
         try {
             await saveBlueprint(confirmed);
-            Swal.fire("Confirmed", "Question Paper confirmed successfully!", "success");
+            Swal.fire("Confirmed", "Question Paper & Answer Key confirmed successfully!", "success");
         } finally {
             setIsSaving(false);
         }
     };
 
-    const handleConfirmAnswerKey = async () => {
-        if (!viewingBlueprint) return;
-        const confirmed = { ...viewingBlueprint, isAnswerKeyConfirmed: true };
-        setViewingBlueprint(confirmed);
-        setIsSaving(true);
-        try {
-            await saveBlueprint(confirmed);
-            Swal.fire("Confirmed", "Answer Key confirmed successfully!", "success");
-        } finally {
-            setIsSaving(false);
-        }
-    };
+    const handleConfirmAnswerKey = handleConfirmQuestions;
 
     const handleConfirmReport = async (reportId: string) => {
         if (!viewingBlueprint || user.role !== 'WEBMASTER') return;

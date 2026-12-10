@@ -148,7 +148,7 @@ export function buildPaperBlocks(input: PaperBlockInput): PaperBlock[] {
     section.items.forEach(item => {
       const baseOverride = getQuestionOverride(layout, item.itemId) || {};
       const overrideA = item.hasInternalChoice
-        ? (getQuestionOverride(layout, `${item.itemId}__a`) || baseOverride)
+        ? { ...baseOverride, ...(getQuestionOverride(layout, `${item.itemId}__a`) || {}) }
         : baseOverride;
       const overrideB = item.hasInternalChoice
         ? (getQuestionOverride(layout, `${item.itemId}__b`) || {})

@@ -559,21 +559,19 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
 
     const handleConfirmQuestions = async () => {
         if (!currentBlueprint) return;
-        const confirmed = { ...currentBlueprint, isQuestionConfirmed: true, isQuestionsSaved: true };
+        const confirmed = {
+            ...currentBlueprint,
+            isQuestionConfirmed: true,
+            isAnswerKeyConfirmed: true,
+            isQuestionsSaved: true,
+        };
         blueprintRef.current = confirmed;
         setCurrentBlueprint(confirmed);
         await saveBlueprint(confirmed);
-        Swal.fire("Confirmed", "Question Paper confirmed successfully!", "success");
+        Swal.fire("Confirmed", "Question Paper & Answer Key confirmed successfully!", "success");
     };
 
-    const handleConfirmAnswerKey = async () => {
-        if (!currentBlueprint) return;
-        const confirmed = { ...currentBlueprint, isAnswerKeyConfirmed: true, isQuestionsSaved: true };
-        blueprintRef.current = confirmed;
-        setCurrentBlueprint(confirmed);
-        await saveBlueprint(confirmed);
-        Swal.fire("Confirmed", "Answer Key confirmed successfully!", "success");
-    };
+    const handleConfirmAnswerKey = handleConfirmQuestions;
 
     const handleConfirmReport = async (reportId: string) => {
         if (!currentBlueprint || user.role !== Role.WEBMASTER) return;

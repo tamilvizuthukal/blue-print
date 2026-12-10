@@ -166,3 +166,101 @@ test('smart mode keeps a section header with at least one question', () => {
     );
   });
 });
+
+test('notesOverride and decorationOverride control breakBefore, spacing, and preferredPage', () => {
+  const { blocks, layout, geometry } = setup({
+    mode: 'smart',
+    pageRules: [],
+    notesOverride: { breakBefore: true, spacingBefore: 3, spacingAfter: 8, preferredPage: 2 },
+    decorationOverride: { breakBefore: true, spacingBefore: 4, preferredPage: 4 },
+  });
+  const notes = blocks.find(b => b.kind === 'notes');
+  const dec = blocks.find(b => b.kind === 'decoration');
+  assert.ok(notes);
+  assert.ok(dec);
+  assert.equal(notes.breakBefore, true);
+  assert.equal(notes.spacingBefore, 3);
+  assert.equal(notes.spacingAfter, 8);
+  assert.equal(notes.preferredPage, 2);
+  assert.equal(dec.breakBefore, true);
+  assert.equal(dec.spacingBefore, 4);
+  assert.equal(dec.preferredPage, 4);
+
+  const result = planPages({
+    blocks,
+    layout,
+    geometry,
+    measureBlock: () => 10,
+    measureFragments: b => b.fragments.map(() => 5),
+  });
+  const notesPage = result.pages.find(p => p.blocks.some(b => b.kind === 'notes'))?.pageNumber;
+  const decPage = result.pages.find(p => p.blocks.some(b => b.kind === 'decoration'))?.pageNumber;
+  assert.equal(notesPage, 2);
+  assert.equal(decPage, 4);
+});
+
+test('internal choice split (__a/__b) preserves questionSpans=0 and respects pageRule.maxQuestions', () => {
+  const blueprint = clone(FIXTURE_BLUEPRINT);
+  const choiceItem = blueprint.items.find((i: any) => i.hasInternalChoice);
+  assert.ok(choiceItem);
+  const { blocks, layout, geometry } = setup({
+    mode: 'hybrid',
+    pageRules: [
+      { page: 1, maxQuestions: 15 },
+      { page: 2, maxQuestions: 5 },
+    ],
+    questionOverrides: {
+      [`${choiceItem.id}__a`]: { spacingAfter: 2 },
+      [`${choiceItem.id}__b`]: { preferredPage: 1, spacingBefore: 1 },
+    },
+  });
+  const partA = blocks.find(b => b.itemId === choiceItem.id);
+  const partB = blocks.find(b => b.itemId === `${choiceItem.id}__b`);
+  assert.ok(partA);
+  assert.ok(partB);
+  assert.equal(partA.questionSpans, 1);
+  assert.equal(partB.questionSpans, 0);
+
+  const result = planPages({
+    blocks,
+    layout,
+    geometry,
+    measureBlock: () => 8,
+    measureFragments: b => b.fragments.map(() => 4),
+  });
+  // All 15 questions + __b should fit on page 1 without __b being pushed to page 2 by maxQuestions=15
+  const pageOfB = result.pages.find(p => p.blocks.some(b => b.id === partB.id))?.pageNumber;
+  assert.equal(pageOfB, 1);
+});
+
+test('section header orphan avoidance accounts for spacingAfter gap and nextBlock.preferredPage', () => {
+  const setupResult = setup({ mode: 'smart', pageRules: [] });
+  const sectionIdx = setupResult.blocks.findIndex(b => b.kind === 'section');
+  const firstQ = setupResult.blocks.slice(sectionIdx + 1).find(b => b.kind === 'question')!;
+  firstQ.preferredPage = 2;
+  const result = planPages({
+    blocks: setupResult.blocks,
+    layout: setupResult.layout,
+    geometry: setupResult.geometry,
+    measureBlock: () => 12,
+    measureFragments: b => b.fragments.map(() => 6),
+  });
+  // Since the first question of that section is pinned to page 2, the section header
+  // must not be left orphaned on page 1.
+  const page1Last = result.pages[0].blocks[result.pages[0].blocks.length - 1];
+  assert.notEqual(page1Last.kind, 'section');
+});
+
+test('pinned preferredPage that overflows emits BLOCK_OVERFLOW diagnostic', () => {
+  const setupResult = setup({ mode: 'smart', pageRules: [] });
+  const qBlocks = setupResult.blocks.filter(b => b.kind === 'question');
+  qBlocks[1].preferredPage = 1;
+  const result = planPages({
+    blocks: setupResult.blocks,
+    layout: setupResult.layout,
+    geometry: setupResult.geometry,
+    measureBlock: b => (b.kind === 'question' ? 150 : 20),
+    measureFragments: b => b.fragments.map(() => 75),
+  });
+  assert.ok(result.diagnostics.some(d => d.code === 'BLOCK_OVERFLOW' && d.page === 1));
+});

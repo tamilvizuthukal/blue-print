@@ -27,6 +27,7 @@ import {
   computeRoundedUnitTargets,
   selectInternalChoiceCandidates,
 } from '../utils/exactWeightageAllocator';
+import { partitionMarks } from '../utils/subUnitBalancer';
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0']);
 
@@ -226,8 +227,9 @@ export const getUsers = async (): Promise<User[]> => {
   return await handleResponse(res) || [];
 };
 
-export const getShareableUsers = async (): Promise<User[]> => {
-  const res = await fetch(`${API_URL}/share-users`, { headers: getAuthHeaders() });
+export const getShareableUsers = async (blueprintId?: string): Promise<User[]> => {
+  const query = blueprintId ? `?blueprintId=${encodeURIComponent(blueprintId)}` : '';
+  const res = await fetch(`${API_URL}/share-users${query}`, { headers: getAuthHeaders() });
   return await handleResponse(res) || [];
 };
 
@@ -1096,24 +1098,37 @@ export const generateBlueprintTemplate = (
     item.itemFormatB = item.itemFormat;
   };
   unitAllocation.forEach(alloc => {
-    // Shuffle first for variety among equal marks, then sort descending so large marks
-    // spread across sub-units before small marks fill remaining gaps.
-    const orderedTokens = shuffle(alloc.tokens).sort((a, b) => b.mark - a.mark);
+    const subUnits = alloc.unit.subUnits;
+    const unitSubUnitPrefs = subUnitPrefMap.get(alloc.unit.unitNumber) || {};
+    const unitChoicePrefs = subUnitChoicePrefMap.get(alloc.unit.unitNumber) || {};
+    const hasSubUnitPrefs = Object.keys(unitSubUnitPrefs).length > 0 || Object.keys(unitChoicePrefs).length > 0;
+
+    // When the teacher has not pinned questions to sub-units, divide the whole
+    // marks as evenly as whole numbers allow (3+3+2, 5+2+1, 6+1+1, ...) and
+    // randomise among the equally good variants so Reset feels fresh.
+    const balancedTokenBins = !hasSubUnitPrefs && subUnits.length > 0
+      ? partitionMarks(alloc.tokens.map(token => token.mark), subUnits.length, { randomize: true }).tokenBins
+      : null;
+    const orderedTokens = balancedTokenBins
+      ? alloc.tokens.map((token, index) => ({ token, index }))
+      : shuffle(alloc.tokens.map((token, index) => ({ token, index })))
+        .sort((a, b) => b.token.mark - a.token.mark);
+
     const subUnitMarkDeficits: Record<string, number> = {};
-    const shuffledSubUnits = shuffle(alloc.unit.subUnits);
+    const shuffledSubUnits = shuffle(subUnits);
     shuffledSubUnits.forEach(su => { subUnitMarkDeficits[su.id] = 0; });
 
-    const unitSubUnitPrefs = subUnitPrefMap.get(alloc.unit.unitNumber) || {};
     const remainingSubUnitPrefs: Record<string, number[]> = {};
     for (const [suId, marks] of Object.entries(unitSubUnitPrefs)) {
       remainingSubUnitPrefs[suId] = [...marks];
     }
-    const unitChoicePrefs = subUnitChoicePrefMap.get(alloc.unit.unitNumber) || {};
-    
-    orderedTokens.forEach(token => {
+
+    orderedTokens.forEach(({ token, index }) => {
       let subUnitId = 'general';
       let selectionSource: 'user' | 'system' = 'system';
-      if (shuffledSubUnits.length > 0) {
+      if (balancedTokenBins) {
+        subUnitId = subUnits[balancedTokenBins[index]]?.id || shuffledSubUnits[0]?.id || subUnitId;
+      } else if (shuffledSubUnits.length > 0) {
         const preferredCandidates = shuffledSubUnits.filter(su =>
           remainingSubUnitPrefs[su.id]?.includes(token.mark)
         );

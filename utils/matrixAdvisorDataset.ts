@@ -1,4 +1,5 @@
 import { BlueprintItem, Curriculum, QuestionPaperType as PaperType, QuestionPatternSection as PaperSection } from '../types';
+import { analyzeSubUnitBalance } from './subUnitBalancer';
 
 export interface StrategyGuideEntry {
   code: string;
@@ -82,9 +83,9 @@ export const MATRIX_STRATEGY_DATASET: Record<string, StrategyGuideEntry> = {
     code: 'SUBUNIT_OVERCONCENTRATED',
     title: 'ஒரே துணைப்பாடத்தில் அதிக வெய்டேஜ் குவிப்பு',
     severity: 'warning',
-    whyItHappens: 'ஒரு அலகில் உள்ள பெரும்பாலான மதிப்பெண்கள் ஒரே துணைப்பாடத்தில் மட்டும் குவிந்துள்ளன.',
-    howToFix: 'அதே அலகில் உள்ள மற்ற துணைப்பாடங்களுக்கும் வினாக்களைப் பிரித்து நகர்த்தவும்.',
-    strategy: 'ஒரு அலகின் மதிப்பெண்ணை அதன் துணைப்பாடங்களுக்கிடையே 40%-60% வரம்பிற்குள் பரவலாகப் பகிர்வது சிறந்த வினாத்தாள் தரத்தைத் தரும்.',
+    whyItHappens: 'ஒரே அலகின் மதிப்பெண்கள் ஒரு துணைப்பாடத்தில் குவிந்துள்ளன; அதே அலகின் மற்ற துணைப்பாடங்களுக்கு மாற்றினால் இன்னும் சமநிலையாக இருக்கும்.',
+    howToFix: 'பரிந்துரைக்கப்படும் முழு-மதிப்பெண் பகிர்வைப் பயன்படுத்தி, குறிப்பிட்ட வினாக்களை மற்ற துணைப்பாடங்களுக்கு நகர்த்தவும்.',
+    strategy: 'மதிப்பெண்கள் முழு எண்களாக மட்டுமே இருக்கும். 8M-ஐ 3+3+2, 5+2+1, 6+1+1 எனப் பிரிக்கலாம்; 2.7M வீதம் போன்ற பகுதி மதிப்பெண் சாத்தியமில்லை. அதனால் பரிந்துரை எப்போதும் உண்மையில் உள்ள வினா மதிப்பெண்களின் அடிப்படையில் இருக்க வேண்டும்.',
   },
   KL_DEVIATION: {
     code: 'KL_DEVIATION',
@@ -263,6 +264,11 @@ export interface SubUnitConcentrationAlert {
   idealPerSubUnit: number;
   lowSiblingNames: string[];
   politeMessage: string;
+  /** Best achievable whole-mark load for each sub-unit. */
+  suggestedDistribution: { subUnitId: string; subUnitName: string; marks: number }[];
+  /** Questions to move (with question labels) to reach that distribution. */
+  suggestedMoves: string[];
+  bestMaxMarks: number;
 }
 
 export function detectSubUnitOverConcentration(
@@ -277,57 +283,80 @@ export function detectSubUnitOverConcentration(
 
   for (const unit of curriculum.units) {
     if (unit.subUnits.length < 2) continue;
-    const unitItems = items.filter(i => i.unitId === unit.id);
+    // Only the primary (Option A) placement defines the sub-unit balance.
+    // An internal-choice B question is an alternative, not an extra question.
+    const unitItems = items.filter(i => i.unitId === unit.id && Number(i.totalMarks) > 0);
     const unitTotal = unitItems.reduce((s, i) => s + i.totalMarks, 0);
     if (unitTotal <= 0) continue;
 
-    // Exempt low-weightage units (<= 12% of total paper, <= 4M, or only 1 question)
+    // Exempt low-weightage units (<= 12% of total paper, <= 4M, or only 1 question).
     const unitPaperPct = totalPaperMarks > 0 ? (unitTotal / totalPaperMarks) * 100 : 100;
     if (unitItems.length <= 1 || unitTotal <= 4 || unitPaperPct <= 12) continue;
 
-    const subCount = unit.subUnits.length;
-    // If there are fewer questions than sub-units (e.g. 5M + 3M across 3 sub-units),
-    // empty siblings and >55% single-question shares are mathematically unavoidable.
-    if (unitItems.length < subCount) continue;
-    const idealSharePct = 100 / subCount;
-    // Allow a modest variance (+22% above equal share, capped at 70% for 2 sub-units)
-    const maxAllowedSharePct = Math.min(70, Math.round(idealSharePct + 22));
-    const idealPerSubUnit = Math.round((unitTotal / subCount) * 10) / 10;
+    const subIndexById = new Map(unit.subUnits.map((su, index) => [su.id, index]));
+    const analysis = analyzeSubUnitBalance(
+      unitItems.map(item => ({
+        marks: Number(item.totalMarks) || 0,
+        bin: subIndexById.get(item.subUnitId) ?? 0,
+        id: item.id,
+        label: item.qNo ? `${item.qNo} (${item.totalMarks}M)` : `${item.totalMarks}M வினா`,
+      })),
+      unit.subUnits.length,
+      { randomize: false }
+    );
 
-    const subMarksList = unit.subUnits.map(su => ({
-      su,
-      marks: unitItems
-        .filter(i => i.subUnitId === su.id)
-        .reduce((s, i) => s + i.totalMarks, 0),
+    // The current distribution is already the best whole-mark distribution.
+    if (analysis.balanced) continue;
+
+    const currentDistribution = unit.subUnits.map((su, index) => ({
+      subUnitId: su.id,
+      subUnitName: su.name,
+      marks: analysis.currentLoads[index] || 0,
     }));
+    const suggestedDistribution = unit.subUnits.map((su, index) => ({
+      subUnitId: su.id,
+      subUnitName: su.name,
+      marks: analysis.bestLoads[index] || 0,
+    }));
+    const suggestedText = suggestedDistribution.map(entry => `${entry.subUnitName} ${entry.marks}M`).join(' + ');
+    const suggestedMoves = analysis.moves.map(move => {
+      const fromName = unit.subUnits[move.fromBin]?.name || '';
+      const toName = unit.subUnits[move.toBin]?.name || '';
+      return `${move.label || `${move.marks}M வினா`}: "${fromName}" → "${toName}"`;
+    });
 
-    const lowSiblings = subMarksList.filter(entry => entry.marks === 0 || entry.marks < idealPerSubUnit * 0.4);
-    const hasEnoughQuestionsToCoverAllSubUnits = unitItems.length >= subCount;
-
-    for (const { su, marks } of subMarksList) {
+    for (const binIndex of analysis.overfullBins) {
+      const su = unit.subUnits[binIndex];
+      const marks = analysis.currentLoads[binIndex] || 0;
       const sharePct = Math.round((marks / unitTotal) * 100);
-      const hasEmptySibling = hasEnoughQuestionsToCoverAllSubUnits && subMarksList.some(other => other.su.id !== su.id && other.marks === 0);
-      if (marks > 0 && (sharePct > maxAllowedSharePct || (hasEmptySibling && sharePct >= 60))) {
-        const lowSiblingNames = lowSiblings
-          .filter(entry => entry.su.id !== su.id)
-          .map(entry => entry.su.name);
-        const siblingHint = lowSiblingNames.length > 0
-          ? ` (${lowSiblingNames.join(', ')})`
-          : '';
-        alerts.push({
-          unitId: unit.id,
-          unitNumber: unit.unitNumber,
-          unitName: unit.name,
-          subUnitId: su.id,
-          subUnitName: su.name,
-          marks,
-          unitTotal,
-          sharePct,
-          idealPerSubUnit,
-          lowSiblingNames,
-          politeMessage: `தயவுசெய்து கவனிக்கவும் — அலகு ${unit.unitNumber}-இல் "${su.name}" துணைப்பாடத்தில் மட்டும் ${marks}M (${sharePct}%) குவிந்துள்ளது. மற்ற துணைப்பாடங்களுக்கும்${siblingHint} ஏறக்குறைய ${idealPerSubUnit}M வீதம் மதிப்பெண் பகிர்ந்தால் வினாத்தாள் சமநிலையாக இருக்கும்.`,
-        });
-      }
+      const lowSiblings = currentDistribution.filter(
+        entry => entry.subUnitId !== su.id && entry.marks < analysis.bestLoads[unit.subUnits.findIndex(s => s.id === entry.subUnitId)]
+      );
+      const relevantMoves = analysis.moves.filter(move => move.fromBin === binIndex);
+      const moveHint = (relevantMoves.length > 0 ? relevantMoves : analysis.moves)
+        .map(move => {
+          const fromName = unit.subUnits[move.fromBin]?.name || '';
+          const toName = unit.subUnits[move.toBin]?.name || '';
+          return `${move.label || `${move.marks}M வினா`}: "${fromName}" → "${toName}"`;
+        })
+        .join('; ');
+
+      alerts.push({
+        unitId: unit.id,
+        unitNumber: unit.unitNumber,
+        unitName: unit.name,
+        subUnitId: su.id,
+        subUnitName: su.name,
+        marks,
+        unitTotal,
+        sharePct,
+        idealPerSubUnit: analysis.bestMaxLoad,
+        lowSiblingNames: lowSiblings.map(entry => entry.subUnitName),
+        suggestedDistribution,
+        suggestedMoves,
+        bestMaxMarks: analysis.bestMaxLoad,
+        politeMessage: `தயவுசெய்து கவனிக்கவும் — அலகு ${unit.unitNumber}-இன் "${su.name}" துணைப்பாடத்தில் ${marks}M (${sharePct}%) உள்ளது. இந்த அலகின் வினா மதிப்பெண்களில் முழுமையாகச் சாத்தியமான அதிகபட்சம் ${analysis.bestMaxLoad}M. பரிந்துரை: ${suggestedText}.${moveHint ? ` செய்ய வேண்டியது: ${moveHint}.` : ''}`,
+      });
     }
   }
   return alerts;

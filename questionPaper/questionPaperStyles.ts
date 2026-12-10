@@ -242,12 +242,14 @@ export interface PrintCssOptions {
    * The PDF export uses the standalone document, so it must stay false.
    */
   isolate?: boolean;
+  orientation?: 'portrait' | 'landscape';
 }
 
 export function buildPrintPageRuleCss(options: PrintCssOptions = {}): string {
   const isolate = options.isolate === true;
+  const orientation = options.orientation === 'landscape' ? 'landscape' : 'portrait';
   return `
-@page { size: A4 portrait; margin: 0; }
+@page { size: A4 ${orientation}; margin: 0; }
 @media print {
   html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
 ${isolate ? '  body * { visibility: hidden; }\n  .qp-print-root, .qp-print-root * { visibility: visible; }\n  .qp-print-root { position: absolute; left: 0; top: 0; width: 100%; }\n' : ''}}

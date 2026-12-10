@@ -247,6 +247,8 @@ test('Reset generates diverse combinations and 0 validation errors across 25 res
     const validation = validateBlueprint(bp, paper40TwoOR, curriculum, db2);
     const errors = validation.errors.filter(e => e.type === 'error');
     assert.equal(errors.length, 0, `Reset #${i} produced errors: ${errors.map(e => `${e.code}: ${e.message}`).join(' | ')}`);
+    const balanceWarnings = validation.errors.filter(e => e.code?.startsWith('SUBUNIT_BALANCE_'));
+    assert.equal(balanceWarnings.length, 0, `Reset #${i} produced avoidable sub-unit balance advisories: ${balanceWarnings.map(e => e.message).join(' | ')}`);
 
     const sig = items.map(it => `${it.unitId}:${it.marksPerQuestion}:${it.knowledgeLevel}:${it.hasInternalChoice ? 'OR' : 'N'}`).join('|');
     signatures.add(sig);
@@ -488,4 +490,47 @@ test('isBlueprintExamActive filters out hidden academic years and shows only act
   // Re-activating 2025-26 makes it visible again
   managed[0].isActive = true;
   assert.equal(isBlueprintExamActive(bp2025, managed), true);
+});
+
+test('0%-weightage unit with placed marks emits UNIT_BALANCE_ and respects classLevel in examConfigs', () => {
+  const curriculum = makeCurriculum(ClassLevel._9, SubjectType.TAMIL_AT, 6, 3);
+  const weightages = [0, 20, 20, 20, 20, 20].map((percentage, idx) => ({ unitNumber: idx + 1, percentage }));
+  const db = makeDB(paper40With6M);
+  const items = generateBlueprintTemplate(db, curriculum, ExamTerm.THIRD, paper40With6M.id, weightages);
+  // Move a question from unit 2 into the 0%-weightage unit 1
+  const movedItems = items.map((item, idx) => (idx === items.findIndex(i => i.unitId === 'u2') ? { ...item, unitId: 'u1', subUnitId: 'u1-s1' } : item));
+  const bp = makeBlueprint(curriculum, paper40With6M, ExamTerm.THIRD, weightages, movedItems);
+  const validation = validateBlueprint(bp, paper40With6M, curriculum, db);
+  assert.ok(
+    validation.errors.some(e => e.code === 'UNIT_BALANCE_u1' && e.type === 'error'),
+    'Expected UNIT_BALANCE_u1 strict error when marks are placed in a 0% unit'
+  );
+
+  // ClassLevel isolation: a 0% weightage in Class 6 must not silence UNIT_WEIGHTAGE_MISSING for Class 9
+  const dbWithOtherClassConfig: DB = {
+    ...makeDB(paper40With6M),
+    examConfigs: [
+      {
+        id: 'cfg-class6',
+        classLevel: ClassLevel._6,
+        subject: SubjectType.TAMIL_AT,
+        term: ExamTerm.THIRD,
+        weightages: [0, 20, 20, 20, 20, 20].map((percentage, idx) => ({ unitNumber: idx + 1, percentage })),
+      },
+      {
+        id: 'cfg-class9',
+        classLevel: ClassLevel._9,
+        subject: SubjectType.TAMIL_AT,
+        term: ExamTerm.THIRD,
+        // Unit 1 omitted from Class 9 config
+        weightages: [20, 20, 20, 20, 20].map((percentage, idx) => ({ unitNumber: idx + 2, percentage })),
+      },
+    ],
+  };
+  const bpNoCustom = makeBlueprint(curriculum, paper40With6M, ExamTerm.THIRD, [], items);
+  const class9Validation = validateBlueprint(bpNoCustom, paper40With6M, curriculum, dbWithOtherClassConfig);
+  assert.ok(
+    class9Validation.errors.some(e => e.code === 'UNIT_WEIGHTAGE_MISSING_u1'),
+    'Expected UNIT_WEIGHTAGE_MISSING_u1 when only Class 6 has 0% weightage for unit 1'
+  );
 });

@@ -20,7 +20,7 @@
 import type { PaperBlock } from './questionBlocks';
 import { getPageRule } from './layoutTypes';
 import type { PageGeometry, QuestionPaperLayout } from './layoutTypes';
-import { renderQuestionBlock } from './questionRenderer';
+import { renderQuestionBlock, ptToMm } from './questionRenderer';
 import type { PaginationDiagnostic } from './diagnostics';
 
 export interface PaginationInput {
@@ -60,8 +60,12 @@ const isQuestion = (block: PaperBlock): boolean => block.kind === 'question';
 export function planPages(input: PaginationInput): PaginationResult {
   const { blocks, layout, geometry, measureBlock, measureFragments } = input;
   const diagnostics: PaginationDiagnostic[] = [];
+  const runningHeaderReserveMm = Math.max(
+    8.5,
+    round1(ptToMm(layout.typography.bodyFontSize) * 0.78 * 1.2 + 4)
+  );
   const availableForPage = (pageNumber: number) =>
-    Math.max(10, geometry.contentHeightMm - (layout.runningHeader && pageNumber > 1 ? 7 : 0));
+    Math.max(10, geometry.contentHeightMm - (layout.runningHeader && pageNumber > 1 ? runningHeaderReserveMm : 0));
   const pages: PlannedPage[] = [];
 
   let current: PlannedPage = newPage(1, availableForPage(1), 'start');
@@ -90,10 +94,8 @@ export function planPages(input: PaginationInput): PaginationResult {
 
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
-    const isFirstBlockOnPage = used === 0;
-    // The rendered margin-top is max(previous block's spacingAfter, this block's
-    // spacingBefore). The planner must use exactly the same rule as the CSS.
-    const spacingBefore = isFirstBlockOnPage ? 0 : Math.max(previousSpacingAfter, block.spacingBefore);
+    const currentSpacingBefore = () =>
+      used === 0 ? 0 : Math.max(previousSpacingAfter, block.spacingBefore);
 
     // ---- explicit page break -------------------------------------------
     if (block.breakBefore && hasContent(current.blocks)) {
@@ -110,12 +112,19 @@ export function planPages(input: PaginationInput): PaginationResult {
         current = newPage(nextPageNum, availableForPage(nextPageNum), `reserved-for-preferred-page:${block.preferredPage}`);
         pages.push(current);
         used = 0;
+        previousSpacingAfter = 0;
       }
     }
 
     // ---- per-page question caps (hybrid / manual) ----------------------
     const currentRule = layout.mode !== 'smart' ? getPageRule(layout, current.pageNumber) : undefined;
-    if (isQuestion(block) && currentRule?.maxQuestions && current.questionCount >= currentRule.maxQuestions && hasContent(current.blocks)) {
+    if (
+      isQuestion(block) &&
+      block.questionSpans > 0 &&
+      currentRule?.maxQuestions &&
+      current.questionCount >= currentRule.maxQuestions &&
+      hasContent(current.blocks)
+    ) {
       closeCurrent(`page-rule:${currentRule.maxQuestions}`);
     }
 
@@ -125,6 +134,7 @@ export function planPages(input: PaginationInput): PaginationResult {
       if (nextBlock) {
         const headerHeight = measureBlock(block);
         const nextHeight = measureBlock(nextBlock);
+        const gapBetweenHeaderAndNext = Math.max(block.spacingAfter, nextBlock.spacingBefore);
         // The per-page question cap is applied to the *next question*, so a header
         // placed now would be stranded at the bottom of this page. Check the cap
         // before fitting, otherwise the header is already committed.
@@ -133,8 +143,12 @@ export function planPages(input: PaginationInput): PaginationResult {
         // An empty page is never stranded: the next question cannot be pushed off
         // it, so there is nothing to close a page for.
         const roomToClose = hasContent(current.blocks);
+        const nextForcesNewPage = Boolean(
+          nextBlock.breakBefore ||
+          (nextBlock.preferredPage && nextBlock.preferredPage > current.pageNumber)
+        );
 
-        if (headerHeight + Math.max(nextHeight, 12) > current.availableHeightMm) {
+        if (headerHeight + gapBetweenHeaderAndNext + Math.max(nextHeight, 12) > current.availableHeightMm) {
           if (layout.smart.avoidOrphans) {
             diagnostics.push({
               level: 'warning',
@@ -144,19 +158,30 @@ export function planPages(input: PaginationInput): PaginationResult {
               blockId: block.id,
             });
           }
-        } else if (roomToClose && cappedOut && block.preferredPage !== current.pageNumber) {
+        } else if (roomToClose && (cappedOut || nextForcesNewPage) && block.preferredPage !== current.pageNumber) {
           closeCurrent(`section-header-orphan:${block.id}`);
-        } else if (roomToClose && layout.smart.avoidOrphans && block.preferredPage !== current.pageNumber && used + spacingBefore + headerHeight + nextHeight > current.availableHeightMm + 0.05) {
+        } else if (
+          roomToClose &&
+          layout.smart.avoidOrphans &&
+          block.preferredPage !== current.pageNumber &&
+          used + currentSpacingBefore() + headerHeight + gapBetweenHeaderAndNext + nextHeight > current.availableHeightMm + 0.05
+        ) {
           closeCurrent(`orphan-avoidance:${block.id}`);
         }
       }
     }
 
     // ---- fit the block --------------------------------------------------
+    // Recompute after any closeCurrent() above so page 1 of a break has 0 margin-top.
+    const spacingBefore = currentSpacingBefore();
+    const resolveEffectiveBlock = (pageNumber: number): PaperBlock => {
+      const rule = layout.mode !== 'smart' ? getPageRule(layout, pageNumber) : undefined;
+      return (isQuestion(block) && rule?.spacing !== undefined && block.spacingAfter === layout.questionSpacing)
+        ? { ...block, spacingAfter: rule.spacing }
+        : block;
+    };
     const activeRule = layout.mode !== 'smart' ? getPageRule(layout, current.pageNumber) : undefined;
-    const effectiveBlock = (isQuestion(block) && activeRule?.spacing !== undefined && block.spacingAfter === layout.questionSpacing)
-      ? { ...block, spacingAfter: activeRule.spacing }
-      : block;
+    const effectiveBlock = resolveEffectiveBlock(current.pageNumber);
     const height = measureBlock(effectiveBlock);
     const forceFitForPageRule = Boolean(
       isQuestion(effectiveBlock) &&
@@ -169,6 +194,17 @@ export function planPages(input: PaginationInput): PaginationResult {
       used += (used === 0 ? 0 : spacingBefore) + height;
       pushBlock(current, effectiveBlock);
       previousSpacingAfter = effectiveBlock.spacingAfter;
+      if (used > current.availableHeightMm + 0.05 && forceFitForPreferredPage) {
+        const overflowMm = round1(used - current.availableHeightMm);
+        diagnostics.push({
+          level: 'warning',
+          code: 'BLOCK_OVERFLOW',
+          message: `Block ${block.displayNumber ?? block.id} pinned to page ${current.pageNumber} overflows by ${overflowMm} mm.`,
+          page: current.pageNumber,
+          blockId: block.id,
+          overflowMm,
+        });
+      }
       continue;
     }
 
@@ -187,13 +223,21 @@ export function planPages(input: PaginationInput): PaginationResult {
         used += spacingBefore + accumulated;
         const headFragments = block.fragments.slice(0, fitCount);
         const tailFragments = block.fragments.slice(fitCount);
-        pushBlock(current, { ...block, fragments: headFragments, html: rebuildQuestionHtml(block, headFragments), splittable: false });
-        closeCurrent(`split-question:${block.displayNumber ?? block.id}`);
-        const continuation: PaperBlock = {
+        pushBlock(current, {
           ...block,
+          fragments: headFragments,
+          html: rebuildQuestionHtml(block, headFragments),
+          text: headFragments.map(fragment => fragment.text).join(' '),
+          splittable: false,
+        });
+        closeCurrent(`split-question:${block.displayNumber ?? block.id}`);
+        const nextEffective = resolveEffectiveBlock(current.pageNumber);
+        const continuation: PaperBlock = {
+          ...nextEffective,
           id: `${block.id}-cont`,
           fragments: tailFragments,
           html: rebuildQuestionHtml(block, tailFragments, true),
+          text: tailFragments.map(fragment => fragment.text).join(' '),
           splittable: false,
           breakBefore: false,
           continuationOf: block.id,
@@ -223,10 +267,11 @@ export function planPages(input: PaginationInput): PaginationResult {
     }
 
     if (hasContent(current.blocks)) closeCurrent(`overflow:${block.id}`);
-    const heightOnEmptyPage = measureBlock(block);
-    pushBlock(current, block);
+    const overflowEffectiveBlock = resolveEffectiveBlock(current.pageNumber);
+    const heightOnEmptyPage = measureBlock(overflowEffectiveBlock);
+    pushBlock(current, overflowEffectiveBlock);
     used += heightOnEmptyPage;
-    previousSpacingAfter = block.spacingAfter;
+    previousSpacingAfter = overflowEffectiveBlock.spacingAfter;
     if (used > current.availableHeightMm + 0.05) {
       const overflowMm = round1(used - current.availableHeightMm);
       const level = layout.mode === 'manual' && !layout.allowManualOverflow ? 'error' : 'warning';

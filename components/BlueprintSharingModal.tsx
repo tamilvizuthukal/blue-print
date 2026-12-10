@@ -31,7 +31,7 @@ const BlueprintSharingModal: React.FC<BlueprintSharingModalProps> = ({
         setLoading(true);
         try {
             const [users, shared] = await Promise.all([
-                getShareableUsers(),
+                getShareableUsers(blueprint.id),
                 getSharedWithUsers(blueprint.id)
             ]);
             

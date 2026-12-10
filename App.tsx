@@ -8,6 +8,7 @@ import UserDashboard from './components/UserDashboard';
 import PrintView from './components/PrintView';
 import PublicSpellCheckPage from './components/PublicSpellCheckPage';
 import TeacherMobileApp from './components/TeacherMobileApp';
+import ScreenCaptureShield from './components/ScreenCaptureShield';
 
 const isTokenExpired = (token: string | null): boolean => {
     if (!token) return true;
@@ -190,11 +191,17 @@ const App = () => {
 
     // Teacher-only native mobile workspace. Desktop continues to use the untouched legacy dashboard.
     if (currentUser.role === Role.USER && isMobileViewport) {
-        return <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />;
+        return (
+            <>
+                <ScreenCaptureShield user={currentUser} />
+                <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />
+            </>
+        );
     }
 
     return (
         <div className="print-root">
+            <ScreenCaptureShield user={currentUser} />
             {(currentUser.role === Role.ADMIN || currentUser.role === Role.WEBMASTER) ? (
                 <AdminPortal user={currentUser} onLogout={handleLogout} />
             ) : (

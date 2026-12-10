@@ -128,3 +128,72 @@ test('detectSubUnitOverConcentration flags >=60% concentration on high-weightage
   assert.equal(alerts[0].sharePct, 100);
   assert.ok(MATRIX_STRATEGY_DATASET.SUBUNIT_OVERCONCENTRATED.howToFix.length > 0);
 });
+
+test('detectSubUnitOverConcentration accepts unavoidable whole-mark distributions such as 6+1+1', () => {
+  const curriculum: Curriculum = {
+    id: 'c2',
+    name: 'Test',
+    classLevel: ClassLevel._10,
+    subject: SubjectType.TAMIL_AT,
+    units: [{
+      id: 'u1',
+      unitNumber: 1,
+      name: 'Unit 1',
+      subUnits: [
+        { id: 'u1-s1', name: 'Sub 1.1' },
+        { id: 'u1-s2', name: 'Sub 1.2' },
+        { id: 'u1-s3', name: 'Sub 1.3' },
+      ],
+    }],
+  };
+
+  const balancedItems = [
+    makeItem('q1', 'u1', 'u1-s1', 's5', 6),
+    makeItem('q2', 'u1', 'u1-s2', 's1', 1),
+    makeItem('q3', 'u1', 'u1-s3', 's1', 1),
+  ];
+  assert.equal(detectSubUnitOverConcentration(curriculum, balancedItems, 40).length, 0);
+
+  const stackedItems = [
+    makeItem('q1', 'u1', 'u1-s1', 's5', 6),
+    makeItem('q2', 'u1', 'u1-s1', 's1', 1),
+    makeItem('q3', 'u1', 'u1-s1', 's1', 1),
+  ];
+  const alerts = detectSubUnitOverConcentration(curriculum, stackedItems, 40);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].bestMaxMarks, 6);
+  assert.deepEqual(alerts[0].suggestedDistribution.map(entry => entry.marks), [6, 1, 1]);
+  assert.ok(alerts[0].politeMessage.includes('செய்ய வேண்டியது'));
+});
+
+test('detectSubUnitOverConcentration accepts 5+2+1 and rejects only the stacked variant', () => {
+  const curriculum: Curriculum = {
+    id: 'c3',
+    name: 'Test',
+    classLevel: ClassLevel._10,
+    subject: SubjectType.TAMIL_AT,
+    units: [{
+      id: 'u1',
+      unitNumber: 1,
+      name: 'Unit 1',
+      subUnits: [
+        { id: 'u1-s1', name: 'Sub 1.1' },
+        { id: 'u1-s2', name: 'Sub 1.2' },
+        { id: 'u1-s3', name: 'Sub 1.3' },
+      ],
+    }],
+  };
+
+  const balancedItems = [
+    makeItem('q1', 'u1', 'u1-s1', 's5', 5),
+    makeItem('q2', 'u1', 'u1-s2', 's2', 2),
+    makeItem('q3', 'u1', 'u1-s3', 's1', 1),
+  ];
+  assert.equal(detectSubUnitOverConcentration(curriculum, balancedItems, 40).length, 0);
+
+  const stackedItems = balancedItems.map(item => ({ ...item, subUnitId: 'u1-s1' }));
+  const alerts = detectSubUnitOverConcentration(curriculum, stackedItems, 40);
+  assert.ok(alerts.length > 0);
+  assert.equal(alerts[0].bestMaxMarks, 5);
+  assert.deepEqual(alerts[0].suggestedDistribution.map(entry => entry.marks), [5, 2, 1]);
+});

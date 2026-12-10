@@ -217,7 +217,7 @@ test('internal choice renders its alternatives once without a duplicated stem', 
   const html = fragments.map(fragment => fragment.html).join('');
   assert.equal((html.match(/முதல் தேர்வு உரை/g) || []).length, 1);
   assert.equal((html.match(/இரண்டாம் தேர்வு உரை/g) || []).length, 1);
-  assert.doesNotMatch(html, /qp-q__stem/);
+  assert.doesNotMatch(html, /class="qp-q__stem"/);
 });
 
 test('question timing metadata is never rendered in the paper', () => {

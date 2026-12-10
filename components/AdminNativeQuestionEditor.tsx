@@ -1552,8 +1552,8 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
           </div>
 
           {completedCount === blueprint.items.length && onConfirmAnswerKey && (
-            <button className={`tm-confirm-answers ${blueprint.isAnswerKeyConfirmed ? 'confirmed' : ''}`} onClick={() => void onConfirmAnswerKey()} disabled={isSaving}>
-              <CheckCircle2 size={16}/>{blueprint.isAnswerKeyConfirmed ? 'வினா / விடை உறுதி செய்யப்பட்டது' : 'வினா / விடையை உறுதி செய்'}
+            <button className={`tm-confirm-answers ${(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? 'confirmed' : ''}`} onClick={() => void onConfirmAnswerKey()} disabled={isSaving}>
+              <CheckCircle2 size={16}/>{(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? 'வினா / விடை உறுதி செய்யப்பட்டது' : 'வினா / விடையை உறுதி செய்'}
             </button>
           )}
 

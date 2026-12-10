@@ -796,13 +796,13 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
         <div className="w-full bg-gray-100 min-h-screen py-4 md:py-8 overflow-x-auto ak-view-root" data-paper-code={paperCodeGI}>
             {!isExportMode && (
                 <div className="mb-6 p-4 rounded-2xl border transition-all no-print bg-white shadow-sm max-w-[210mm] mx-auto w-full">
-                    {blueprint.isAnswerKeyConfirmed ? (
+                    {(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? (
                         <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 p-4 rounded-xl text-emerald-800">
                             <div className="flex items-center gap-3">
                                 <CheckCircle2 className="text-emerald-500 shrink-0" size={24} />
                                 <div>
-                                    <h4 className="font-bold text-sm">Answer Key Confirmed</h4>
-                                    <p className="text-xs opacity-90 mt-0.5">Answer key has been confirmed successfully.</p>
+                                    <h4 className="font-bold text-sm">Question Paper &amp; Answer Key Confirmed</h4>
+                                    <p className="text-xs opacity-90 mt-0.5">Question paper and answer key have been confirmed successfully.</p>
                                 </div>
                             </div>
                         </div>
