@@ -483,7 +483,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
 
     const renderTeacherQuestionMetadata = (optionB: boolean) => {
         const marks = optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion;
-        const format = optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat;
+        const rawFormat = optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat;
         const time = optionB ? (item.timeB ?? item.time) : item.time;
         const cognitive = optionB ? (item.cognitiveProcessB || item.cognitiveProcess) : item.cognitiveProcess;
         const discourseId = optionB ? item.discourseIdB : item.discourseId;
@@ -494,10 +494,20 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
             if (marks <= 4) return ['SR1', 'SR2', 'CRS1', 'CRS2'].includes(code);
             return !['SR1', 'SR2', 'CRS1', 'CRS2'].includes(code);
         });
+        const format = (() => {
+            if (!rawFormat) return '';
+            if (formatOptions.some((entry: any) => entry.name === rawFormat)) return rawFormat;
+            const upper = String(rawFormat).toUpperCase();
+            const matched = formatOptions.find((entry: any) => {
+                const code = String(entry.code).toUpperCase();
+                return upper.startsWith(code) || (code === 'CRS1' && upper.startsWith('CSR1')) || (code === 'CRS2' && upper.startsWith('CSR2'));
+            });
+            return matched ? matched.name : rawFormat;
+        })();
         const setDiscourse = (id: string) => {
             const updates: Partial<BlueprintItem> = optionB
-                ? { discourseIdB: id || undefined, enableDiscourseB: !!id, enableInputAnswerB: !!id || item.enableInputAnswerB }
-                : { discourseId: id || undefined, enableDiscourse: !!id, enableInputAnswer: !!id || item.enableInputAnswer };
+                ? { discourseIdB: id || undefined, enableDiscourseB: !!id }
+                : { discourseId: id || undefined, enableDiscourse: !!id };
             if (id) Object.assign(updates, getDiscourseUpdates(id, optionB ? 'answerTextB' : 'answerText'));
             else if (optionB) updates.answerPromptB = '';
             else updates.answerPrompt = '';
@@ -1199,68 +1209,82 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     </button>
                                 </div>
                             )}
-                            {/* Option A Answer */}
-                            <div className={`space-y-2 pt-2 border-t border-slate-100 ${item.hasInternalChoice && activeAnswerOption === 'B' ? 'hidden' : ''}`}>
-                                {!item.hasInternalChoice && (
-                                    <div className="text-xs font-bold text-emerald-700">விடை</div>
-                                )}
-
-                                {/* Universal Answer Builder A */}
-                                {(() => {
-                                    const marksA = Number(item.marksPerQuestion);
-                                    const isThreeToSixA = marksA >= 3 && marksA <= 6;
-                                    return (
-                                        <div className="space-y-2">
-                                            <div className={isThreeToSixA ? 'rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2' : ''}>
-                                                {isThreeToSixA && (
-                                                    <label className="block">
-                                                        <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு</span>
-                                                        <input
-                                                            type="text"
-                                                            value={stripLeadingNbsp(item.answerPrompt || '')}
-                                                            onChange={(e) => onUpdateItem(item.id, 'answerPrompt', e.target.value)}
-                                                            placeholder="விடைத் தலைப்பு"
-                                                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
-                                                        />
-                                                    </label>
-                                                )}
-                                                <div>{renderMobileModeEditor(false, true)}</div>
-                                            </div>
-                                        </div>
-                                    );
-                                })()}
-                            </div>
-
-                            {/* Option B Answer */}
-                            {item.hasInternalChoice && (
-                                <div className={`space-y-2 pt-2 border-t font-sans mt-2 ${activeAnswerOption === 'A' ? 'hidden' : ''}`}>
-
-                                    {/* Universal Answer Builder B */}
-                                    {(() => {
-                                        const marksB = Number(item.marksPerQuestionB ?? item.marksPerQuestion);
-                                        const isThreeToSixB = marksB >= 3 && marksB <= 6;
-                                        return (
+                            {/* Option A & Option B Answer */}
+                            {([false, ...(item.hasInternalChoice ? [true] : [])] as boolean[]).map((optionB) => {
+                                if (item.hasInternalChoice && ((optionB && activeAnswerOption === 'A') || (!optionB && activeAnswerOption === 'B'))) {
+                                    return null;
+                                }
+                                const marks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion);
+                                const isThreeToSix = marks >= 3 && marks <= 6;
+                                const requiresAnswerTitle = marks >= 2;
+                                const showAnswerInput = isThreeToSix ? !!(optionB ? item.enableInputAnswerB : item.enableInputAnswer) : true;
+                                const discourseId = optionB ? item.discourseIdB : item.discourseId;
+                                const selectedDiscourse = isThreeToSix ? availableDiscourses.find((d: Discourse) => d.id === discourseId) : undefined;
+                                const promptField = optionB ? 'answerPromptB' : 'answerPrompt';
+                                const promptValue = stripLeadingNbsp((optionB ? item.answerPromptB : item.answerPrompt) || '');
+                                const isTitleFilled = !requiresAnswerTitle || promptValue.trim().length > 0;
+                                return (
+                                    <div key={optionB ? 'ans-b' : 'ans-a'} className={optionB ? 'space-y-2 pt-2 border-t font-sans mt-2' : 'space-y-2 pt-2 border-t border-slate-100'}>
+                                        {!item.hasInternalChoice && (
+                                            <div className="text-xs font-bold text-emerald-700">விடை</div>
+                                        )}
+                                        {isThreeToSix && (
+                                            <>
+                                                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">
+                                                    <div className="text-xs font-bold text-emerald-800">மதிப்பீட்டுக் குறிப்புகள்</div>
+                                                    {selectedDiscourse && <div className="text-xs font-semibold text-emerald-900">{selectedDiscourse.name}</div>}
+                                                    {selectedDiscourse ? (
+                                                        selectedDiscourse.rubrics?.length > 0 ? (
+                                                            <div className="space-y-1">
+                                                                {selectedDiscourse.rubrics.map((r, rIdx) => (
+                                                                    <div key={`${r.point}-${rIdx}`} className="flex items-center justify-between gap-3 border-t border-emerald-200/70 pt-1 text-xs text-slate-700">
+                                                                        <span>{r.point}</span>
+                                                                        <span className="font-bold text-emerald-700 font-mono shrink-0">{formatMarks(r.marks)}</span>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="text-xs text-slate-600">இந்த Discourse-க்கு மதிப்பீட்டுக் குறிப்புகள் சேர்க்கப்படவில்லை.</div>
+                                                        )
+                                                    ) : (
+                                                        <div className="text-xs text-slate-600">மேலே உள்ள Discourse / Rubrics-ஐத் தேர்வு செய்யவும்.</div>
+                                                    )}
+                                                </div>
+                                                <label className={`inline-flex items-center gap-2 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${showAnswerInput ? (optionB ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-emerald-300 bg-emerald-50 text-emerald-800') : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={showAnswerInput}
+                                                        onChange={(e) => onUpdateItem(item.id, optionB ? 'enableInputAnswerB' : 'enableInputAnswer', e.target.checked)}
+                                                        className={`h-4 w-4 rounded ${optionB ? 'accent-purple-600' : 'accent-emerald-600'}`}
+                                                    />
+                                                    <span>விடை உள்ளீடு (Answer Input)</span>
+                                                </label>
+                                            </>
+                                        )}
+                                        {showAnswerInput && (
                                             <div className="space-y-2">
-                                                <div className={isThreeToSixB ? 'rounded-xl border border-purple-200 bg-purple-50/40 p-2.5 space-y-2' : ''}>
-                                                    {isThreeToSixB && (
+                                                <div className={requiresAnswerTitle ? (optionB ? 'rounded-xl border border-purple-200 bg-purple-50/40 p-2.5 space-y-2' : 'rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2') : ''}>
+                                                    {requiresAnswerTitle && (
                                                         <label className="block">
-                                                            <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு</span>
+                                                            <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு <span className="text-red-600">*</span></span>
                                                             <input
                                                                 type="text"
-                                                                value={stripLeadingNbsp(item.answerPromptB || '')}
-                                                                onChange={(e) => onUpdateItem(item.id, 'answerPromptB', e.target.value)}
-                                                                placeholder="விடைத் தலைப்பு"
-                                                                className="w-full rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-200"
+                                                                value={promptValue}
+                                                                onChange={(e) => onUpdateItem(item.id, promptField, e.target.value)}
+                                                                placeholder="விடைத் தலைப்பு (கட்டாயம்)"
+                                                                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 ${optionB ? 'border-purple-200 focus:ring-purple-200' : 'border-slate-200 focus:ring-blue-200'}`}
                                                             />
                                                         </label>
                                                     )}
-                                                    <div>{renderMobileModeEditor(true, true)}</div>
+                                                    <div className={!isTitleFilled ? 'pointer-events-none opacity-50 select-none' : ''} aria-disabled={!isTitleFilled}>
+                                                        {renderMobileModeEditor(optionB, true)}
+                                                    </div>
                                                 </div>
                                             </div>
-                                        );
-                                    })()}
-                                </div>
-                            )}
+                                        )}
+                                    </div>
+                                );
+                            })}
                         </div>
                     )}
                 </div>

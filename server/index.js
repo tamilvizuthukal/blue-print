@@ -1697,6 +1697,17 @@ app.get('/blueprints/all', auth, adminAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+async function hasBlueprintShareAccess(bp, userId, requireEdit = false) {
+  if (!bp || !userId) return false;
+  const uid = String(userId);
+  const inSharedList = Array.isArray(bp.sharedWith) && bp.sharedWith.includes(uid);
+  const shared = await SharedBlueprint.findOne({ blueprintId: bp.id, sharedWithUserId: uid }).lean();
+  if (shared) {
+    return requireEdit ? shared.canEdit !== false : true;
+  }
+  return inSharedList;
+}
+
 app.get('/blueprints/single/:id', auth, async (req, res, next) => {
   try {
     const bp = await Blueprint.findOne({ id: req.params.id }).lean();
@@ -1705,9 +1716,9 @@ app.get('/blueprints/single/:id', auth, async (req, res, next) => {
     // Authorization Check: Owner or Shared
     const isOwner = bp.ownerId === req.user.id;
     const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
-    const shared = await SharedBlueprint.findOne({ blueprintId: req.params.id, sharedWithUserId: req.user.id }).lean();
+    const isShared = (!isOwner && !isAdmin) ? await hasBlueprintShareAccess(bp, req.user.id, false) : false;
     
-    if (!isOwner && !isAdmin && !shared) {
+    if (!isOwner && !isAdmin && !isShared) {
       return res.status(403).json({ error: 'Access denied', message: 'You do not have permission to view this blueprint.' });
     }
     
@@ -1726,7 +1737,12 @@ app.get('/blueprints/:userId', auth, async (req, res, next) => {
     if (type === 'shared') {
       const shares = await SharedBlueprint.find({ sharedWithUserId: req.params.userId }).lean();
       const bpIds = shares.map(s => s.blueprintId);
-      const bps = await Blueprint.find({ id: { $in: bpIds } }).lean();
+      const bps = await Blueprint.find({
+        $or: [
+          { id: { $in: bpIds } },
+          { sharedWith: req.params.userId }
+        ]
+      }).lean();
       return res.json(bps.map(normalizeBlueprint));
     }
     const bps = await Blueprint.find({ ownerId: req.params.userId }).lean();
@@ -1740,8 +1756,12 @@ app.post('/blueprints', auth, async (req, res, next) => {
     if (!id) return res.status(400).json({ error: 'Blueprint ID is required' });
 
     const existing = await Blueprint.findOne({ id }).lean();
-    if (existing && existing.ownerId !== req.user.id && req.user.role !== 'ADMIN' && req.user.role !== 'WEBMASTER') {
-      return res.status(403).json({ error: 'Access denied', message: 'You cannot modify a blueprint you do not own.' });
+    const isAdminOrWebmaster = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
+    if (existing && existing.ownerId !== req.user.id && !isAdminOrWebmaster) {
+      const canEditShared = await hasBlueprintShareAccess(existing, req.user.id, true);
+      if (!canEditShared) {
+        return res.status(403).json({ error: 'Access denied', message: 'You cannot modify a blueprint you do not own.' });
+      }
     }
 
     const bpData = { ...req.body };
@@ -1749,6 +1769,9 @@ app.post('/blueprints', auth, async (req, res, next) => {
     if (existing) {
       // Always preserve the original ownerId on updates (never allow re-assignment via save)
       bpData.ownerId = existing.ownerId;
+      if (bpData.sharedWith === undefined && Array.isArray(existing.sharedWith)) {
+        bpData.sharedWith = existing.sharedWith;
+      }
       if (bpData.isBlueprintSaved === undefined && existing.isBlueprintSaved) {
         bpData.isBlueprintSaved = true;
       }
@@ -1875,18 +1898,33 @@ app.post('/share', auth, async (req, res, next) => {
     const bp = await Blueprint.findOne({ id: String(blueprintId) }).lean();
     if (!bp) return res.status(404).json({ error: 'Blueprint not found' });
     const isAdminOrWebmaster = req.user.role === 'ADMIN' || req.user.role === 'WEBMASTER';
-    if (bp.ownerId !== req.user.id && !isAdminOrWebmaster) {
-      return res.status(403).json({ error: 'Access denied', message: 'You can only share blueprints you own.' });
+    const isSharedEditor = (bp.ownerId !== req.user.id && !isAdminOrWebmaster)
+      ? await hasBlueprintShareAccess(bp, req.user.id, true)
+      : false;
+    if (bp.ownerId !== req.user.id && !isAdminOrWebmaster && !isSharedEditor) {
+      return res.status(403).json({ error: 'Access denied', message: 'You can only share blueprints you own or have edit access to.' });
     }
-    const s = new SharedBlueprint({
-      id: id ? String(id) : Math.random().toString(36).substr(2, 9),
-      blueprintId: String(blueprintId),
-      ownerId: bp.ownerId,
-      sharedWithUserId: String(sharedWithUserId),
-      sharedAt: new Date().toISOString(),
-      canEdit: canEdit !== undefined ? Boolean(canEdit) : true,
-    });
-    await s.save();
+    const targetUserId = String(sharedWithUserId);
+    const s = await SharedBlueprint.findOneAndUpdate(
+      { blueprintId: String(blueprintId), sharedWithUserId: targetUserId },
+      {
+        $set: {
+          ownerId: bp.ownerId,
+          sharedWithUserId: targetUserId,
+          sharedAt: new Date().toISOString(),
+          canEdit: canEdit !== undefined ? Boolean(canEdit) : true,
+        },
+        $setOnInsert: {
+          id: id ? String(id) : Math.random().toString(36).substr(2, 9),
+          blueprintId: String(blueprintId),
+        }
+      },
+      { upsert: true, new: true }
+    );
+    await Blueprint.updateOne(
+      { id: String(blueprintId) },
+      { $addToSet: { sharedWith: targetUserId } }
+    );
     res.json(s);
   } catch (err) { next(err); }
 });
@@ -1900,6 +1938,7 @@ app.delete('/share/:blueprintId/:userId', auth, async (req, res, next) => {
       return res.status(403).json({ error: 'Access denied', message: 'You cannot modify share settings for this blueprint.' });
     }
     await SharedBlueprint.findOneAndDelete({ blueprintId: req.params.blueprintId, sharedWithUserId: req.params.userId });
+    await Blueprint.updateOne({ id: req.params.blueprintId }, { $pull: { sharedWith: req.params.userId } });
     res.json({ success: true });
   } catch (err) { next(err); }
 });

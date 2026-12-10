@@ -21,10 +21,12 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
  * - Displays a subtle user-identifying deterrent watermark
  */
 const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user }) => {
+    const isDev = import.meta.env.DEV;
     const [shielded, setShielded] = useState(false);
     const [reason, setReason] = useState<'focus' | 'capture'>('focus');
 
     useEffect(() => {
+        if (isDev) return;
         // 1. Block browser display-capture API (getDisplayMedia)
         try {
             const mediaDevices = navigator.mediaDevices as MediaDevices | undefined;
@@ -133,7 +135,9 @@ const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user }) => {
             document.removeEventListener('contextmenu', handleContextMenu, true);
             document.removeEventListener('dragstart', handleDragStart, true);
         };
-    }, []);
+    }, [isDev]);
+
+    if (isDev) return null;
 
     const watermarkText = user
         ? `${user.name || user.username}${user.pen ? ` · PEN:${user.pen}` : ''}`

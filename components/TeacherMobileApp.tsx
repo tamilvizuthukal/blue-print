@@ -20,6 +20,7 @@ import {
   QuestionReviewSuggestion
 } from '../services/db';
 import { ensureBlueprintItemsHaveQNo, sortBlueprintItems } from '../utils/reportCalculations';
+import { getDiscoursesForBlueprintItem } from '../utils/discourseFilters';
 import { validateUnitWeightages } from '../utils/weightageValidation';
 import { BlueprintMatrix } from './BlueprintMatrix';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
@@ -236,10 +237,21 @@ const formatRoman = (value: number) => {
   }, '');
 };
 const listMarker = (style: ListStyle, index: number) => style === 'ta' ? `${formatLetter(index)})` : style === 'a' ? `${String.fromCharCode(97 + index % 26)})` : style === 'i' ? `${formatRoman(index + 1)})` : style === 'bullet' ? '•' : '';
-const isSR1 = (format: ItemFormat) => String(format).toUpperCase().startsWith('SR1');
-const isSR2 = (format: ItemFormat) => String(format).toUpperCase().startsWith('SR2');
-const isFormatAllowedForMarks = (format: ItemFormat, marks: number | string | undefined) => {
-  const value = String(format).toUpperCase();
+const normalizeItemFormat = (format?: string | ItemFormat): ItemFormat | '' => {
+  const raw = String(format || '').trim();
+  if (!raw) return '';
+  const upper = raw.toUpperCase();
+  if (upper.startsWith('SR1') || upper.includes('SELECTED RESPONSE 1') || upper.includes('MULTIPLE CHOICE') || upper.includes('MCI')) return ItemFormat.SR1;
+  if (upper.startsWith('SR2') || upper.includes('SELECTED RESPONSE 2') || upper.includes('MATCH') || upper.includes('(MI)')) return ItemFormat.SR2;
+  if (upper.startsWith('CRS1') || upper.startsWith('CSR1') || upper.includes('SHORT ANSWER') || upper.includes('VSA')) return ItemFormat.CRS1;
+  if (upper.startsWith('CRS2') || upper.startsWith('CSR2') || upper.includes('MEDIUM ANSWER') || /\bSA\b/.test(upper)) return ItemFormat.CRS2;
+  if (upper.startsWith('CRL') || upper.includes('ESSAY')) return ItemFormat.CRL;
+  return raw as ItemFormat;
+};
+const isSR1 = (format: ItemFormat | string) => normalizeItemFormat(format) === ItemFormat.SR1;
+const isSR2 = (format: ItemFormat | string) => normalizeItemFormat(format) === ItemFormat.SR2;
+const isFormatAllowedForMarks = (format: ItemFormat | string, marks: number | string | undefined) => {
+  const value = String(normalizeItemFormat(format)).toUpperCase();
   const mark = Number(marks) || 0;
   if (mark <= 2) return ['SR1', 'SR2', 'CRS1'].some(code => value.startsWith(code));
   if (mark <= 4) return ['SR1', 'SR2', 'CRS1', 'CRS2'].some(code => value.startsWith(code));
@@ -376,7 +388,7 @@ function MarkInput({ value, onChange, disabled, placeholder, ariaLabel, isError 
 
 function RubricsPreview({ discourse }: { discourse?: Discourse }) {
   if (!discourse?.rubrics?.length) return null;
-  return <div className="tm-rubric-preview"><strong>மதிப்பீட்டுக் குறிப்புகள் · {discourse.name}</strong>{discourse.rubrics.map((rubric, index) => <div key={`${rubric.point}-${index}`}><span>{rubric.point}</span><b>{formatMobileMark(rubric.marks)}{[1, 2].includes(Number(rubric.marks)) ? '' : ' Mark'}</b></div>)}</div>;
+  return <div className="tm-rubric-preview"><strong>மதிப்பீட்டுக் குறிப்புகள்</strong><div style={{ borderTop: 'none', paddingTop: 0, fontWeight: 700, color: '#0f5132' }}><span>{discourse.name}</span></div>{discourse.rubrics.map((rubric, index) => <div key={`${rubric.point}-${index}`}><span>{rubric.point}</span><b>{formatMobileMark(rubric.marks)}{[1, 2].includes(Number(rubric.marks)) ? '' : ' Mark'}</b></div>)}</div>;
 }
 
 function normalizeCognitiveProcess(value?: CognitiveProcess): CognitiveProcess {
@@ -765,7 +777,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const timer = window.setTimeout(centerActive, 80);
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, [screen, activeItem?.id, blueprint?.id]);
-  const availableDiscourses = useMemo(() => activeItem && blueprint ? discourses.filter(d => d.subject === blueprint.subject && Number(d.marks) === Number(activeItem.marksPerQuestion)) : [], [discourses, activeItem, blueprint]);
+  const availableDiscourses = useMemo(() => activeItem && blueprint ? getDiscoursesForBlueprintItem(discourses, blueprint.subject, activeItem.marksPerQuestion) : [], [discourses, activeItem, blueprint]);
   const questionMetaReady = !!activeItem && isQuestionMetaComplete(activeItem) && (!discourseRequired(activeItem.marksPerQuestion) || availableDiscourses.some(d => d.id === activeItem.discourseId));
   const questionMetaBReady = !!activeItem && isQuestionMetaComplete(activeItem, true) && (!discourseRequired(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) || discourses.some(d => d.id === activeItem.discourseIdB && d.subject === blueprint?.subject && Number(d.marks) === Number(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion)));
   const restoredBlueprintRef = useRef<string | null>(null);
@@ -1630,11 +1642,11 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const renderQuestionMetadata = (optionB: boolean) => {
     if (!activeItem || !blueprint) return null;
     const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
-    const format = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
+    const format = normalizeItemFormat(optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat);
     const time = optionB ? activeItem.timeB : activeItem.time;
     const cognitive = optionB ? (activeItem.cognitiveProcessB || activeItem.cognitiveProcess) : activeItem.cognitiveProcess;
     const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
-    const matchingDiscourses = discourses.filter(d => d.subject === blueprint.subject && Number(d.marks) === Number(marks));
+    const matchingDiscourses = getDiscoursesForBlueprintItem(discourses, blueprint.subject, marks);
     const markValues = [...new Set([
       marks,
       ...(currentPaperType?.sections || []).map(section => section.marks),
@@ -1648,7 +1660,6 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       const selected = matchingDiscourses.find(d => d.id === id);
       if (optionB) updateItem(activeItem.id, {
         discourseIdB: selected?.id, enableDiscourseB: !!selected,
-        enableInputAnswerB: !!selected || activeItem.enableInputAnswerB,
         ...(activeItem.answerPromptB === discourses.find(d => d.id === activeItem.discourseIdB)?.name ? { answerPromptB: '' } : {})
       });
       else updateItem(activeItem.id, {
@@ -1836,7 +1847,9 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       }
     }
     const answerMarks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
-    const answerInputReady = true;
+    const answerTitleText = (optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '';
+    const requiresAnswerTitle = Number(answerMarks) >= 2;
+    const answerInputReady = !requiresAnswerTitle || answerTitleText.trim().length > 0;
     const answerCopyText = optionB ? currentAnswerTextB : currentAnswerText;
     const onAnswerCheck = Number(answerMarks) > 2 ? () => void runSpelling('answer') : undefined;
     const answerCheckBusy = spellBusy && spellTarget === 'answer';
@@ -2148,7 +2161,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                   <button className="tm-info-button" onClick={() => setShowInfo(true)}><Info size={16}/> தகவல்</button>
                 </div>
                 {blueprint.isLocked ? <p className="tm-lock-note"><LockKeyhole size={15}/> இந்தத் தேர்வு பூட்டப்பட்டுள்ளது.</p> : <>
-                  <div className={activeItem.hasInternalChoice ? 'tm-choice-side tm-choice-side-a' : ''}>{activeItem.hasInternalChoice && <strong>வினா A</strong>}{renderQuestionBody(false)}</div>
+                  <div className={activeItem.hasInternalChoice ? 'tm-choice-side tm-choice-side-a' : ''}>{activeItem.hasInternalChoice && <strong>வினா A</strong>}{renderQuestionMetadata(false)}{renderQuestionBody(false)}</div>
                   {activeItem.marksPerQuestion > 2 && (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) > 2 && (() => {
                     const otherChoiceExists = !activeItem.hasInternalChoice && blueprint.items.some(
                       other => other.id !== activeItem.id && Number(other.marksPerQuestion) === Number(activeItem.marksPerQuestion) && other.hasInternalChoice
@@ -2160,7 +2173,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                       </label>
                     );
                   })()}
-                  {activeItem.hasInternalChoice && <div className="tm-choice-side tm-choice-side-b"><strong>வினா B</strong>{renderQuestionBody(true)}</div>}
+                  {activeItem.hasInternalChoice && <div className="tm-choice-side tm-choice-side-b"><strong>வினா B</strong>{renderQuestionMetadata(true)}{renderQuestionBody(true)}</div>}
                   {renderReviewSuggestions('option')}{renderReviewSuggestions('optionB')}
                 </>}
               </section>
@@ -2172,24 +2185,59 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                   const format = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
                   const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
                   const promptVal = stripLeadingNbsp((optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '');
-                  const showAnswerTitle = !isSR1(format) && !discourseId && Number(marks) >= 2;
+                  const showAnswerTitle = Number(marks) >= 2;
+                  const isThreeToSix = discourseRequired(marks);
+                  const showAnswerInput = isThreeToSix ? !!(optionB ? activeItem.enableInputAnswerB : activeItem.enableInputAnswer) : true;
+                  const selectedDiscourse = isThreeToSix ? getDiscoursesForBlueprintItem(discourses, blueprint.subject, marks).find(d => d.id === discourseId) : undefined;
                   return (
                     <div key={optionB ? 'ans-b' : 'ans-a'} className={activeItem.hasInternalChoice ? (optionB ? 'tm-choice-side tm-choice-answer-b' : 'tm-choice-side tm-choice-answer-a') : ''}>
                       {activeItem.hasInternalChoice && <strong>{optionB ? 'விடை B' : 'விடை A'}</strong>}
-                      {showAnswerTitle && (
-                        <label className="tm-field-label" style={{ marginTop: 0 }}>
-                          <span>விடைத் தலைப்பு</span>
-                          <input
-                            value={promptVal}
-                            placeholder="விடைத் தலைப்பு"
-                            onChange={e => updateItem(activeItem.id, optionB
-                              ? { answerPromptB: e.target.value, mobileAnswerModeB: activeItem.mobileAnswerModeB || 'paragraph' }
-                              : { answerPrompt: e.target.value, mobileAnswerMode: activeItem.mobileAnswerMode || 'paragraph' }
-                            )}
-                          />
-                        </label>
+                      {isThreeToSix && (
+                        <>
+                          {selectedDiscourse ? (
+                            selectedDiscourse.rubrics?.length ? (
+                              <RubricsPreview discourse={selectedDiscourse} />
+                            ) : (
+                              <div className="tm-rubric-preview">
+                                <strong>மதிப்பீட்டுக் குறிப்புகள்</strong>
+                                <div style={{ borderTop: 'none', paddingTop: 0, fontWeight: 700, color: '#0f5132' }}><span>{selectedDiscourse.name}</span></div>
+                                <div><span>இந்த Discourse-க்கு மதிப்பீட்டுக் குறிப்புகள் சேர்க்கப்படவில்லை.</span></div>
+                              </div>
+                            )
+                          ) : (
+                            <div className="tm-rubric-preview">
+                              <strong>மதிப்பீட்டுக் குறிப்புகள்</strong>
+                              <div><span>மேலே உள்ள Discourse &amp; Rubrics-ஐத் தேர்வு செய்யவும்.</span></div>
+                            </div>
+                          )}
+                          <label className="tm-choice-toggle" style={{ margin: '0 0 8px' }}>
+                            <input
+                              type="checkbox"
+                              checked={showAnswerInput}
+                              onChange={e => updateItem(activeItem.id, optionB ? { enableInputAnswerB: e.target.checked } : { enableInputAnswer: e.target.checked })}
+                            />
+                            <span>விடை உள்ளீடு (Answer Input)</span>
+                          </label>
+                        </>
                       )}
-                      {renderAnswerBody(optionB)}
+                      {showAnswerInput && (
+                        <>
+                          {showAnswerTitle && (
+                            <label className="tm-field-label" style={{ marginTop: 0 }}>
+                              <span>விடைத் தலைப்பு <em>*</em></span>
+                              <input
+                                value={promptVal}
+                                placeholder="விடைத் தலைப்பு (கட்டாயம்)"
+                                onChange={e => updateItem(activeItem.id, optionB
+                                  ? { answerPromptB: e.target.value, mobileAnswerModeB: activeItem.mobileAnswerModeB || 'paragraph' }
+                                  : { answerPrompt: e.target.value, mobileAnswerMode: activeItem.mobileAnswerMode || 'paragraph' }
+                                )}
+                              />
+                            </label>
+                          )}
+                          {renderAnswerBody(optionB)}
+                        </>
+                      )}
                     </div>
                   );
                 })}
