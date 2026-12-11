@@ -729,77 +729,236 @@ if (JWT_SECRET === 'dev_secret_only' && process.env.NODE_ENV === 'production') {
 
 const seedGrammarRules = async () => {
   try {
-    const rulesCount = await GrammarRule.countDocuments();
-    if (rulesCount > 0) {
-      console.log('Grammar rules already seeded.');
-      return;
-    }
-
     const initialRules = [
-      // 1. சந்திப்பிழை (sandhi)
-      { id: 'rule_1', category: 'sandhi', ruleCode: 'vallinam_miguthal', ruleName: 'வல்லினம் மிகுதல்', description: 'வல்லினம் மிகும் இடங்களில் ஒற்றெழுத்து (க், ச், த், ப்) மிகுதல் விதியின் சரிபார்ப்பு.', isEnabled: true, priority: 1 },
-      { id: 'rule_2', category: 'sandhi', ruleCode: 'vallinam_migaamai', ruleName: 'வல்லினம் மிகாமை', description: 'வல்லினம் மிகா இடங்களில் ஒற்றெழுத்துக்கள் வராமல் தவிர்த்தல் விதியின் சரிபார்ப்பு.', isEnabled: true, priority: 2 },
-      { id: 'rule_3', category: 'sandhi', ruleCode: 'uyir_sandhi', ruleName: 'உயிர் சந்தி', description: 'உயிரெழுத்துக்கள் இணையும் புணர்ச்சி விதிகள்.', isEnabled: true, priority: 3 },
-      { id: 'rule_4', category: 'sandhi', ruleCode: 'mey_sandhi', ruleName: 'மெய் சந்தி', description: 'மெய்யெழுத்துக்கள் சந்திக்கும் புணர்ச்சி விதிகள்.', isEnabled: true, priority: 4 },
-      { id: 'rule_5', category: 'sandhi', ruleCode: 'kutriyabugaram', ruleName: 'குற்றியலுகரம்', description: 'குற்றியலுகரப் புணர்ச்சி விதிகள்.', isEnabled: true, priority: 5 },
-      { id: 'rule_6', category: 'sandhi', ruleCode: 'kutriyabigaram', ruleName: 'குற்றியலிகரம்', description: 'குற்றியலிகரப் புணர்ச்சி விதிகள்.', isEnabled: true, priority: 6 },
-      { id: 'rule_7', category: 'sandhi', ruleCode: 'udambadumey', ruleName: 'உடம்படுமெய்', description: 'உடம்படுமெய் தோன்றும் விதிகள்.', isEnabled: true, priority: 7 },
-      { id: 'rule_8', category: 'sandhi', ruleCode: 'ezhuthu_inaippu_vidhigal', ruleName: 'எழுத்து இணைப்பு விதிகள்', description: 'பொதுவான எழுத்து இணைப்பு விதிகள்.', isEnabled: true, priority: 8 },
+      // 1. சந்திப்பிழை — வல்லினம் மிகும் / மிகா / புணர்ச்சி விதிகள் (sandhi)
+      {
+        id: 'rule_1',
+        category: 'sandhi',
+        ruleCode: 'vallinam_miguthal',
+        ruleName: 'வல்லினம் மிகும் இடங்கள் (அடிப்படை)',
+        description: 'வல்லினம் மிகும் இடங்களில் நிலைமொழி இறுதியில் வருமொழி முதல் வல்லின மெய் (க், ச், த், ப்) தோன்றும். எ.கா: அந்தப் பையன், பள்ளிக்குச் சென்றான்.',
+        isEnabled: true,
+        priority: 1
+      },
+      {
+        id: 'rule_2',
+        category: 'sandhi',
+        ruleCode: 'vallinam_migaamai',
+        ruleName: 'வல்லினம் மிகா இடங்கள் (அடிப்படை)',
+        description: 'வல்லினம் மிகா இடங்களில் தேவையற்ற ஒற்றெழுத்து (க், ச், த், ப்) வராமல் தவிர்த்தல். எ.கா: அவன் படித்தான், வந்த பையன், சுடு சோறு.',
+        isEnabled: true,
+        priority: 2
+      },
+      {
+        id: 'rule_44',
+        category: 'sandhi',
+        ruleCode: 'suttu_vina_migum',
+        ruleName: 'வல்லினம் மிகும்: சுட்டு / வினாச் சொற்கள்',
+        description: 'அ, இ, உ, எ ஆகிய சுட்டு/வினா எழுத்துக்களும், அந்த, இந்த, எந்த, அப்படி, இப்படி, எப்படி, அங்கு, இங்கு, எங்கு, அவ்வளவு, இவ்வளவு, எவ்வளவு ஆகிய சொற்களும் வல்லினம் வரின் ஒற்று மிகும். எ.கா: அந்தப் புத்தகம், எப்படிச் சொன்னாய்.',
+        isEnabled: true,
+        priority: 3
+      },
+      {
+        id: 'rule_45',
+        category: 'sandhi',
+        ruleCode: 'orezhuthu_migum',
+        ruleName: 'வல்லினம் மிகும்: ஓரெழுத்து ஒருமொழி',
+        description: 'ஆ, ஈ, ஊ, ஏ, ஐ, ஓ, கா, கை, கூ, கோ, சா, சீ, சே, சோ, தா, தீ, தூ, தே, தை, நா, நீ, நே, நை, நோ, பா, பூ, பே, பை, போ, மா, மீ, மூ, மே, மை, மோ, யா, வா, வீ, வை, வௌ போன்ற ஓரெழுத்து ஒருமொழிகளின் பின் வல்லினம் மிகும். எ.கா: தீப் பிடித்தது, கைக் கடிகாரம்.',
+        isEnabled: true,
+        priority: 4
+      },
+      {
+        id: 'rule_46',
+        category: 'sandhi',
+        ruleCode: 'thogai_migum',
+        ruleName: 'வல்லினம் மிகும்: இருபெயரொட்டுப் பண்புத்தொகை & உவமைத்தொகை',
+        description: 'இருபெயரொட்டுப் பண்புத்தொகை (மல்லிகைப் பூ, சாரைப் பாம்பு), உவமைத்தொகை (தாமரைக் கை, மலர்ப்பாதம்), உருவகம் ஆகியவற்றில் வல்லினம் மிகும்.',
+        isEnabled: true,
+        priority: 5
+      },
+      {
+        id: 'rule_47',
+        category: 'sandhi',
+        ruleCode: 'en_migum',
+        ruleName: 'வல்லினம் மிகும்: எண்ணுப்பெயர்கள் (எட்டு, பத்து)',
+        description: 'எட்டு, பத்து ஆகிய எண்ணுப்பெயர்களின் முன் வல்லினம் வரின் ஒற்று மிகும் (மற்ற எண்ணுப்பெயர்களான ஒன்று–ஏழு, ஒன்பது முன் மிகாது). எ.கா: எட்டுத் தொகை, பத்துப் பாட்டு.',
+        isEnabled: true,
+        priority: 6
+      },
+      {
+        id: 'rule_48',
+        category: 'sandhi',
+        ruleCode: 'vinai_thogai_migaathu',
+        ruleName: 'வல்லினம் மிகா: வினைத்தொகை',
+        description: 'முக்காலமும் உணர்த்தும் வினைத்தொகையில் (வினைப்பகுதி + பெயர்ச்சொல்) வல்லினம் மிகாது. எ.கா: சுடுசொல், ஊறுகாய், குடிநீர், வளர்பிறை, விரிகதிர்.',
+        isEnabled: true,
+        priority: 7
+      },
+      {
+        id: 'rule_49',
+        category: 'sandhi',
+        ruleCode: 'ummai_thogai_migaathu',
+        ruleName: 'வல்லினம் மிகா: உம்மைத்தொகை',
+        description: 'இரு சொற்களுக்கு இடையே "உம்" மறைந்து வரும் உம்மைத்தொகையில் வல்லினம் மிகாது. எ.கா: இரவு பகல், தாய் தந்தை, காய் கனி, ஆடு மாடு.',
+        isEnabled: true,
+        priority: 8
+      },
+      {
+        id: 'rule_50',
+        category: 'sandhi',
+        ruleCode: 'adukku_irattai_migaathu',
+        ruleName: 'வல்லினம் மிகா: அடுக்குத்தொடர் & இரட்டைக்கிளவி',
+        description: 'அடுக்குத்தொடரிலும் இரட்டைக்கிளவியிலும் சொற்களுக்கு இடையே வல்லினம் மிகாது. எ.கா: பாம்பு பாம்பு, பார் பார், சலசல, படபட.',
+        isEnabled: true,
+        priority: 9
+      },
+      {
+        id: 'rule_51',
+        category: 'sandhi',
+        ruleCode: 'suttu_pronoun_migaathu',
+        ruleName: 'வல்லினம் மிகா: அது, இது, எது, அவை, இவை, எவை',
+        description: 'அது, இது, எது, அவை, இவை, எவை ஆகிய சுட்டு/வினாப் பெயர்களின் பின் வல்லினம் மிகாது. எ.கா: அது பெரியது, இது சரி, அவை பறந்தன.',
+        isEnabled: true,
+        priority: 10
+      },
+      {
+        id: 'rule_52',
+        category: 'sandhi',
+        ruleCode: 'en_migaathu',
+        ruleName: 'வல்லினம் மிகா: எட்டு, பத்து தவிர்த்த எண்ணுப்பெயர்கள்',
+        description: 'ஒன்று, இரண்டு, மூன்று, நான்கு, ஐந்து, ஆறு, ஏழு, ஒன்பது, நூறு, ஆயிரம் போன்ற எண்ணுப்பெயர்களின் பின் வல்லினம் மிகாது. எ.கா: மூன்று புத்தகம், ஐந்து பழம்.',
+        isEnabled: true,
+        priority: 11
+      },
+      {
+        id: 'rule_3',
+        category: 'sandhi',
+        ruleCode: 'uyir_sandhi',
+        ruleName: 'உயிர் & மரபுச் சந்தி விதிகள்',
+        description: 'உயிரெழுத்துக்கள் இணையும் புணர்ச்சி மற்றும் எழுத்து மரபுச் சரிபார்ப்பு. எ.கா: தமிழ் + அன்னை = தமிழன்னை.',
+        isEnabled: true,
+        priority: 12
+      },
+      {
+        id: 'rule_4',
+        category: 'sandhi',
+        ruleCode: 'mey_sandhi',
+        ruleName: 'மெய் சந்தி (மகர ஈறு கெடுதல்)',
+        description: 'மகர ஈற்றுச் சொற்கள் (மரம், குளம், வட்டம்) வல்லினம் வரின் மகர மெய் கெட்டு வல்லினம் மிகும். எ.கா: மரம் + கிளை = மரக்கிளை.',
+        isEnabled: true,
+        priority: 13
+      },
+      {
+        id: 'rule_5',
+        category: 'sandhi',
+        ruleCode: 'kutriyabugaram',
+        ruleName: 'குற்றியலுகரம் (வன்தொடர் மிகும் / மென்தொடர் மிகாது)',
+        description: 'வன்தொடர்க் குற்றியலுகரத்தின் பின் வல்லினம் மிகும் (எ.கா: பட்டுப் புடவை, கேட்டுப் பார்); மென்தொடர்க் குற்றியலுகரத்தின் பின் வல்லினம் மிகாது (எ.கா: பந்து கொடு, அன்பு செய்).',
+        isEnabled: true,
+        priority: 14
+      },
+      {
+        id: 'rule_6',
+        category: 'sandhi',
+        ruleCode: 'kutriyabigaram',
+        ruleName: 'குற்றியலிகரம்',
+        description: 'குற்றியலிகரப் புணர்ச்சி விதிகள். எ.கா: நாடு + யாது = நாடியாது.',
+        isEnabled: true,
+        priority: 15
+      },
+      {
+        id: 'rule_7',
+        category: 'sandhi',
+        ruleCode: 'udambadumey',
+        ruleName: 'உடம்படுமெய்',
+        description: 'இரு உயிரெழுத்துக்கள் இணையும்போது ய், வ் உடம்படுமெய் தோன்றும் விதிகள். எ.கா: மணி + ஓசை = மணியோசை, பூ + அழகு = பூவழகு.',
+        isEnabled: true,
+        priority: 16
+      },
+      {
+        id: 'rule_8',
+        category: 'sandhi',
+        ruleCode: 'ezhuthu_inaippu_vidhigal',
+        ruleName: 'எழுத்து இணைப்பு விதிகள்',
+        description: 'பொதுவான எழுத்து இணைப்பு மற்றும் தொடர் புணர்ச்சி விதிகள்.',
+        isEnabled: true,
+        priority: 17
+      },
 
       // 2. ஒருமை / பன்மை (singular_plural)
-      { id: 'rule_9', category: 'singular_plural', ruleCode: 'singular_to_plural', ruleName: 'ஒருமை → பன்மை சரிபார்ப்பு', description: 'ஒருமை மற்றும் பன்மை எழுத்துக்கள் மற்றும் சொற்களின் சரிபார்ப்பு.', isEnabled: true, priority: 9 },
-      { id: 'rule_10', category: 'singular_plural', ruleCode: 'plural_to_singular', ruleName: 'பன்மை → ஒருமை பொருத்தம்', description: 'பன்மை மற்றும் ஒருமை பொருத்தம் சரிபார்த்தல்.', isEnabled: true, priority: 10 },
-      { id: 'rule_11', category: 'singular_plural', ruleCode: 'verb_agreement', ruleName: 'வினைச்சொல் பொருத்தம்', description: 'ஒருமை/பன்மைக்கேற்ப வினைச்சொல் முடிவின் பொருத்தம் சரிபார்த்தல்.', isEnabled: true, priority: 11 },
-      { id: 'rule_12', category: 'singular_plural', ruleCode: 'subject_predicate', ruleName: 'எழுவாய் - பயனிலை பொருத்தம்', description: 'எழுவாய்க்கும் பயனிலைக்கும் இடையே உள்ள எண் பொருத்தம் சரிபார்த்தல்.', isEnabled: true, priority: 12 },
+      { id: 'rule_9', category: 'singular_plural', ruleCode: 'singular_to_plural', ruleName: 'ஒருமை → பன்மை சரிபார்ப்பு', description: 'ஒருமை மற்றும் பன்மை எழுத்துக்கள் மற்றும் சொற்களின் சரிபார்ப்பு. எ.கா: மாணவர் → மாணவர்கள்.', isEnabled: true, priority: 18 },
+      { id: 'rule_10', category: 'singular_plural', ruleCode: 'plural_to_singular', ruleName: 'பன்மை → ஒருமை பொருத்தம்', description: 'பன்மை மற்றும் ஒருமை பொருத்தம் சரிபார்த்தல். எ.கா: பறவைகள் பறந்தன.', isEnabled: true, priority: 19 },
+      { id: 'rule_11', category: 'singular_plural', ruleCode: 'verb_agreement', ruleName: 'வினைச்சொல் பொருத்தம்', description: 'ஒருமை/பன்மைக்கேற்ப வினைச்சொல் முடிவின் பொருத்தம் சரிபார்த்தல். எ.கா: அவர்கள் வந்தார்கள் (வந்தான் அல்ல).', isEnabled: true, priority: 20 },
+      { id: 'rule_12', category: 'singular_plural', ruleCode: 'subject_predicate', ruleName: 'எழுவாய் - பயனிலை பொருத்தம்', description: 'எழுவாய்க்கும் பயனிலைக்கும் இடையே உள்ள எண் பொருத்தம் சரிபார்த்தல். எ.கா: அவன் படித்தான்.', isEnabled: true, priority: 21 },
 
       // 3. திணை (class)
-      { id: 'rule_13', category: 'class', ruleCode: 'uyarthinai', ruleName: 'உயர்திணை', description: 'உயர்திணை (மனிதர்கள், தேவர்கள்) எழுவாய் மற்றும் வினைமுற்று பொருத்தம்.', isEnabled: true, priority: 13 },
-      { id: 'rule_14', category: 'class', ruleCode: 'ahrinai', ruleName: 'அஃறிணை', description: 'அஃறிணை (விலங்குகள், பொருட்கள்) எழுவாய் மற்றும் வினைமுற்று பொருத்தம்.', isEnabled: true, priority: 14 },
-      { id: 'rule_15', category: 'class', ruleCode: 'thinai_porutham', ruleName: 'திணை பொருத்தம்', description: 'எழுவாய்க்கும் பயனிலைக்கும் இடையே உள்ள திணைப் பொருத்தம்.', isEnabled: true, priority: 15 },
-      { id: 'rule_16', category: 'class', ruleCode: 'thinai_verb_agreement', ruleName: 'திணை அடிப்படையிலான வினைச்சொல் பொருத்தம்', description: 'திணையை அடிப்படையாகக் கொண்ட வினைச்சொல் விகுதிகள்.', isEnabled: true, priority: 16 },
+      { id: 'rule_13', category: 'class', ruleCode: 'uyarthinai', ruleName: 'உயர்திணை', description: 'உயர்திணை (மனிதர்கள், தேவர்கள்) எழுவாய் மற்றும் வினைமுற்று பொருத்தம். எ.கா: ஆசிரியர் பாடம் நடத்தினார்.', isEnabled: true, priority: 22 },
+      { id: 'rule_14', category: 'class', ruleCode: 'ahrinai', ruleName: 'அஃறிணை', description: 'அஃறிணை (விலங்குகள், பொருட்கள்) எழுவாய் மற்றும் வினைமுற்று பொருத்தம். எ.கா: மாடு புல் மேய்ந்தது.', isEnabled: true, priority: 23 },
+      { id: 'rule_15', category: 'class', ruleCode: 'thinai_porutham', ruleName: 'திணை பொருத்தம்', description: 'எழுவாய்க்கும் பயனிலைக்கும் இடையே உள்ள திணைப் பொருத்தம்.', isEnabled: true, priority: 24 },
+      { id: 'rule_16', category: 'class', ruleCode: 'thinai_verb_agreement', ruleName: 'திணை அடிப்படையிலான வினைச்சொல் பொருத்தம்', description: 'திணையை அடிப்படையாகக் கொண்ட வினைச்சொல் விகுதிகள்.', isEnabled: true, priority: 25 },
 
       // 4. பால்வகை (gender)
-      { id: 'rule_17', category: 'gender', ruleCode: 'aanpaal', ruleName: 'ஆண்பால்', description: 'ஆண்பால் எழுவாய் மற்றும் வினைமுற்று பொருத்தம் (வந்தான்).', isEnabled: true, priority: 17 },
-      { id: 'rule_18', category: 'gender', ruleCode: 'penpaal', ruleName: 'பெண்பால்', description: 'பெண்பால் எழுவாய் மற்றும் வினைமுற்று பொருத்தம் (வந்தாள்).', isEnabled: true, priority: 18 },
-      { id: 'rule_19', category: 'gender', ruleCode: 'palarpaal', ruleName: 'பலர்பால்', description: 'பலர்பால் எழுவாய் மற்றும் வினைமுற்று பொருத்தம் (வந்தார்கள், வந்தனர்).', isEnabled: true, priority: 19 },
-      { id: 'rule_20', category: 'gender', ruleCode: 'ondranpaal', ruleName: 'ஒன்றன்பால்', description: 'அஃறிணை ஒருமைப் பொருத்தம் (வந்தது).', isEnabled: true, priority: 20 },
-      { id: 'rule_21', category: 'gender', ruleCode: 'palavinpaal', ruleName: 'பலவின்பால்', description: 'அஃறிணைப் பன்மைப் பொருத்தம் (வந்தன).', isEnabled: true, priority: 21 },
+      { id: 'rule_17', category: 'gender', ruleCode: 'aanpaal', ruleName: 'ஆண்பால்', description: 'ஆண்பால் எழுவாய் மற்றும் வினைமுற்று பொருத்தம். எ.கா: கபிலன் வந்தான்.', isEnabled: true, priority: 26 },
+      { id: 'rule_18', category: 'gender', ruleCode: 'penpaal', ruleName: 'பெண்பால்', description: 'பெண்பால் எழுவாய் மற்றும் வினைமுற்று பொருத்தம். எ.கா: கயல்விழி வந்தாள்.', isEnabled: true, priority: 27 },
+      { id: 'rule_19', category: 'gender', ruleCode: 'palarpaal', ruleName: 'பலர்பால்', description: 'பலர்பால் எழுவாய் மற்றும் வினைமுற்று பொருத்தம். எ.கா: மாணவர்கள் வந்தார்கள் / வந்தனர்.', isEnabled: true, priority: 28 },
+      { id: 'rule_20', category: 'gender', ruleCode: 'ondranpaal', ruleName: 'ஒன்றன்பால்', description: 'அஃறிணை ஒருமைப் பொருத்தம். எ.கா: மரம் வளர்ந்தது.', isEnabled: true, priority: 29 },
+      { id: 'rule_21', category: 'gender', ruleCode: 'palavinpaal', ruleName: 'பலவின்பால்', description: 'அஃறிணைப் பன்மைப் பொருத்தம். எ.கா: மரங்கள் வளர்ந்தன.', isEnabled: true, priority: 30 },
 
       // 5. காலவகை (tense)
-      { id: 'rule_22', category: 'tense', ruleCode: 'iranthakaalam', ruleName: 'இறந்தகாலம்', description: 'இறந்தகால வினைகள் சரிபார்ப்பு.', isEnabled: true, priority: 22 },
-      { id: 'rule_23', category: 'tense', ruleCode: 'nikazhkaalam', ruleName: 'நிகழ்காலம்', description: 'நிகழ்கால வினைகள் சரிபார்ப்பு.', isEnabled: true, priority: 23 },
-      { id: 'rule_24', category: 'tense', ruleCode: 'ethirkaalam', ruleName: 'எதிர்காலம்', description: 'எதிர்கால வினைகள் சரிபார்ப்பு.', isEnabled: true, priority: 24 },
-      { id: 'rule_25', category: 'tense', ruleCode: 'kaalaporutham', ruleName: 'காலப்பொருத்தம்', description: 'வாக்கியத்தில் காலங்களுக்கிடையேயான பொருத்தம்.', isEnabled: true, priority: 25 },
+      { id: 'rule_22', category: 'tense', ruleCode: 'iranthakaalam', ruleName: 'இறந்தகாலம்', description: 'இறந்தகால வினைகள் சரிபார்ப்பு. எ.கா: நேற்று சென்றான்.', isEnabled: true, priority: 31 },
+      { id: 'rule_23', category: 'tense', ruleCode: 'nikazhkaalam', ruleName: 'நிகழ்காலம்', description: 'நிகழ்கால வினைகள் சரிபார்ப்பு. எ.கா: இன்று செல்கிறான்.', isEnabled: true, priority: 32 },
+      { id: 'rule_24', category: 'tense', ruleCode: 'ethirkaalam', ruleName: 'எதிர்காலம்', description: 'எதிர்கால வினைகள் சரிபார்ப்பு. எ.கா: நாளை செல்வான்.', isEnabled: true, priority: 33 },
+      { id: 'rule_25', category: 'tense', ruleCode: 'kaalaporutham', ruleName: 'காலப்பொருத்தம்', description: 'வாக்கியத்தில் காலங்களுக்கிடையேயான பொருத்தம்.', isEnabled: true, priority: 34 },
 
       // 6. வேற்றுமை உருபுகள் (case_suffixes)
-      { id: 'rule_26', category: 'case_suffixes', ruleCode: 'case_1', ruleName: 'முதல் வேற்றுமை', description: 'எழுவாய் வேற்றுமை பயன்பாடு.', isEnabled: true, priority: 26 },
-      { id: 'rule_27', category: 'case_suffixes', ruleCode: 'case_2', ruleName: 'இரண்டாம் வேற்றுமை', description: 'ஐ உருபு பயன்பாடு மற்றும் பொருத்தம்.', isEnabled: true, priority: 27 },
-      { id: 'rule_28', category: 'case_suffixes', ruleCode: 'case_3', ruleName: 'மூன்றாம் வேற்றுமை', description: 'ஆல், ஆன், ஒடு, ஓடு உருபு பயன்பாடு.', isEnabled: true, priority: 28 },
-      { id: 'rule_29', category: 'case_suffixes', ruleCode: 'case_4', ruleName: 'நான்காம் வேற்றுமை', description: 'கு உருபு பயன்பாடு மற்றும் புணர்ச்சி.', isEnabled: true, priority: 29 },
-      { id: 'rule_30', category: 'case_suffixes', ruleCode: 'case_5', ruleName: 'ஐந்தாம் வேற்றுமை', description: 'இல், இன் உருபு பயன்பாடு.', isEnabled: true, priority: 30 },
-      { id: 'rule_31', category: 'case_suffixes', ruleCode: 'case_6', ruleName: 'ஆறாம் வேற்றுமை', description: 'அது, ஆது, அ உருபு பயன்பாடு.', isEnabled: true, priority: 31 },
-      { id: 'rule_32', category: 'case_suffixes', ruleCode: 'case_7', ruleName: 'ஏழாம் வேற்றுமை', description: 'கண் மற்றும் பிற இட உருபுகள்.', isEnabled: true, priority: 32 },
-      { id: 'rule_33', category: 'case_suffixes', ruleCode: 'case_8', ruleName: 'எட்டாம் வேற்றுமை', description: 'விளி வேற்றுமை பயன்பாடு.', isEnabled: true, priority: 33 },
+      { id: 'rule_26', category: 'case_suffixes', ruleCode: 'case_1', ruleName: 'முதல் வேற்றுமை (எழுவாய்த் தொடர்) — மிகாது', description: 'எழுவாய்த் தொடரில் (முதல் வேற்றுமை) வல்லினம் மிகாது. எ.கா: பறவை பறந்தது, குமரன் சென்றான்.', isEnabled: true, priority: 35 },
+      { id: 'rule_27', category: 'case_suffixes', ruleCode: 'case_2', ruleName: 'இரண்டாம் வேற்றுமை விரி (ஐ) — மிகும்', description: 'இரண்டாம் வேற்றுமை உருபு "ஐ" வெளிப்படையாக வரும்போது வல்லினம் மிகும். எ.கா: நூலைப் படி, கதவைத் திற.', isEnabled: true, priority: 36 },
+      { id: 'rule_28', category: 'case_suffixes', ruleCode: 'case_3', ruleName: 'மூன்றாம் வேற்றுமை (ஆல், ஒடு, ஓடு, உடன்) — மிகாது', description: 'மூன்றாம் வேற்றுமை விரி உருபுகளான ஆல், ஆன், ஒடு, ஓடு, உடன் பின் வல்லினம் மிகாது (உருபும் பயனும் உடன்தொக்க தொகையில் மட்டுமே மிகும்). எ.கா: வாளால் வெட்டினான், தம்பியோடு சென்றான்.', isEnabled: true, priority: 37 },
+      { id: 'rule_29', category: 'case_suffixes', ruleCode: 'case_4', ruleName: 'நான்காம் வேற்றுமை விரி (கு) — மிகும்', description: 'நான்காம் வேற்றுமை உருபு "கு" (அஃறிணை/இடப் பெயர்களில்) வரும்போது வல்லினம் மிகும். எ.கா: பள்ளிக்குச் சென்றான், ஊருக்குப் போனான்.', isEnabled: true, priority: 38 },
+      { id: 'rule_30', category: 'case_suffixes', ruleCode: 'case_5', ruleName: 'ஐந்தாம் வேற்றுமை (இல், இன், நின்று) — மிகாது', description: 'ஐந்தாம் வேற்றுமை விரி உருபுகளான இல், இன், நின்று பின் வல்லினம் மிகாது. எ.கா: ஊரின் கண், மலையின் பெரியது.', isEnabled: true, priority: 39 },
+      { id: 'rule_31', category: 'case_suffixes', ruleCode: 'case_6', ruleName: 'ஆறாம் வேற்றுமை (அது, ஆது, உடைய) — மிகாது', description: 'ஆறாம் வேற்றுமை விரி உருபுகளான அது, ஆது, உடைய பின் வல்லினம் மிகாது. எ.கா: எனது புத்தகம், அவனுடைய பேனா.', isEnabled: true, priority: 40 },
+      { id: 'rule_32', category: 'case_suffixes', ruleCode: 'case_7', ruleName: 'ஏழாம் வேற்றுமை (கண், இல், இடத்து) — மிகாது', description: 'ஏழாம் வேற்றுமை விரி உருபுகளான கண், இடம், இடத்து பின் வல்லினம் மிகாது. எ.கா: வீட்டில் பார்த்தேன்.', isEnabled: true, priority: 41 },
+      { id: 'rule_33', category: 'case_suffixes', ruleCode: 'case_8', ruleName: 'எட்டாம் வேற்றுமை (விளித்தொடர்) — மிகாது', description: 'அழைத்தல் பொருளில் வரும் விளித்தொடரில் வல்லினம் மிகாது. எ.கா: அண்ணா கொடு, தம்பி கேள், நண்பா பார்.', isEnabled: true, priority: 42 },
 
-      // 7. வினைமுற்று (finite_verb)
-      { id: 'rule_34', category: 'finite_verb', ruleCode: 'therinilai_vinaimutru', ruleName: 'தெரிநிலை வினைமுற்று', description: 'தெரிநிலை வினைமுற்று விதிகள்.', isEnabled: true, priority: 34 },
-      { id: 'rule_35', category: 'finite_verb', ruleCode: 'kurippu_vinaimutru', ruleName: 'குறிப்பு வினைமுற்று', description: 'குறிப்பு வினைமுற்று விதிகள்.', isEnabled: true, priority: 35 },
-      { id: 'rule_36', category: 'finite_verb', ruleCode: 'peyardhecham', ruleName: 'பெயரெச்சம்', description: 'பெயரெச்சப் புணர்ச்சி மற்றும் பயன்பாடு.', isEnabled: true, priority: 36 },
-      { id: 'rule_37', category: 'finite_verb', ruleCode: 'vinaiyecham', ruleName: 'வினையெச்சம்', description: 'வினையெச்சப் புணர்ச்சி மற்றும் பயன்பாடு.', isEnabled: true, priority: 37 },
+      // 7. வினைமுற்று & எச்சங்கள் (finite_verb)
+      { id: 'rule_34', category: 'finite_verb', ruleCode: 'therinilai_vinaimutru', ruleName: 'வினைமுற்று & வியங்கோள் வினைமுற்று — மிகாது', description: 'தெரிநிலை வினைமுற்று மற்றும் வியங்கோள் வினைமுற்று (க, இய, இயர்) ஆகியவற்றின் பின் வல்லினம் மிகாது. எ.கா: வந்தான் குமரன், வாழ்க தமிழ், வெல்க பாரதம்.', isEnabled: true, priority: 43 },
+      { id: 'rule_35', category: 'finite_verb', ruleCode: 'kurippu_vinaimutru', ruleName: 'குறிப்பு வினைமுற்று', description: 'குறிப்பு வினைமுற்று விதிகள் மற்றும் தொடர் பொருத்தம்.', isEnabled: true, priority: 44 },
+      { id: 'rule_36', category: 'finite_verb', ruleCode: 'peyardhecham', ruleName: 'பெயரெச்சம் (மிகாது) & ஈறுகெட்ட எதிர்மறைப் பெயரெச்சம் (மிகும்)', description: 'சாதாரண பெயரெச்சத்தின் பின் (செய்த, வரும், நல்ல, பெரிய) மற்றும் பெயரெச்சம் + "படி" பின் வல்லினம் மிகாது (எ.கா: படித்த பையன், சொன்னபடி செய்); ஆனால் ஈறுகெட்ட எதிர்மறைப் பெயரெச்சத்தின் பின் வல்லினம் மிகும் (எ.கா: ஓடாத் தேர், எழுதாப் பாடல்).', isEnabled: true, priority: 45 },
+      { id: 'rule_37', category: 'finite_verb', ruleCode: 'vinaiyecham', ruleName: 'வினையெச்சம் (இ, ய், த்து, ந்து, ட்டு, ற்று, அ, ஆமல்) — மிகும்', description: 'அகர/இகர ஈற்று வினையெச்சம் (தேடிப் பார்த்தான், ஓடிச் சென்றான், செய்யக் கூறினான்), வன்தொடர்க் குற்றியலுகர வினையெச்சம் (கேட்டுக் கொண்டான்), ஆய்/போய், ஆமல்/ஆது எதிர்மறை வினையெச்சங்களின் பின் வல்லினம் மிகும்.', isEnabled: true, priority: 46 },
 
-      // 8. இடைச்சொற்கள் (particle)
-      { id: 'rule_38', category: 'particle', ruleCode: 'inaippuchorkal', ruleName: 'இணைப்புச்சொற்கள்', description: 'எனவே, ஆகையால், ஆனால் போன்ற இணைப்புச் சொற்களின் இலக்கணப் பயன்பாடு.', isEnabled: true, priority: 38 },
-      { id: 'rule_39', category: 'particle', ruleCode: 'idaichol_payanpaadu', ruleName: 'இடைச்சொல் பயன்பாடு', description: 'ஏ, ஓ, தான் போன்ற இடைச்சொற்களின் புணர்ச்சி விதிகள்.', isEnabled: true, priority: 39 },
+      // 8. இடைச்சொற்கள் & உரிச்சொற்கள் (particle)
+      { id: 'rule_38', category: 'particle', ruleCode: 'inaippuchorkal', ruleName: 'இணைப்புச்சொற்கள் (எனவே, ஆனால், ஆகையால்)', description: 'எனவே, ஆகையால், ஆனால் போன்ற இணைப்புச் சொற்களின் இலக்கணப் பயன்பாடு.', isEnabled: true, priority: 47 },
+      { id: 'rule_39', category: 'particle', ruleCode: 'idaichol_payanpaadu', ruleName: 'இடைச்சொல் & உரிச்சொல் புணர்ச்சி', description: 'இனி, தனி, மற்ற, மற்றை, பொது, நடு, முழு, திரு, புது, சால, தவ, நனி, கடி, மா ஆகியவற்றின் பின் வல்லினம் மிகும் (எ.கா: இனிச் செல், சாலப் பெரியது). ஏ, ஓ, உம், என, என்று, போல, ஆக, விட போன்ற இடைச்சொற்களின் பின் வல்லினம் மிகாது (எ.கா: அவனே சென்றான், தாயைப் போல).', isEnabled: true, priority: 48 },
 
       // 9. பொதுவான இலக்கணப் பிழைகள் (general)
-      { id: 'rule_40', category: 'general', ruleCode: 'general_error_1', ruleName: 'அவன் வந்தார்கள்', description: 'ஆண்பால் எழுவாய்க்குப் பின் பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 40 },
-      { id: 'rule_41', category: 'general', ruleCode: 'general_error_2', ruleName: 'அவர்கள் வந்தான்', description: 'பலர்பால் எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 41 },
-      { id: 'rule_42', category: 'general', ruleCode: 'general_error_3', ruleName: 'அது சென்றார்கள்', description: 'அஃறிணை ஒருமை எழுவாய்க்குப் பின் உயர்திணை பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 42 },
-      { id: 'rule_43', category: 'general', ruleCode: 'general_error_4', ruleName: 'மாணவர்கள் வந்தான்', description: 'உயர்திணை பன்மை எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 43 }
+      { id: 'rule_40', category: 'general', ruleCode: 'general_error_1', ruleName: 'அவன் வந்தார்கள்', description: 'ஆண்பால் எழுவாய்க்குப் பின் பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 49 },
+      { id: 'rule_41', category: 'general', ruleCode: 'general_error_2', ruleName: 'அவர்கள் வந்தான்', description: 'பலர்பால் எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 50 },
+      { id: 'rule_42', category: 'general', ruleCode: 'general_error_3', ruleName: 'அது சென்றார்கள்', description: 'அஃறிணை ஒருமை எழுவாய்க்குப் பின் உயர்திணை பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 51 },
+      { id: 'rule_43', category: 'general', ruleCode: 'general_error_4', ruleName: 'மாணவர்கள் வந்தான்', description: 'உயர்திணை பன்மை எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 52 }
     ];
 
-    await GrammarRule.insertMany(initialRules);
-    console.log('Successfully seeded grammar rules!');
+    const ops = initialRules.map(rule => ({
+      updateOne: {
+        filter: { ruleCode: rule.ruleCode },
+        update: {
+          $set: {
+            category: rule.category,
+            ruleName: rule.ruleName,
+            description: rule.description,
+            priority: rule.priority
+          },
+          $setOnInsert: {
+            id: rule.id,
+            ruleCode: rule.ruleCode,
+            isEnabled: rule.isEnabled
+          }
+        },
+        upsert: true
+      }
+    }));
+
+    await GrammarRule.bulkWrite(ops);
+    console.log(`Successfully synced ${initialRules.length} Tamil grammar rules!`);
   } catch (err) {
     console.error('Error seeding grammar rules:', err);
   }

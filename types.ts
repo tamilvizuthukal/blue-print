@@ -495,3 +495,46 @@ export interface ManagedExam {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type GrammarExplanationCategory = 'மிகும்' | 'மிகா' | 'புணர்ச்சி' | 'எழுத்து' | 'தொடர்';
+
+export interface GrammarExplanation {
+  ruleId: string;
+  ruleTitle: string;
+  category: GrammarExplanationCategory;
+  explanation: string;
+  example?: string;
+  word1Pos?: string;
+  word2Pos?: string;
+  confidence?: 'certain' | 'contextual' | 'ambiguous';
+}
+
+export interface WordPosInfo {
+  word: string;
+  baseWord: string;
+  pos: string;
+  posLabelTamil: string;
+  subType?: string;
+  subTypeTamil?: string;
+  nextWord?: string;
+  nextPos?: string;
+  nextPosLabelTamil?: string;
+  caseNumber?: 2 | 3 | 4 | 5 | 6 | 7;
+  caseOrCompound?: string;
+  ugaramType?: string;
+  morphReason?: string;
+}
+
+export interface WordAnalysis {
+  index: number;
+  original: string;
+  cleaned: string;
+  status: 'correct' | 'grammar-add' | 'grammar-del' | 'grammar-error' | 'spelling-error';
+  suggestion?: string;
+  reasons: string[];
+  detailedReasons?: GrammarExplanation[];
+  posInfo?: WordPosInfo;
+  ruleId?: string;
+  sandhiDecision?: 'migum' | 'migathu' | 'none';
+  mergeWithNext?: boolean;
+}

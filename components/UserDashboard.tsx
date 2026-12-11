@@ -110,7 +110,8 @@ const getClassBadgeInfo = (classLevel: ClassLevel | string) => {
 
 const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange }) => {
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
-    const [view, setView] = useState<'list' | 'create' | 'edit' | 'profile' | 'textbook'>('list');
+    const [view, setView] = useState<'list' | 'create' | 'edit' | 'profile'>('list');
+    const [showTextbookOverlay, setShowTextbookOverlay] = useState(false);
     const universalViewRef = useRef<UniversalBlueprintViewHandle>(null);
     const [currentBlueprint, setCurrentBlueprint] = useState<Blueprint | null>(null);
     const [selectedClass, setSelectedClass] = useState<ClassLevel>(ClassLevel._10);
@@ -1527,8 +1528,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                     });
                                     return;
                                 }
-                                setCurrentBlueprint(null);
-                                setView('textbook');
+                                setShowTextbookOverlay(true);
                             }}
                             style={{
                                 display: 'inline-flex',
@@ -1538,9 +1538,9 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                 borderRadius: '10px',
                                 fontSize: '0.8rem',
                                 fontWeight: 700,
-                                border: view === 'textbook' ? '1px solid #4f46e5' : '1px solid #e2e8f0',
-                                background: view === 'textbook' ? '#4f46e5' : '#ffffff',
-                                color: view === 'textbook' ? '#ffffff' : '#334155',
+                                border: showTextbookOverlay ? '1px solid #4f46e5' : '1px solid #e2e8f0',
+                                background: showTextbookOverlay ? '#4f46e5' : '#ffffff',
+                                color: showTextbookOverlay ? '#ffffff' : '#334155',
                                 cursor: 'pointer',
                             }}
                             title="தமிழ் பாடநூல் (Textbook)"
@@ -2240,9 +2240,24 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                         </div>
                     )}
 
-                    {/* ══════════════ TEXTBOOK VIEW ════════════════════════════════ */}
-                    {view === 'textbook' && (
-                        <TextbookViewer onBack={() => setView('list')} />
+                    {/* ══════════════ TEXTBOOK OVERLAY ══════════════════════════════ */}
+                    {showTextbookOverlay && (
+                        <div
+                            className="fixed inset-0 z-[9500] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4"
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label="தமிழ் பாடநூல்"
+                            onClick={(e) => {
+                                if (e.target === e.currentTarget) setShowTextbookOverlay(false);
+                            }}
+                        >
+                            <div className="w-full max-w-6xl h-[92vh] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+                                <TextbookViewer
+                                    closeButton
+                                    onBack={() => setShowTextbookOverlay(false)}
+                                />
+                            </div>
+                        </div>
                     )}
 
                     {/* ══════════════ PROFILE VIEW ═════════════════════════════════ */}

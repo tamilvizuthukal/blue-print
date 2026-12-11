@@ -182,6 +182,7 @@ export const AdminGrammarRulesManager: React.FC<AdminGrammarRulesManagerProps> =
         try {
             const res = await toggleGlobalGrammar(nextState);
             setGlobalEnabled(res.globalEnabled);
+            window.dispatchEvent(new CustomEvent('grammar-rules-updated'));
             const Toast = Swal.mixin({
                 toast: true,
                 position: 'top-end',
@@ -210,6 +211,7 @@ export const AdminGrammarRulesManager: React.FC<AdminGrammarRulesManagerProps> =
         try {
             const res = await toggleCategoryGrammar(categoryCode, nextState);
             setCategoryStates(res.categoryStates || {});
+            window.dispatchEvent(new CustomEvent('grammar-rules-updated'));
             const Toast = Swal.mixin({
                 toast: true,
                 position: 'top-end',
@@ -238,6 +240,7 @@ export const AdminGrammarRulesManager: React.FC<AdminGrammarRulesManagerProps> =
         try {
             const res = await toggleRuleGrammar(ruleId, nextState);
             setRules(prev => prev.map(r => r.id === ruleId ? res.rule : r));
+            window.dispatchEvent(new CustomEvent('grammar-rules-updated'));
             const Toast = Swal.mixin({
                 toast: true,
                 position: 'top-end',
@@ -422,36 +425,74 @@ export const AdminGrammarRulesManager: React.FC<AdminGrammarRulesManagerProps> =
                                         No specific rules configured under this category.
                                     </div>
                                 ) : (
-                                    filteredRules.map(rule => (
-                                        <div 
-                                            key={rule.id}
-                                            className={`p-5 rounded-2xl border transition-all flex items-start justify-between gap-6 ${
-                                                rule.isEnabled 
-                                                ? 'bg-white border-slate-100 shadow-sm hover:border-indigo-100' 
-                                                : 'bg-slate-50/50 border-slate-100 text-slate-400'
-                                            }`}
-                                        >
-                                            <div className="flex-1">
-                                                <h4 className={`text-sm font-black flex items-center gap-2 ${rule.isEnabled ? 'text-slate-800' : 'text-slate-400'}`}>
-                                                    <span className={`w-2 h-2 rounded-full ${rule.isEnabled ? 'bg-indigo-500' : 'bg-slate-300'}`} />
-                                                    {rule.ruleName}
-                                                </h4>
-                                                <p className={`text-xs font-semibold mt-1.5 leading-relaxed ${rule.isEnabled ? 'text-slate-500' : 'text-slate-400'}`}>
-                                                    {rule.description || 'Description not configured for this rule.'}
-                                                </p>
-                                            </div>
-                                            <button
-                                                onClick={() => handleRuleToggle(rule.id, rule.isEnabled)}
-                                                className="focus:outline-none transition hover:scale-105 mt-1"
+                                    filteredRules.map(rule => {
+                                        const isMigumRule = rule.ruleCode.includes('migum') || rule.ruleCode === 'vallinam_miguthal' || rule.ruleCode === 'case_2' || rule.ruleCode === 'case_4' || rule.ruleCode === 'vinaiyecham' || rule.ruleCode === 'mey_sandhi';
+                                        const isMigaaRule = rule.ruleCode.includes('migaathu') || rule.ruleCode === 'vallinam_migaamai' || ['case_1', 'case_3', 'case_5', 'case_6', 'case_7', 'case_8', 'therinilai_vinaimutru'].includes(rule.ruleCode);
+                                        const descParts = (rule.description || '').split('எ.கா:');
+                                        const mainDesc = descParts[0]?.trim();
+                                        const exampleText = descParts.length > 1 ? descParts.slice(1).join('எ.கா:').trim() : '';
+
+                                        return (
+                                            <div 
+                                                key={rule.id}
+                                                className={`p-5 rounded-2xl border transition-all flex items-start justify-between gap-6 ${
+                                                    rule.isEnabled 
+                                                    ? 'bg-white border-slate-100 shadow-sm hover:border-indigo-100' 
+                                                    : 'bg-slate-50/50 border-slate-100 text-slate-400'
+                                                }`}
                                             >
-                                                {rule.isEnabled ? (
-                                                    <ToggleRight size={32} className="text-indigo-600" />
-                                                ) : (
-                                                    <ToggleLeft size={32} className="text-slate-300" />
-                                                )}
-                                            </button>
-                                        </div>
-                                    ))
+                                                <div className="flex-1">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <h4 className={`text-sm font-black flex items-center gap-2 ${rule.isEnabled ? 'text-slate-800' : 'text-slate-400'}`}>
+                                                            <span className={`w-2 h-2 rounded-full ${rule.isEnabled ? 'bg-indigo-500' : 'bg-slate-300'}`} />
+                                                            {rule.ruleName}
+                                                        </h4>
+                                                        {isMigumRule && (
+                                                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                                வல்லினம் மிகும்
+                                                            </span>
+                                                        )}
+                                                        {isMigaaRule && (
+                                                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                                                வல்லினம் மிகா
+                                                            </span>
+                                                        )}
+                                                        {!isMigumRule && !isMigaaRule && (
+                                                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                                புணர்ச்சி & தொடர் விதி
+                                                            </span>
+                                                        )}
+                                                        <span className="text-[10px] font-mono text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-100">
+                                                            {rule.ruleCode}
+                                                        </span>
+                                                    </div>
+                                                    <p className={`text-xs font-semibold mt-2 leading-relaxed ${rule.isEnabled ? 'text-slate-600' : 'text-slate-400'}`}>
+                                                        {mainDesc || 'Description not configured for this rule.'}
+                                                    </p>
+                                                    {exampleText && (
+                                                        <div className={`mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                                                            rule.isEnabled
+                                                                ? 'bg-slate-50 text-slate-700 border-slate-200'
+                                                                : 'bg-slate-50/50 text-slate-400 border-slate-100'
+                                                        }`}>
+                                                            <span className="text-indigo-600 font-black">எ.கா:</span>
+                                                            <span>{exampleText}</span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <button
+                                                    onClick={() => handleRuleToggle(rule.id, rule.isEnabled)}
+                                                    className="focus:outline-none transition hover:scale-105 mt-1"
+                                                >
+                                                    {rule.isEnabled ? (
+                                                        <ToggleRight size={32} className="text-indigo-600" />
+                                                    ) : (
+                                                        <ToggleLeft size={32} className="text-slate-300" />
+                                                    )}
+                                                </button>
+                                            </div>
+                                        );
+                                    })
                                 )}
                             </div>
 

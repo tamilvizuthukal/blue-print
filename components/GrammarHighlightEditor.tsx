@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
-import { runTamilGrammarCheck, WordAnalysis } from '../utils/tamilChecker';
-import { checkTamilSpelling, addTamilWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot } from '../services/db';
-import { Sparkles, Check, Plus, AlertCircle, X } from 'lucide-react';
+import { runTamilGrammarCheck, WordAnalysis, GrammarExplanation, WordPosInfo } from '../utils/tamilChecker';
+import { checkTamilSpelling, addTamilWord, deleteDictionaryWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot } from '../services/db';
+import { Sparkles, Check, Plus, AlertCircle, X, Trash2 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
 import { stripLeadingNbspHtml, stripLeadingNbspText } from '../utils/htmlSanitizer';
@@ -101,6 +101,11 @@ interface TooltipState {
   type: 'grammar-add' | 'grammar-del' | 'grammar-error' | 'spelling-error' | 'alert-word';
   suggestion?: string;
   reasons: string[];
+  detailedReasons?: GrammarExplanation[];
+  posInfo?: WordPosInfo;
+  sandhiDecision?: 'migum' | 'migathu' | 'none';
+  ruleId?: string;
+  mergeWithNext?: boolean;
   x: number;
   y: number;
   visible: boolean;
@@ -141,6 +146,42 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     spellingSuggestions: [],
     loadingSuggestions: false
   });
+  const [contextMenu, setContextMenu] = useState<{
+    visible: boolean;
+    word: string;
+    x: number;
+    y: number;
+    inDatabase: boolean;
+    deleting: boolean;
+  }>({
+    visible: false,
+    word: '',
+    x: 0,
+    y: 0,
+    inDatabase: false,
+    deleting: false,
+  });
+
+  useEffect(() => {
+    if (!contextMenu.visible) return;
+    const handleClose = (e: MouseEvent) => {
+      const ctxEl = document.getElementById('tamil-editor-context-menu');
+      if (ctxEl && ctxEl.contains(e.target as Node)) return;
+      setContextMenu(prev => ({ ...prev, visible: false }));
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(prev => ({ ...prev, visible: false }));
+      }
+    };
+    document.addEventListener('mousedown', handleClose);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClose);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [contextMenu.visible]);
+
   const [mounted, setMounted] = useState(false);
   const [grammarRulesConfig, setGrammarRulesConfig] = useState<any>(null);
   const [activeHighlightSpan, setActiveHighlightSpan] = useState<HTMLSpanElement | null>(null);
@@ -155,14 +196,19 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   useEffect(() => {
     setMounted(true);
     
-    // Load grammar rules configuration (from cache or server)
-    getGrammarRules()
-      .then(config => {
-        setGrammarRulesConfig(config);
-      })
-      .catch(err => {
-        console.error("Failed to load grammar rules configuration:", err);
-      });
+    const loadGrammarConfig = (forceRefresh = false) => {
+      getGrammarRules(forceRefresh)
+        .then(config => {
+          setGrammarRulesConfig(config);
+        })
+        .catch(err => {
+          console.error("Failed to load grammar rules configuration:", err);
+        });
+    };
+
+    loadGrammarConfig(false);
+
+    const handleGrammarRulesUpdated = () => loadGrammarConfig(true);
 
     const loadSnapshot = () => {
       getSystemWordsSnapshot()
@@ -179,9 +225,11 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     loadSnapshot();
 
     window.addEventListener('custom-words-updated', loadSnapshot);
+    window.addEventListener('grammar-rules-updated', handleGrammarRulesUpdated);
 
     return () => {
       window.removeEventListener('custom-words-updated', loadSnapshot);
+      window.removeEventListener('grammar-rules-updated', handleGrammarRulesUpdated);
       if (highlightTimeout.current) clearTimeout(highlightTimeout.current);
       if (spellingTimeout.current) clearTimeout(spellingTimeout.current);
     };
@@ -482,6 +530,11 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         type: string;
         suggestion?: string;
         reasons: string[];
+        detailedReasons?: GrammarExplanation[];
+        posInfo?: WordPosInfo;
+        sandhiDecision?: 'migum' | 'migathu' | 'none';
+        ruleId?: string;
+        mergeWithNext?: boolean;
         index: number;
       }
       const ranges: HighlightedRange[] = [];
@@ -521,6 +574,11 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                 type: res.status,
                 suggestion: res.suggestion,
                 reasons: res.reasons,
+                detailedReasons: res.detailedReasons,
+                posInfo: res.posInfo,
+                sandhiDecision: res.sandhiDecision,
+                ruleId: res.ruleId,
+                mergeWithNext: res.mergeWithNext,
                 index: res.index
               });
             } else if (!isCorrectGrammarWord && isWordMisspelled) {
@@ -577,6 +635,17 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
             if (r.suggestion) span.setAttribute('data-suggestion', r.suggestion);
             if (r.reasons && r.reasons.length > 0) {
               span.setAttribute('data-reasons', encodeURIComponent(r.reasons.join('|')));
+            }
+            if (r.detailedReasons || r.posInfo || r.sandhiDecision || r.ruleId || r.mergeWithNext) {
+              try {
+                span.setAttribute('data-details', encodeURIComponent(JSON.stringify({
+                  detailedReasons: r.detailedReasons,
+                  posInfo: r.posInfo,
+                  sandhiDecision: r.sandhiDecision,
+                  ruleId: r.ruleId,
+                  mergeWithNext: r.mergeWithNext
+                })));
+              } catch (_) {}
             }
 
             middleNode.replaceWith(span);
@@ -641,7 +710,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     if (editorRef.current) {
       const cleanInput = stripLeadingNbspHtml(DOMPurify.sanitize(stripLeadingNbspHtml(value || ''), {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
-        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
+        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'data-details', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
       }));
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
@@ -658,7 +727,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     if (editorRef.current && document.activeElement !== editorRef.current && !isComposingRef.current) {
       const cleanInput = stripLeadingNbspHtml(DOMPurify.sanitize(stripLeadingNbspHtml(value || ''), {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
-        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
+        ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'data-details', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
       }));
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
@@ -692,7 +761,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     if (!rawText.trim()) return;
     const isFocused = document.activeElement === editorRef.current;
     triggerHighlight(rawText, misspelled, !isFocused);
-  }, [customSandhiRules, correctGrammarWords, alertWords, skippedGrammarWords]);
+  }, [customSandhiRules, correctGrammarWords, alertWords, skippedGrammarWords, grammarRulesConfig]);
 
   // Close tooltip when clicking outside
   useEffect(() => {
@@ -755,8 +824,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       const rect = target.getBoundingClientRect();
       
       // Calculate viewport-relative coordinates for fixed Portal tooltip
-      const tooltipWidth = 288; // w-72 is 288px
-      const margin = 12;
+      const isCompactMobile = mobileMode || window.innerWidth < 640;
+      const tooltipWidth = isCompactMobile ? 284 : 352;
+      const margin = isCompactMobile ? 8 : 12;
       let x = rect.left;
       
       const maxAvailableX = window.innerWidth - tooltipWidth - margin;
@@ -766,7 +836,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       if (x < margin) x = margin;
 
       const spaceBelow = window.innerHeight - rect.bottom;
-      const estimatedHeight = 230;
+      const estimatedHeight = isCompactMobile ? 210 : 290;
       const positionAbove = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
 
       const y = positionAbove 
@@ -781,11 +851,33 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       const reasonsRaw = target.getAttribute('data-reasons') || '';
       const reasons = reasonsRaw ? decodeURIComponent(reasonsRaw).split('|') : [];
 
+      let detailedReasons: GrammarExplanation[] | undefined;
+      let posInfo: WordPosInfo | undefined;
+      let sandhiDecision: 'migum' | 'migathu' | 'none' | undefined;
+      let ruleId: string | undefined;
+      let mergeWithNext: boolean | undefined;
+      const detailsRaw = target.getAttribute('data-details') || '';
+      if (detailsRaw) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(detailsRaw));
+          detailedReasons = parsed.detailedReasons;
+          posInfo = parsed.posInfo;
+          sandhiDecision = parsed.sandhiDecision;
+          ruleId = parsed.ruleId;
+          mergeWithNext = parsed.mergeWithNext;
+        } catch (_) {}
+      }
+
       setTooltip({
         word,
         type,
         suggestion,
         reasons,
+        detailedReasons,
+        posInfo,
+        sandhiDecision,
+        ruleId,
+        mergeWithNext,
         x,
         y,
         visible: true,
@@ -841,6 +933,125 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     return null;
   };
 
+  const extractWordAtPoint = (clientX: number, clientY: number): string => {
+    let textNode: Node | null = null;
+    let offset = 0;
+    const docAny = document as any;
+    if (typeof document.caretRangeFromPoint === 'function') {
+      const range = document.caretRangeFromPoint(clientX, clientY);
+      if (range) {
+        textNode = range.startContainer;
+        offset = range.startOffset;
+      }
+    } else if (typeof docAny.caretPositionFromPoint === 'function') {
+      const pos = docAny.caretPositionFromPoint(clientX, clientY);
+      if (pos) {
+        textNode = pos.offsetNode;
+        offset = pos.offset;
+      }
+    }
+    if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return '';
+    const text = textNode.textContent || '';
+    if (!text) return '';
+
+    const isSeparator = (ch: string) => /[\s.,!?;:'"()[\]{}\u200B-\u200D\uFEFF]/.test(ch);
+    let start = Math.min(offset, text.length);
+    if (start === text.length && start > 0) start--;
+    if (isSeparator(text[start]) && start > 0 && !isSeparator(text[start - 1])) {
+      start--;
+    }
+    if (isSeparator(text[start])) return '';
+
+    let end = start;
+    while (start > 0 && !isSeparator(text[start - 1])) start--;
+    while (end < text.length && !isSeparator(text[end])) end++;
+    return text.slice(start, end).trim();
+  };
+
+  const handleEditorContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!editorRef.current) return;
+    const target = e.target as HTMLElement;
+    const spanWord = target.closest('[data-word]')?.getAttribute('data-word');
+    const rawWord = spanWord || extractWordAtPoint(e.clientX, e.clientY);
+    const cleanWord = rawWord.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim();
+    if (!cleanWord) {
+      setContextMenu(prev => ({ ...prev, visible: false }));
+      return;
+    }
+
+    // சாதாரண (கருப்பு நிற) வார்த்தைகள் மற்றும் டேட்டாபேசில் உள்ள வார்த்தைகளுக்கு ரைட்-கிளிக் மெனு காட்டும்
+    const isMisspelledWord = misspelled.includes(cleanWord) || misspelled.includes(rawWord);
+    const isSpellingHighlight = Boolean(target.closest('.tamil-spelling-highlight'));
+    const inDatabase = !isMisspelledWord && !isSpellingHighlight;
+
+    if (!inDatabase) {
+      setContextMenu(prev => ({ ...prev, visible: false }));
+      return;
+    }
+
+    e.preventDefault();
+    const menuWidth = 240;
+    const margin = 12;
+    const x = Math.max(margin, Math.min(e.clientX, window.innerWidth - menuWidth - margin));
+    const y = Math.max(margin, Math.min(e.clientY, window.innerHeight - 120));
+
+    setTooltip(prev => ({ ...prev, visible: false }));
+    setContextMenu({
+      visible: true,
+      word: cleanWord,
+      x,
+      y,
+      inDatabase: true,
+      deleting: false,
+    });
+  };
+
+  const handleRemoveFromDatabase = async () => {
+    if (!contextMenu.word || contextMenu.deleting) return;
+    const targetWord = contextMenu.word;
+    setContextMenu(prev => ({ ...prev, deleting: true }));
+    try {
+      const result = await deleteDictionaryWord(targetWord);
+      if (result.success) {
+        if (editorRef.current) {
+          const text = getRawTextFromElement(editorRef.current);
+          const { misspelled: updatedMisspelled } = await checkTamilSpelling(text);
+          setMisspelled(updatedMisspelled);
+          triggerHighlight(text, updatedMisspelled, true);
+        }
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: `'${targetWord}' டேட்டாபேசில் இருந்து நீக்கப்பட்டது`,
+          showConfirmButton: false,
+          timer: 2000,
+        });
+      } else {
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'info',
+          title: `'${targetWord}' டேட்டாபேசில் இல்லை`,
+          showConfirmButton: false,
+          timer: 2000,
+        });
+      }
+    } catch (err: any) {
+      console.error('Failed to delete word from database:', err);
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'error',
+        title: err?.message || 'டேட்டாபேசில் இருந்து நீக்க முடியவில்லை',
+        showConfirmButton: false,
+        timer: 2500,
+      });
+    } finally {
+      setContextMenu(prev => ({ ...prev, visible: false, deleting: false }));
+    }
+  };
+
   // Action: Apply sandhi correction
   const applyCorrection = () => {
     if (!editorRef.current || !tooltip.suggestion) return;
@@ -850,11 +1061,41 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     if (targetSpan) {
       const textNode = document.createTextNode(tooltip.suggestion);
       targetSpan.replaceWith(textNode);
+
+      // If this correction merges with the immediately following word (e.g., தெரிவித்து + கொள்கிறேன் -> தெரிவித்துக்கொள்கிறேன்)
+      if (tooltip.mergeWithNext && tooltip.posInfo?.nextWord) {
+        const escapedNext = tooltip.posInfo.nextWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        const nextRe = new RegExp(`^\\s+${escapedNext}(?=$|[\\s.,!?;:'"()\\[\\]{}])`);
+        let sibling = textNode.nextSibling;
+        if (sibling && sibling.nodeType === Node.TEXT_NODE) {
+          const val = sibling.textContent || '';
+          if (nextRe.test(val)) {
+            sibling.textContent = val.replace(nextRe, '');
+          } else if (/^\s+$/.test(val) && sibling.nextSibling) {
+            const afterSpace = sibling.nextSibling;
+            const afterText = afterSpace.textContent || '';
+            if (new RegExp(`^${escapedNext}(?=$|[\\s.,!?;:'"()\\[\\]{}])`).test(afterText)) {
+              sibling.remove();
+              if (afterSpace.nodeType === Node.TEXT_NODE) {
+                afterSpace.textContent = afterText.replace(new RegExp(`^${escapedNext}`), '');
+              } else if (afterText.trim() === tooltip.posInfo.nextWord) {
+                afterSpace.parentNode?.removeChild(afterSpace);
+              }
+            }
+          }
+        }
+      }
+
       editorRef.current.normalize(); // merge adjacent text nodes
       handleInput();
     } else if (tooltip.word) {
       const rawHTML = editorRef.current.innerHTML;
-      if (rawHTML.includes(tooltip.word)) {
+      if (tooltip.mergeWithNext && tooltip.posInfo?.nextWord) {
+        const cleanWord = tooltip.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        const cleanNext = tooltip.posInfo.nextWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(`${cleanWord}\\s+${cleanNext}`), tooltip.suggestion);
+        handleInput();
+      } else if (rawHTML.includes(tooltip.word)) {
         const cleanWord = tooltip.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
         editorRef.current.innerHTML = rawHTML.replace(new RegExp(cleanWord, 'g'), tooltip.suggestion);
         handleInput();
@@ -1036,8 +1277,13 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           if (restProps.onPaste) restProps.onPaste(e as any);
         }}
         onClick={(e) => {
+          setContextMenu(prev => ({ ...prev, visible: false }));
           handleEditorClick(e);
           if (restProps.onClick) restProps.onClick(e);
+        }}
+        onContextMenu={(e) => {
+          handleEditorContextMenu(e);
+          if (restProps.onContextMenu) restProps.onContextMenu(e);
         }}
         onKeyDown={(e) => {
           if (!isComposingRef.current && !(e.nativeEvent as any)?.isComposing && (e.key === ' ' || e.key === 'Enter' || e.key === '.' || e.key === '?' || e.key === '!')) {
@@ -1063,53 +1309,101 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         data-placeholder={placeholder}
       />
 
+      {/* Right-click Context Menu for Database Words */}
+      {contextMenu.visible && mounted && document.body && createPortal(
+        <div
+          id="tamil-editor-context-menu"
+          onMouseDown={e => e.preventDefault()}
+          className="fixed z-[10000] bg-white border border-slate-200 rounded-xl shadow-2xl p-1.5 sm:p-2 w-[210px] sm:w-[240px] flex flex-col gap-1 sm:gap-1.5 animate-scale-in"
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+        >
+          <div className="px-2 py-1 border-b border-slate-100 flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-slate-900 truncate" title={contextMenu.word}>
+              {contextMenu.word}
+            </span>
+            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+              டேட்டாபேஸ்
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={contextMenu.deleting}
+            onClick={handleRemoveFromDatabase}
+            className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-rose-700 hover:bg-rose-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
+          >
+            <Trash2 size={14} className="shrink-0" />
+            <span>{contextMenu.deleting ? 'நீக்கப்படுகிறது...' : 'டேட்டாபேசில் இருந்து நீக்கவும்'}</span>
+          </button>
+        </div>,
+        document.body
+      )}
+
       {/* Real-time Validation Interactive Tooltip */}
       {tooltip.visible && mounted && document.body && createPortal(
         <div
           id="tamil-editor-tooltip"
           onMouseDown={e => e.preventDefault()}
-          className="fixed z-[9999] bg-white border border-slate-200 rounded-2xl shadow-2xl p-4 w-72 flex flex-col gap-3 transition-all animate-scale-in"
+          className={`fixed z-[9999] bg-white border border-slate-200 shadow-2xl overflow-y-auto flex flex-col transition-all animate-scale-in ${
+            mobileMode
+              ? 'rounded-xl p-2.5 w-[284px] max-w-[calc(100vw-16px)] max-h-[52vh] gap-2'
+              : 'rounded-xl sm:rounded-2xl p-2.5 sm:p-4 w-[284px] sm:w-[352px] max-w-[calc(100vw-16px)] sm:max-w-[calc(100vw-24px)] max-h-[52vh] sm:max-h-[75vh] gap-2 sm:gap-3'
+          }`}
           style={{
             left: `${tooltip.x}px`,
-            top: tooltip.positionAbove ? `${tooltip.y - 8}px` : `${tooltip.y + 8}px`,
+            top: tooltip.positionAbove ? `${tooltip.y - 6}px` : `${tooltip.y + 6}px`,
             transform: tooltip.positionAbove ? 'translateY(-100%)' : 'none',
           }}
         >
           {/* Header */}
-          <div className="flex justify-between items-center border-b pb-2">
-            <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${
-              tooltip.type === 'spelling-error' 
-                ? 'bg-rose-50 border-rose-200 text-rose-700' 
-                : tooltip.type === 'grammar-error'
-                  ? 'bg-blue-50 border-blue-200 text-blue-700'
-                  : tooltip.type === 'alert-word'
-                    ? 'bg-orange-50 border-orange-200 text-orange-700'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-            }`}>
-              {tooltip.type === 'spelling-error' 
-                ? 'எழுத்துப் பிழை (Spelling)' 
-                : tooltip.type === 'grammar-error'
-                  ? 'மரபுப் பிழை (Usage)'
-                  : tooltip.type === 'alert-word'
-                    ? '⚠ கவனிக்கவும் (Alert)'
-                    : 'இலக்கணப் பிழை (Grammar)'}
-            </span>
+          <div className="flex justify-between items-center border-b pb-1.5 sm:pb-2 gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`text-[9px] sm:text-[10px] font-black uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded border ${
+                tooltip.type === 'spelling-error' 
+                  ? 'bg-rose-50 border-rose-200 text-rose-700' 
+                  : tooltip.type === 'grammar-error'
+                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                    : tooltip.type === 'alert-word'
+                      ? 'bg-orange-50 border-orange-200 text-orange-700'
+                      : tooltip.sandhiDecision === 'migathu'
+                        ? 'bg-amber-50 border-amber-200 text-amber-800'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              }`}>
+                {tooltip.type === 'spelling-error' 
+                  ? 'எழுத்துப் பிழை (Spelling)' 
+                  : tooltip.type === 'grammar-error'
+                    ? 'மரபுப் பிழை (Usage)'
+                    : tooltip.type === 'alert-word'
+                      ? '⚠ கவனிக்கவும் (Alert)'
+                      : tooltip.sandhiDecision === 'migum'
+                        ? 'வல்லினம் மிகும் (Sandhi +)'
+                        : tooltip.sandhiDecision === 'migathu'
+                          ? 'வல்லினம் மிகாது (No Sandhi)'
+                          : 'இலக்கணப் பிழை (Grammar)'}
+              </span>
+            </div>
             <button 
               onClick={() => setTooltip(prev => ({ ...prev, visible: false }))}
-              className="text-gray-400 hover:text-gray-600 rounded-full p-0.5 hover:bg-gray-100 transition-colors cursor-pointer border-0"
+              className="text-gray-400 hover:text-gray-600 rounded-full p-0.5 hover:bg-gray-100 transition-colors cursor-pointer border-0 shrink-0"
             >
               <X size={14} />
             </button>
           </div>
 
-          {/* Details */}
-          <div className="text-xs text-slate-700 leading-relaxed font-semibold">
-            வார்த்தை: <span className="font-extrabold text-slate-900 font-serif">{tooltip.word}</span>
+          {/* Details: Word + Next Word Context */}
+          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-slate-700 leading-snug sm:leading-relaxed font-semibold bg-slate-50 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl border border-slate-100">
+            <span className="text-slate-500">சொல்:</span>
+            <span className="font-extrabold text-slate-900 font-serif">{tooltip.word}</span>
+            {tooltip.posInfo?.nextWord && (
+              <>
+                <span className="text-slate-400">+</span>
+                <span className="font-bold text-slate-700 font-serif">{tooltip.posInfo.nextWord}</span>
+              </>
+            )}
           </div>
 
           {/* Suggestions & Action Buttons */}
           {tooltip.type === 'spelling-error' ? (
-            <div className="flex flex-col gap-2 mt-2">
+            <div className="flex flex-col gap-2 mt-1">
               {/* Spelling suggestions list */}
               <div className="flex flex-col gap-1">
                 <span className="text-[10px] font-black text-rose-600 uppercase tracking-widest">மாற்றுப் பரிந்துரைகள் (Suggestions):</span>
@@ -1141,52 +1435,108 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
               <div className="border-t border-slate-100 my-1" />
 
-              <p className="text-[10px] text-slate-400 italic leading-normal">
+              <p className="hidden sm:block text-[10px] text-slate-400 italic leading-normal">
                 இந்த வார்த்தை சரியான வார்த்தையெனில் அகராதியில் சேர்க்கலாம்.
               </p>
               <button
                 onClick={addToDictionary}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 px-3 rounded-xl transition-all shadow-md shadow-blue-100 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border-0"
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] sm:text-xs py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl transition-all shadow-md shadow-blue-100 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border-0"
               >
-                <Plus size={14} /> Add to Dictionary
+                <Plus size={13} /> Add to Dictionary
               </button>
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5 sm:gap-2.5">
               {tooltip.suggestion && (
                 <div 
                   onClick={applyCorrection}
-                  className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 p-2.5 rounded-xl border border-emerald-200 flex flex-col gap-1 cursor-pointer transition-all active:scale-95 group shadow-sm"
+                  className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 p-2 sm:p-2.5 rounded-lg sm:rounded-xl border border-emerald-200 flex flex-col gap-0.5 sm:gap-1 cursor-pointer transition-all active:scale-95 group shadow-sm"
                   title="கிளிக் செய்து மாற்றவும் (Click to apply)"
                 >
                   <div className="flex justify-between items-center">
-                    <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">பரிந்துரை (Suggestion):</span>
-                    <span className="text-[10px] bg-emerald-600 text-white font-bold px-1.5 py-0.5 rounded-full opacity-90 group-hover:opacity-100 transition-opacity">மாற்றுக ↵</span>
+                    <span className="text-[9px] sm:text-[10px] font-black text-emerald-600 uppercase tracking-widest">பரிந்துரை:</span>
+                    <span className="text-[9px] sm:text-[10px] bg-emerald-600 text-white font-bold px-1.5 py-0.5 rounded-full opacity-90 group-hover:opacity-100 transition-opacity">மாற்றுக ↵</span>
                   </div>
-                  <span className="text-sm font-extrabold font-serif group-hover:text-emerald-950">{tooltip.suggestion}</span>
+                  <span className="text-xs sm:text-sm font-extrabold font-serif group-hover:text-emerald-950">{tooltip.suggestion}</span>
                 </div>
               )}
-              {tooltip.reasons.length > 0 && (
-                <ul className="text-[10px] text-slate-500 list-disc pl-4 space-y-1 my-1">
+
+              {/* Rich Grammatical Reasoning Cards */}
+              {tooltip.detailedReasons && tooltip.detailedReasons.length > 0 ? (
+                <div className="flex flex-col gap-1.5 sm:gap-2">
+                  {tooltip.detailedReasons.map((exp, idx) => {
+                    const pos1 = exp.word1Pos || tooltip.posInfo?.posLabelTamil;
+                    const pos2 = exp.word2Pos || tooltip.posInfo?.nextPosLabelTamil;
+                    const badgeStyle =
+                      exp.category === 'மிகும்'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : exp.category === 'மிகா'
+                          ? 'bg-amber-100 text-amber-800 border-amber-200'
+                          : 'bg-indigo-100 text-indigo-800 border-indigo-200';
+
+                    return (
+                      <div key={`${exp.ruleId}-${idx}`} className="bg-slate-50/80 border border-slate-200/80 rounded-lg sm:rounded-xl p-2 sm:p-2.5 flex flex-col gap-1 sm:gap-1.5">
+                        <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                          <span className="text-[10px] sm:text-[11px] font-black text-slate-800 leading-snug">
+                            {exp.ruleTitle}
+                          </span>
+                          <span className={`text-[8px] sm:text-[9px] font-black px-1.5 py-0.5 rounded border shrink-0 ${badgeStyle}`}>
+                            {exp.category}
+                          </span>
+                        </div>
+
+                        {(pos1 || pos2) && (
+                          <div className="flex flex-wrap items-center gap-1 text-[9px] sm:text-[10px] font-bold">
+                            {pos1 && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-indigo-700">
+                                {pos1}
+                              </span>
+                            )}
+                            {pos1 && pos2 && <span className="text-slate-400">+</span>}
+                            {pos2 && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-violet-700">
+                                {pos2}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <p className="text-[10px] sm:text-[11px] text-slate-600 leading-relaxed font-medium whitespace-pre-line">
+                          {exp.explanation}
+                        </p>
+
+                        {exp.example && (
+                          <div className="text-[9px] sm:text-[10px] text-slate-700 bg-white border border-slate-150 rounded-md sm:rounded-lg px-1.5 py-1 sm:px-2 font-semibold">
+                            <span className="text-indigo-600 font-black">எ.கா: </span>
+                            <span>{exp.example}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : tooltip.reasons.length > 0 ? (
+                <ul className="text-[10px] sm:text-[11px] text-slate-600 list-disc pl-4 space-y-0.5 sm:space-y-1 my-0.5 sm:my-1">
                   {tooltip.reasons.map((r, idx) => (
                     <li key={idx} dangerouslySetInnerHTML={{ __html: r }} />
                   ))}
                 </ul>
-              )}
-              <div className="flex items-center gap-2">
+              ) : null}
+
+              <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5">
                 {tooltip.suggestion && (
                   <button
                     type="button"
                     onClick={applyCorrection}
-                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3 rounded-xl transition-all shadow-md shadow-emerald-100 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border-0"
+                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] sm:text-xs py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl transition-all shadow-md shadow-emerald-100 flex items-center justify-center gap-1 active:scale-95 cursor-pointer border-0"
                   >
-                    <Check size={14} /> திருத்தவும்
+                    <Check size={13} /> திருத்தவும்
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={skipGrammarError}
-                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1 active:scale-95 cursor-pointer border border-slate-200"
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] sm:text-xs py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl transition-all flex items-center justify-center gap-1 active:scale-95 cursor-pointer border border-slate-200"
                 >
                   தவிர் (Skip)
                 </button>

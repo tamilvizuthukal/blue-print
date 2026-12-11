@@ -100,6 +100,7 @@ interface SearchHit {
 
 interface TextbookViewerProps {
   onBack?: () => void;
+  closeButton?: boolean;
   compactMobile?: boolean;
   initialClassLevel?: string;
   initialSubject?: 'Tamil AT' | 'Tamil BT';
@@ -151,11 +152,13 @@ function buildSnippet(text: string, query: string): string {
 
 export const TextbookViewer: React.FC<TextbookViewerProps> = ({
   onBack,
+  closeButton = false,
   compactMobile = false,
   initialClassLevel = '8',
   initialSubject = 'Tamil AT',
   lockBook = false,
 }) => {
+  const showCloseIcon = closeButton || lockBook;
   const [selectedClass, setSelectedClass] = useState<string>(
     CLASSES.includes(initialClassLevel) ? initialClassLevel : '8'
   );
@@ -600,10 +603,10 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
                 type="button"
                 onClick={onBack}
                 className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer shrink-0"
-                title={lockBook ? 'மூடு' : 'பின்னால்'}
-                aria-label={lockBook ? 'மூடு' : 'பின்னால்'}
+                title={showCloseIcon ? 'மூடு (Close)' : 'பின்னால்'}
+                aria-label={showCloseIcon ? 'மூடு' : 'பின்னால்'}
               >
-                {lockBook ? <X size={18} /> : <ArrowLeft size={18} />}
+                {showCloseIcon ? <X size={18} /> : <ArrowLeft size={18} />}
               </button>
             )}
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-xs shrink-0">
