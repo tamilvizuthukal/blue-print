@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Swal from 'sweetalert2';
 import { Blueprint, Curriculum, BlueprintItem, QuestionPaperType, Discourse, ReportSettings } from '@/types';
-import { Download, FileText, Settings, X, Check, BarChart3, ChartNoAxesCombined, ClipboardList } from 'lucide-react';
+import { Download, FileText, Settings, X, Check, BarChart3, ChartNoAxesCombined, ClipboardList, ZoomIn, ZoomOut } from 'lucide-react';
 import { runBulkExportAndMerge } from '../services/pdfExportService';
 import AnswerKeyView from './AnswerKeyView';
 import { Report1 } from './Report1';
@@ -55,6 +55,7 @@ export const ReportsView = ({
     const [isSavingSettings, setIsSavingSettings] = useState(false);
     const [isExportingAll, setIsExportingAll] = useState(false);
     const [isConfirmingReport, setIsConfirmingReport] = useState(false);
+    const [userZoom, setUserZoom] = useState(1);
 
     React.useEffect(() => {
         if (defaultTab) {
@@ -210,6 +211,7 @@ export const ReportsView = ({
                         padding: 0 !important;
                         margin: 0 !important;
                     }
+                    .reports-visible-content, .reports-visible-content > * { zoom: 1 !important; }
                     .reports-visible-content {
                         overflow: visible !important;
                         height: auto !important;
@@ -237,6 +239,37 @@ export const ReportsView = ({
                             <span className="reports-tab-label">{tab.label}</span>
                         </button>
                     ))}
+                </div>
+
+                <div className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-gray-100 p-1" aria-label="Report zoom">
+                    <button
+                        type="button"
+                        onClick={() => setUserZoom(z => Math.max(0.5, Math.round((z - 0.15) * 100) / 100))}
+                        disabled={userZoom <= 0.5}
+                        title="Zoom Out"
+                        aria-label="Zoom Out"
+                        className="p-1.5 rounded-lg text-gray-700 hover:bg-white disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                        <ZoomOut size={16} />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setUserZoom(1)}
+                        title="Reset Zoom"
+                        className="px-2 py-1 rounded-lg text-xs font-bold text-gray-800 hover:bg-white min-w-[48px] text-center transition-colors cursor-pointer"
+                    >
+                        {Math.round(userZoom * 100)}%
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setUserZoom(z => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))}
+                        disabled={userZoom >= 2.5}
+                        title="Zoom In"
+                        aria-label="Zoom In"
+                        className="p-1.5 rounded-lg text-gray-700 hover:bg-white disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                        <ZoomIn size={16} />
+                    </button>
                 </div>
 
                 {(isAdmin || isWebmaster) && (
@@ -292,18 +325,18 @@ export const ReportsView = ({
                 )}
             </div>
 
-            <div ref={previewViewportRef} className="reports-preview-viewport w-full overflow-x-auto custom-scrollbar">
+            <div ref={previewViewportRef} className={`reports-preview-viewport w-full overflow-x-auto custom-scrollbar ${userZoom > 1 ? 'is-zoomed' : ''}`}>
                 <div className="reports-visible-content flex flex-col items-center" style={{
                     fontFamily: `${settings.fontFamilyEnglish || 'Georgia'}, ${settings.fontFamily}, serif`,
                     fontSize: `${settings.fontSizeBody}pt`,
                     height: 'auto !important',
                     overflow: 'visible !important'
                 }}>
-                    {activeTab === 'report3' && <Report3 blueprint={blueprint} data={reportData} />}
-                    {activeTab === 'report2' && <div className={`mobile-a4-preview is-landscape ${fitMobileA4 ? 'is-mobile-fit' : ''}`} style={fitMobileA4 ? { zoom: a4PreviewScale } : undefined}><Report2 blueprint={blueprint} data={reportData} /></div>}
-                    {activeTab === 'report1' && <div className={`mobile-a4-preview is-portrait ${fitMobileA4 ? 'is-mobile-fit' : ''}`} style={fitMobileA4 ? { zoom: a4PreviewScale } : undefined}><Report1 blueprint={blueprint} data={reportData} /></div>}
+                    {activeTab === 'report3' && <div style={userZoom !== 1 ? { zoom: userZoom } : undefined}><Report3 blueprint={blueprint} data={reportData} /></div>}
+                    {activeTab === 'report2' && <div className={`mobile-a4-preview is-landscape ${fitMobileA4 ? 'is-mobile-fit' : ''}`} style={fitMobileA4 || userZoom !== 1 ? { zoom: (fitMobileA4 ? a4PreviewScale : 1) * userZoom } : undefined}><Report2 blueprint={blueprint} data={reportData} /></div>}
+                    {activeTab === 'report1' && <div className={`mobile-a4-preview is-portrait ${fitMobileA4 ? 'is-mobile-fit' : ''}`} style={fitMobileA4 || userZoom !== 1 ? { zoom: (fitMobileA4 ? a4PreviewScale : 1) * userZoom } : undefined}><Report1 blueprint={blueprint} data={reportData} /></div>}
                     {activeTab === 'answerkey' && (
-                        <div className="flex-1 w-full overflow-auto">
+                        <div className="flex-1 w-full overflow-auto" style={userZoom !== 1 ? { zoom: userZoom } : undefined}>
                             <AnswerKeyView blueprint={blueprint} curriculum={curriculum} discourses={discourses} isExportMode={false} settings={getSettingsForTab('answerkey')} onConfirmAnswerKey={onConfirmAnswerKey} />
                         </div>
                     )}

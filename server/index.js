@@ -36,6 +36,21 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use('/images', express.static(path.resolve(__dirname, '../public/images')));
 
+// Ensure MongoDB is connected before any API route (including /api/ai/* and /api/dictionary/*) runs
+app.use(async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState === 1) return next();
+    await connectDb();
+    next();
+  } catch (err) {
+    res.status(503).json({
+      error: 'Database connection failed',
+      message: err.message,
+      suggestion: 'Check if your MongoDB Atlas IP whitelist allows connections from your current location.'
+    });
+  }
+});
+
 // Middleware to verify JWT
 const auth = (req, res, next) => {
   const token = req.header('Authorization')?.replace('Bearer ', '');
@@ -819,45 +834,37 @@ const initGrammarSettings = async () => {
 
 // MongoDB Connection
 let cachedConnection = null;
+let connectPromise = null;
 const connectDb = async () => {
   if (cachedConnection && mongoose.connection.readyState === 1) return cachedConnection;
+  if (connectPromise) return connectPromise;
   if (!MONGO_URI) {
     throw new Error('MONGODB_URI is not defined in environment variables');
   }
-  try {
-    console.log('Connecting to MongoDB...');
-    const conn = await mongoose.connect(MONGO_URI, {
-      serverSelectionTimeoutMS: 10000, // 10s timeout
-      bufferCommands: true,
-    });
-    cachedConnection = conn;
-    console.log('Connected to MongoDB successfully');
-    
-    // Seed and initialize grammar configuration
-    await seedGrammarRules();
-    await initGrammarSettings();
-    
-    return conn;
-  } catch (err) {
-    console.error('MongoDB connection error:', err.message);
-    throw err;
-  }
-};
+  connectPromise = (async () => {
+    try {
+      console.log('Connecting to MongoDB...');
+      const conn = await mongoose.connect(MONGO_URI, {
+        serverSelectionTimeoutMS: 10000, // 10s timeout
+        bufferCommands: true,
+      });
+      cachedConnection = conn;
+      console.log('Connected to MongoDB successfully');
 
-// Database Connection Middleware
-app.use(async (req, res, next) => {
-  try {
-    if (mongoose.connection.readyState === 1) return next();
-    await connectDb();
-    next();
-  } catch (err) {
-    res.status(503).json({ 
-      error: 'Database connection failed', 
-      message: err.message,
-      suggestion: 'Check if your MongoDB Atlas IP whitelist allows connections from your current location.'
-    });
-  }
-});
+      // Seed and initialize grammar configuration
+      await seedGrammarRules();
+      await initGrammarSettings();
+
+      return conn;
+    } catch (err) {
+      console.error('MongoDB connection error:', err.message);
+      throw err;
+    } finally {
+      connectPromise = null;
+    }
+  })();
+  return connectPromise;
+};
 
 let managedLocalBrowser = null;
 const closeManagedBrowser = async () => {

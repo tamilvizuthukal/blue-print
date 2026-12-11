@@ -4,8 +4,9 @@ import {
   ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Image as ImageIcon, List, ListOrdered,
   FileText, Grid2X2, Info, Layers3, ListChecks, LoaderCircle, LockKeyhole, Columns2,
   PencilLine, Search, Share2, SpellCheck2, Table2, BarChart3, Plus, UserRound, Users, LogOut,
-  Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock
+  Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock, Undo2, Redo2
 } from 'lucide-react';
+import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import {
   Blueprint, BlueprintItem, ClassLevel, CognitiveProcess, Curriculum,
   Discourse, ExamTerm, ItemFormat, KnowledgeLevel, QuestionPaperType,
@@ -2697,12 +2698,33 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
   const [tableMenu, setTableMenu] = useState<{ x: number; y: number; table: HTMLTableElement; cell: HTMLTableCellElement } | null>(null);
   const [tablePropertiesTarget, setTablePropertiesTarget] = useState<{ table: HTMLTableElement; cell: HTMLTableCellElement } | null>(null);
   const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null);
+  const { push: pushHistory, syncExternal: syncHistory, undo: undoHistory, redo: redoHistory, canUndo, canRedo } = useUndoRedoHistory(value || '');
+  const emitChange = (nextHtml: string) => {
+    pushHistory(nextHtml);
+    onChange(nextHtml);
+  };
+  const applyRestoredHtml = (restored: string | null) => {
+    if (restored === null || !editor.current) return;
+    editor.current.innerHTML = restored;
+    onChange(restored);
+    editor.current.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor.current);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    window.requestAnimationFrame(refreshFormats);
+  };
   useEffect(() => {
     const root = editor.current;
     // Keep the live caret and content while the user types. Browser HTML
     // normalization can otherwise trigger a rewrite on every keystroke.
-    if (root && document.activeElement !== root && root.innerHTML !== value) root.innerHTML = value;
-  }, [value]);
+    if (root && document.activeElement !== root) {
+      if (root.innerHTML !== value) root.innerHTML = value;
+      syncHistory(value || '');
+    }
+  }, [value, syncHistory]);
   const refreshFormats = () => {
     const root = editor.current;
     const selection = window.getSelection();
@@ -2771,11 +2793,13 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
     }
     editor.current?.focus();
     document.execCommand(name, false, value);
-    onChange(editor.current?.innerHTML || '');
+    emitChange(editor.current?.innerHTML || '');
     window.requestAnimationFrame(refreshFormats);
   };
   return <div className={`tm-rich-editor ${disabled ? 'is-disabled' : ''}`}>
     <div className="tm-rich-toolbar" aria-label="உரை வடிவமைப்பு">
+      <button type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={disabled || !canUndo} onMouseDown={e => e.preventDefault()} onClick={() => applyRestoredHtml(undoHistory())}><Undo2 size={15}/></button>
+      <button type="button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={disabled || !canRedo} onMouseDown={e => e.preventDefault()} onClick={() => applyRestoredHtml(redoHistory())}><Redo2 size={15}/></button>
       <button type="button" className={activeFormats.bold ? 'is-active' : ''} aria-pressed={!!activeFormats.bold} title="Bold" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('bold')}><b>B</b></button>
       <button type="button" className={activeFormats.italic ? 'is-active' : ''} aria-pressed={!!activeFormats.italic} title="Italic" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('italic')}><i>I</i></button>
       <button type="button" className={activeFormats.underline ? 'is-active' : ''} aria-pressed={!!activeFormats.underline} title="Underline" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('underline')}><u>U</u></button>
@@ -2904,12 +2928,26 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       placeholder={placeholder}
       className="tm-rich-content"
       style={{ minHeight: enableTableAndImage ? 84 : 64, height: 'auto', padding: enableTableAndImage ? '9px 12px' : '10px 12px', outline: 0, color: '#242a37', fontFamily: "'TAU-Paalai', sans-serif", fontSize: 14, fontWeight: 400, fontStyle: 'normal', textDecoration: 'none', lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-      onChange={html => onChange(html)}
+      onChange={html => emitChange(html)}
       onInput={refreshFormats}
       onKeyUp={refreshFormats}
       onMouseUp={refreshFormats}
       onFocus={handleEditorFocus}
       onKeyDown={e => {
+        const isMod = e.ctrlKey || e.metaKey;
+        if (isMod && !e.altKey) {
+          const key = e.key.toLowerCase();
+          if (key === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            applyRestoredHtml(undoHistory());
+            return;
+          }
+          if (key === 'y' || (key === 'z' && e.shiftKey)) {
+            e.preventDefault();
+            applyRestoredHtml(redoHistory());
+            return;
+          }
+        }
         if (!enableTableAndImage || !editor.current) return;
         if (e.key === 'ArrowUp' && activeTableCell) {
           const tr = activeTableCell.cell.parentElement as HTMLTableRowElement | null;

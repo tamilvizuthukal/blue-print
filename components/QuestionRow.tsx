@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Columns, Plus, Trash2, Sparkles, Loader2 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
@@ -413,24 +413,6 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         const normalized = normalizeQuestionContent(rawContent);
         const contentField = optionB ? 'questionContentB' : 'questionContent';
         const textField = optionB ? 'questionTextB' : 'questionText';
-        if (Array.isArray(allItems) && Number(totalBlueprintMarks) > 0) {
-            const simulatedItems = allItems.map((it: BlueprintItem) =>
-                it.id === item.id
-                    ? { ...it, [optionB ? 'itemFormatB' : 'itemFormat']: val }
-                    : it
-            );
-            const srQuota = evaluateShortResponseQuota(simulatedItems, Number(totalBlueprintMarks));
-            if (srQuota.isOver) {
-                Swal.fire({
-                    title: 'SR1 / SR2 அளவு அதிகம்!',
-                    text: `SR1 மற்றும் SR2 வினாக்களின் மொத்த மதிப்பெண் 10% (${srQuota.maxTarget} மதிப்பெண்) மட்டுமே இருக்க வேண்டும். தற்போது ${srQuota.actualMarks} மதிப்பெண் ஆகிறது.`,
-                    icon: 'warning',
-                    confirmButtonColor: '#4f46e5',
-                    confirmButtonText: 'சரி'
-                });
-                return;
-            }
-        }
 
         const formatField = optionB ? 'itemFormatB' : 'itemFormat';
         const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
@@ -1354,12 +1336,12 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                             <span>Further Information</span>
                                         </label>
                                         {furtherEnabled && (
-                                            <textarea
-                                                rows={3}
+                                            <AutoGrowTextarea
+                                                rows={2}
                                                 value={furtherText}
                                                 placeholder="Further Information..."
                                                 onChange={(e) => onUpdateItem(item.id, optionB ? 'furtherInfoB' : 'furtherInfo', e.target.value)}
-                                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                                                className="w-full resize-none overflow-hidden rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
                                             />
                                         )}
                                     </div>
@@ -1373,6 +1355,45 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
     );
 };
 
+const AutoGrowTextarea: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement>> = ({ value, onChange, onInput, ...props }) => {
+    const ref = useRef<HTMLTextAreaElement>(null);
+
+    const syncHeight = React.useCallback(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    }, []);
+
+    useLayoutEffect(() => {
+        syncHeight();
+    }, [value, syncHeight]);
+
+    useEffect(() => {
+        const el = ref.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(syncHeight);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [syncHeight]);
+
+    return (
+        <textarea
+            ref={ref}
+            value={value}
+            onChange={(e) => {
+                syncHeight();
+                onChange?.(e);
+            }}
+            onInput={(e) => {
+                syncHeight();
+                onInput?.(e);
+            }}
+            {...props}
+        />
+    );
+};
+
 const QuestionModeTable: React.FC<{ block: any; onChange: (block: any) => void }> = ({ block, onChange }) => {
     const rows: string[][] = (block.tableRows?.length ? block.tableRows : [['', ''], ['', '']]).map((row: string[]) => [...row]);
     const columns = Math.max(2, ...rows.map(row => row.length));
@@ -1383,7 +1404,7 @@ const QuestionModeTable: React.FC<{ block: any; onChange: (block: any) => void }
     return (
         <div className="space-y-1.5 rounded-xl border border-slate-200 p-2.5">
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={block.bordered !== false} onChange={e => onChange({ ...block, bordered: e.target.checked })} /> எல்லை கோடுகளைக் காட்டு</label>
-            <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse"><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} className={block.bordered === false ? 'border-0 p-1' : 'border border-slate-300 p-1'} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; updateCell(ri, ci, e.target.value); }} className="w-full resize-none overflow-hidden rounded border border-slate-200 bg-white px-2 py-1 text-sm leading-snug outline-none focus:border-blue-400" /></td>)}<td className="w-[82px] p-1"><input value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={e => { const next = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); next[ri] = normalizeHalfMarkInput(e.target.value); onChange({ ...block, rowMarks: next }); }} className="w-full rounded border border-slate-200 px-1.5 py-1 text-center text-xs" /></td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse"><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} className={block.bordered === false ? 'border-0 p-1' : 'border border-slate-300 p-1'} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><AutoGrowTextarea rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => updateCell(ri, ci, e.target.value)} className="w-full resize-none overflow-hidden rounded border border-slate-200 bg-white px-2 py-1 text-sm leading-snug outline-none focus:border-blue-400" /></td>)}<td className="w-[82px] p-1"><input value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={e => { const next = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); next[ri] = normalizeHalfMarkInput(e.target.value); onChange({ ...block, rowMarks: next }); }} className="w-full rounded border border-slate-200 px-1.5 py-1 text-center text-xs" /></td></tr>)}</tbody></table></div>
             <div className="grid grid-cols-2 gap-2">{Array.from({ length: columns }, (_, ci) => <label key={ci} className="text-[10px] text-slate-500">காலம் {ci + 1} (%)<input type="number" min={5} max={95} value={widths[ci] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, index) => widths[index] || Math.floor(100 / columns)); next[ci] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onChange({ ...block, columnWidths: next }); }} className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs" /></label>)}</div>
             <div className="flex flex-wrap gap-1.5"><button type="button" onClick={() => onChange({ ...block, tableRows: [...normalizedRows, Array.from({ length: columns }, () => '')], rowMarks: [...rowMarks, ''] })} className="rounded-md border px-2 py-1 text-xs font-semibold">+ வரிசை</button><button type="button" onClick={() => { onChange({ ...block, tableRows: normalizedRows.map(row => [...row, '']), columnWidths: [...widths, Math.floor(100 / (columns + 1))] }); }} className="rounded-md border px-2 py-1 text-xs font-semibold">+ நெடுவரிசை</button><button type="button" disabled={normalizedRows.length <= 1} onClick={() => onChange({ ...block, tableRows: normalizedRows.slice(0, -1), rowMarks: rowMarks.slice(0, -1) })} className="rounded-md border px-2 py-1 text-xs font-semibold disabled:opacity-50">கடைசி வரிசை</button></div>
         </div>
@@ -1395,7 +1416,7 @@ const QuestionModeList: React.FC<{ block: any; onChange: (block: any) => void }>
     return (
         <div className="space-y-2 rounded-xl border border-slate-200 p-3">
             <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
-            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><textarea rows={1} value={entry.text || ''} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, text: e.target.value } : value) }); }} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="லிஸ்ட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
+            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><AutoGrowTextarea rows={1} value={entry.text || ''} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, text: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="லிஸ்ட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
             <button type="button" onClick={() => onChange({ ...block, items: [...items, { id: Math.random().toString(36).slice(2), text: '', marks: '' }] })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ லிஸ்ட் உருப்படி சேர்</button>
         </div>
     );
@@ -1407,7 +1428,7 @@ const QuestionModeSplitList: React.FC<{ block: any; onChange: (block: any) => vo
         <div className="space-y-2 rounded-xl border border-slate-200 p-3">
             <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
             <div className="grid grid-cols-[1fr_1fr_110px] gap-2 text-[10px] font-bold text-slate-500"><span>ஸ்பிளிட் லிஸ்ட்</span><span></span><span>ஒவ்வொரு வரிக்கும் மதிப்பெண்</span></div>
-            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><textarea rows={1} value={entry.left || ''} placeholder="இடது உரை" onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, left: e.target.value } : value) }); }} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><textarea rows={1} value={entry.right || ''} placeholder="வலது உரை" onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, right: e.target.value } : value) }); }} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${index + 1} மதிப்பெண்`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="ஸ்பிளிட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
+            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><AutoGrowTextarea rows={1} value={entry.left || ''} placeholder="இடது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, left: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><AutoGrowTextarea rows={1} value={entry.right || ''} placeholder="வலது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, right: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${index + 1} மதிப்பெண்`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="ஸ்பிளிட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
             <button type="button" onClick={() => onChange({ ...block, items: [...items, { id: Math.random().toString(36).slice(2), left: '', right: '', marks: '' }] })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ ஸ்பிளிட் லிஸ்ட் உருப்படி சேர்</button>
         </div>
     );

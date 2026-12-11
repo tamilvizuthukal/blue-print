@@ -504,6 +504,7 @@
   .tm-reports-screen .report3-container { zoom: 0.36; }
 }
 .tm-reports-screen .reports-preview-viewport { overflow-x: hidden; overflow-y: visible; }
+.tm-reports-screen .reports-preview-viewport.is-zoomed { overflow-x: auto; touch-action: pan-x pan-y; }
 .tm-reports-screen .ak-view-root {
   width: 210mm !important;
   max-width: none !important;

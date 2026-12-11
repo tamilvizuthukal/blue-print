@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Plus, Trash2, ListChecks, Sparkles, ClipboardPaste, AlignLeft, AlignCenter, AlignRight, Type, Maximize, Settings, IndentIncrease, IndentDecrease, RemoveFormatting } from 'lucide-react';
+import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Plus, Trash2, ListChecks, Sparkles, ClipboardPaste, AlignLeft, AlignCenter, AlignRight, Type, Maximize, Settings, IndentIncrease, IndentDecrease, RemoveFormatting, Undo2, Redo2 } from 'lucide-react';
+import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
 import { runSpellCheck, SpellCheckIssue, improveAIText } from '../services/db';
@@ -24,16 +25,18 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
     });
 
     const sanitizedValue = stripLeadingNbspHtml(value || '');
+    const { push: pushHistory, syncExternal: syncHistory, undo: undoHistory, redo: redoHistory, canUndo, canRedo } = useUndoRedoHistory(sanitizedValue);
 
     // Sync external value changes only when not focused to avoid cursor loss
     useEffect(() => {
+        const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(sanitizedValue, SANITIZE_CONFIG));
         if (ref.current && document.activeElement !== ref.current) {
-            const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(sanitizedValue, SANITIZE_CONFIG));
             if (ref.current.innerHTML !== cleanHTML) {
                 ref.current.innerHTML = cleanHTML;
             }
+            syncHistory(cleanHTML);
         }
-    }, [sanitizedValue]);
+    }, [sanitizedValue, syncHistory]);
 
     useEffect(() => {
         const handleClickOutside = () => setContextMenu(prev => ({ ...prev, visible: false }));
@@ -45,13 +48,44 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
         if (ref.current) {
             const rawHTML = ref.current.innerHTML;
             const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(rawHTML, SANITIZE_CONFIG));
+            pushHistory(cleanHTML);
             onChange(cleanHTML);
         }
     };
 
+    const applyRestoredHtml = (restored: string | null) => {
+        if (restored === null || !ref.current) return;
+        ref.current.innerHTML = restored;
+        onChange(restored);
+        ref.current.focus();
+        const range = document.createRange();
+        range.selectNodeContents(ref.current);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+    };
+
+    const handleUndo = () => applyRestoredHtml(undoHistory());
+    const handleRedo = () => applyRestoredHtml(redoHistory());
+
     const tabCount = useRef(0);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
+        const isMod = e.ctrlKey || e.metaKey;
+        if (isMod && !e.altKey) {
+            const key = e.key.toLowerCase();
+            if (key === 'z' && !e.shiftKey) {
+                e.preventDefault();
+                handleUndo();
+                return;
+            }
+            if (key === 'y' || (key === 'z' && e.shiftKey)) {
+                e.preventDefault();
+                handleRedo();
+                return;
+            }
+        }
         if (e.key === 'Tab') {
             if (!isAnswerTab) {
                 // Let Tab move focus naturally in question inputs instead of inserting &nbsp; runs
@@ -743,6 +777,9 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 ) : (
                     // Standard Text Toolbar
                     <>
+                        <button type="button" onMouseDown={(e) => { e.preventDefault(); handleUndo(); }} disabled={!canUndo} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={14} /></button>
+                        <button type="button" onMouseDown={(e) => { e.preventDefault(); handleRedo(); }} disabled={!canRedo} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={14} /></button>
+                        <div className={`w-px h-5 mx-1 ${isDarkMode ? 'bg-slate-700' : 'bg-slate-200'}`}></div>
                         <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('bold'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Bold"><Bold size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('italic'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Italic"><Italic size={14} /></button>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('underline'); }} className={`p-2 rounded-xl transition-all duration-200 active:scale-95 cursor-pointer ${isDarkMode ? 'text-slate-300 hover:text-white hover:bg-slate-700' : 'text-slate-600 hover:text-slate-950 hover:bg-white hover:shadow-sm'}`} title="Underline"><Underline size={14} /></button>
