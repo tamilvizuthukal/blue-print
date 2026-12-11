@@ -570,6 +570,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const [activeQuestionId, setActiveQuestionId] = useState('');
   const questionPickerRef = useRef<HTMLDivElement>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showTextbookDrawer, setShowTextbookDrawer] = useState(false);
   const [spellTarget, setSpellTarget] = useState<SpellTarget>('question');
   const [spellIssues, setSpellIssues] = useState<QuestionReviewSuggestion[]>([]);
   const [spellBusy, setSpellBusy] = useState(false);
@@ -2076,6 +2077,17 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
             <button className="tm-icon-button" aria-label="பின்னால்" onClick={goBack}><ArrowLeft size={22}/></button>
             <div className="tm-topbar-title"><span>{screen === 'exam-home' ? 'Exam Home' : screen === 'weightage' ? 'Weightage Config' : screen === 'blueprint' ? 'Blue Print' : screen === 'questions' ? 'Question Paper' : screen === 'reports' ? 'Reports View' : screen === 'share' ? 'Share Paper' : 'Analysis'}</span><small>{blueprint ? `${blueprint.subject} · Class ${blueprint.classLevel} · ${blueprint.setId || 'Set A'}` : ''}</small></div>
             {pendingSyncCount > 0 && <span className="tm-local-saved-pill" title="உள்ளூரில் சேமிக்கப்பட்டது">உள்ளூர் சேமிப்பு</span>}
+            {blueprint && screen === 'questions' && (
+              <button
+                type="button"
+                className="tm-icon-button tm-textbook-trigger"
+                onClick={() => setShowTextbookDrawer(true)}
+                aria-label="பாடநூல் திற"
+                title={`பாடநூல் (${blueprint.subject} · வகுப்பு ${blueprint.classLevel})`}
+              >
+                <BookOpen size={20} />
+              </button>
+            )}
             {blueprint && screen !== 'exam-home' && screen !== 'weightage' && screen !== 'share' && <button className={`tm-save-dot ${saving ? 'is-saving' : hasUnsavedChanges ? 'is-dirty' : 'is-clean'}`} onClick={() => void saveCurrent()} disabled={saving || !hasUnsavedChanges} aria-label={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'} title={hasUnsavedChanges ? 'மாற்றங்களைச் சேமி' : 'சேமிக்க மாற்றங்கள் இல்லை'}>{saving ? <LoaderCircle size={20} className="tm-spin"/> : <Save size={20}/>}</button>}
           </header>
         )}
@@ -2590,6 +2602,29 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         {showInfo && activeItem && blueprint && <div className="tm-drawer-backdrop" role="presentation" onClick={() => setShowInfo(false)}><aside className="tm-info-drawer" role="dialog" aria-modal="true" aria-label="வினா தகவல்" onClick={e => e.stopPropagation()}><div className="tm-drawer-head"><div><span>QUESTION DETAILS</span><h2>வினா விவரங்கள்</h2></div><button className="tm-icon-button" onClick={() => setShowInfo(false)} aria-label="மூடு"><X size={21}/></button></div><div className="tm-drawer-scroll"><div className="tm-info-qno"><span>{activeItem.qNo || 'வினா'}</span><b>{formatMobileMark(activeItem.marksPerQuestion)} Markகள்</b></div><InfoRow label="தேர்வு" value={blueprint.questionPaperTypeName}/><InfoRow label="பாடம்" value={blueprint.subject}/><InfoRow label="வகுப்பு" value={String(blueprint.classLevel)}/><InfoRow label="Term" value={blueprint.examTerm}/><InfoRow label="Unit" value={curriculum.units.find(u => u.id === activeItem.unitId)?.name || '—'}/><InfoRow label="பாடப்பகுதி" value={curriculum.units.flatMap(u => u.subUnits).find(s => s.id === activeItem.subUnitId)?.name || '—'}/><InfoRow label="Knowledge Level" value={activeItem.knowledgeLevel}/><InfoRow label="Cognitive Process" value={activeItem.cognitiveProcess}/><InfoRow label="வினா Type" value={activeItem.itemFormat}/><InfoRow label="Question count" value={String(activeItem.questionCount)}/><InfoRow label="மொத்த Mark" value={formatMobileMark(activeItem.totalMarks)}/><InfoRow label="Section" value={currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.instruction || currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.id || '—'}/><InfoRow label="Learning outcome" value={curriculum.units.find(u => u.id === activeItem.unitId)?.subUnits.find(s => s.id === activeItem.subUnitId)?.learningOutcomes || curriculum.units.find(u => u.id === activeItem.unitId)?.learningOutcomes || '—'}/><InfoRow label="Discourse" value={discourses.find(d => d.id === activeItem.discourseId)?.name || 'தேர்வு செய்யப்படவில்லை'}/><InfoRow label="உறுதி நிலை" value={activeQuestionComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்'}/></div><button className="tm-primary-action tm-drawer-done" onClick={() => setShowInfo(false)}>முடிந்தது</button></aside></div>}
 
       </div>
+
+      {showTextbookDrawer && blueprint && screen === 'questions' && (() => {
+        const rawClass = String(blueprint.classLevel ?? '').trim().toUpperCase();
+        const textbookClassLevel = (rawClass === 'SSLC' || rawClass === '10') ? '10' : rawClass === '9' ? '9' : '8';
+        const textbookSubject: 'Tamil AT' | 'Tamil BT' =
+          String(blueprint.subject ?? '').toLowerCase().includes('bt') ? 'Tamil BT' : 'Tamil AT';
+        return (
+          <div
+            className="tm-textbook-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${blueprint.subject} வகுப்பு ${blueprint.classLevel} பாடநூல்`}
+          >
+            <TextbookViewer
+              compactMobile
+              lockBook
+              initialClassLevel={textbookClassLevel}
+              initialSubject={textbookSubject}
+              onBack={() => setShowTextbookDrawer(false)}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 }

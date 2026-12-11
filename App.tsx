@@ -9,6 +9,7 @@ import PrintView from './components/PrintView';
 import PublicSpellCheckPage from './components/PublicSpellCheckPage';
 import TeacherMobileApp from './components/TeacherMobileApp';
 import ScreenCaptureShield from './components/ScreenCaptureShield';
+import { useVisualViewport } from './hooks/useVisualViewport';
 
 const isTokenExpired = (token: string | null): boolean => {
     if (!token) return true;
@@ -80,6 +81,7 @@ const App = () => {
             window.innerWidth <= 1023);
     const [isMobileViewport, setIsMobileViewport] = useState(checkCompactViewport);
     const [workspaceNav, setWorkspaceNav] = useState<TeacherWorkspaceNavState>(readStoredWorkspaceNav);
+    useVisualViewport();
 
     useEffect(() => {
         try {

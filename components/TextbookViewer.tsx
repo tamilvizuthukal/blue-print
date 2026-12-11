@@ -103,6 +103,7 @@ interface TextbookViewerProps {
   compactMobile?: boolean;
   initialClassLevel?: string;
   initialSubject?: 'Tamil AT' | 'Tamil BT';
+  lockBook?: boolean;
 }
 
 const CLASSES = ['8', '9', '10'];
@@ -153,11 +154,22 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
   compactMobile = false,
   initialClassLevel = '8',
   initialSubject = 'Tamil AT',
+  lockBook = false,
 }) => {
   const [selectedClass, setSelectedClass] = useState<string>(
     CLASSES.includes(initialClassLevel) ? initialClassLevel : '8'
   );
   const [selectedSubject, setSelectedSubject] = useState<'Tamil AT' | 'Tamil BT'>(initialSubject);
+
+  useEffect(() => {
+    if (CLASSES.includes(initialClassLevel)) {
+      setSelectedClass(initialClassLevel);
+    }
+  }, [initialClassLevel]);
+
+  useEffect(() => {
+    setSelectedSubject(initialSubject);
+  }, [initialSubject]);
   const [book, setBook] = useState<TextbookBookData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>('');
@@ -588,9 +600,10 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
                 type="button"
                 onClick={onBack}
                 className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer shrink-0"
-                title="பின்னால்"
+                title={lockBook ? 'மூடு' : 'பின்னால்'}
+                aria-label={lockBook ? 'மூடு' : 'பின்னால்'}
               >
-                <ArrowLeft size={18} />
+                {lockBook ? <X size={18} /> : <ArrowLeft size={18} />}
               </button>
             )}
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-xs shrink-0">
@@ -964,41 +977,50 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
               </div>
 
               {/* Compact Class & Subject Selectors */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
-                  {CLASSES.map((cls) => (
-                    <button
-                      key={cls}
-                      type="button"
-                      onClick={() => setSelectedClass(cls)}
-                      className={`flex-1 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                        selectedClass === cls
-                          ? 'bg-indigo-600 text-white shadow-2xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {cls}
-                    </button>
-                  ))}
+              {lockBook ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-900">
+                  <span>வகுப்பு {selectedClass}</span>
+                  <span className="rounded-lg bg-violet-600 px-2 py-0.5 text-[11px] text-white">
+                    {selectedSubject}
+                  </span>
                 </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
+                    {CLASSES.map((cls) => (
+                      <button
+                        key={cls}
+                        type="button"
+                        onClick={() => setSelectedClass(cls)}
+                        className={`flex-1 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          selectedClass === cls
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {cls}
+                      </button>
+                    ))}
+                  </div>
 
-                <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
-                  {SUBJECTS.map((sub) => (
-                    <button
-                      key={sub}
-                      type="button"
-                      onClick={() => setSelectedSubject(sub)}
-                      className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                        selectedSubject === sub
-                          ? 'bg-violet-600 text-white shadow-2xs'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {sub === 'Tamil AT' ? 'AT' : 'BT'}
-                    </button>
-                  ))}
+                  <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
+                    {SUBJECTS.map((sub) => (
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => setSelectedSubject(sub)}
+                        className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          selectedSubject === sub
+                            ? 'bg-violet-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {sub === 'Tamil AT' ? 'AT' : 'BT'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Unit Dropdown */}
               {book && (

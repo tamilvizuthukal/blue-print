@@ -566,11 +566,25 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
                 .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
                 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+
+                html.tm-keyboard-open .admin-native-shell {
+                    position: fixed !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    top: var(--vv-offset-top, 0px) !important;
+                    bottom: auto !important;
+                    height: var(--vv-height, 100dvh) !important;
+                    z-index: 30;
+                }
+                html.tm-keyboard-open .admin-native-shell main {
+                    padding-bottom: 24px;
+                }
                 
                 @media print {
                     .no-print { display: none !important; }
                     
                     html, body, #root, .admin-native-shell, .admin-native-shell > div {
+                        position: static !important;
                         height: auto !important;
                         overflow: visible !important;
                         display: block !important;
