@@ -14,6 +14,17 @@ import { getDefaultExamSelection, getExamSelectionKey, normalizeAcademicYear } f
 const removeScriptsFromHtml = (html: string) => {
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     parsed.querySelectorAll('script').forEach(script => script.remove());
+    parsed.querySelectorAll('*').forEach(el => {
+        for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            if (
+                name.startsWith('on') ||
+                ((name === 'href' || name === 'src') && attr.value.trim().toLowerCase().startsWith('javascript:'))
+            ) {
+                el.removeAttribute(attr.name);
+            }
+        }
+    });
     return `<!DOCTYPE html>${parsed.documentElement.outerHTML}`;
 };
 
