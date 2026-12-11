@@ -238,12 +238,12 @@ export interface HeaderMeta {
 
 export function buildHeaderMeta(blueprint: Partial<Blueprint>, paperCode: string): HeaderMeta {
   const year = (blueprint.academicYear || '').trim();
-  const yearStr = year ? `<span class="${TYPOGRAPHY_CLASSES.english}">${escapeHtml(year)}</span>` : '';
+  const yearSuffix = year ? `, <span class="${TYPOGRAPHY_CLASSES.english}" style="font-weight:bold;">${escapeHtml(year)}</span>` : '';
   const term = blueprint.examTerm || '';
-  let termHeading = `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
-  if (term === 'Second Term Summative') termHeading = `இரண்டாம் பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
-  if (term === 'Third Term Summative') termHeading = `இறுதிப் பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
-  if (term === 'SSLC Exam') termHeading = `SSLC பொதுத்தேர்வு ${yearStr}`;
+  let termHeading = `தொகுத்தறி மதிப்பீடு <span class="${TYPOGRAPHY_CLASSES.english}" style="font-weight:bold;">- I</span>${yearSuffix}`;
+  if (term === 'Second Term Summative') termHeading = `தொகுத்தறி மதிப்பீடு <span class="${TYPOGRAPHY_CLASSES.english}" style="font-weight:bold;">- II</span>${yearSuffix}`;
+  if (term === 'Third Term Summative') termHeading = `தொகுத்தறி மதிப்பீடு <span class="${TYPOGRAPHY_CLASSES.english}" style="font-weight:bold;">- III</span>${yearSuffix}`;
+  if (term === 'SSLC Exam') termHeading = `SSLC பொதுத்தேர்வு${year ? ` <span class="${TYPOGRAPHY_CLASSES.english}">${escapeHtml(year)}</span>` : ''}`;
 
   const isBT = String(blueprint.subject || '').toUpperCase().includes('BT');
   const subjectTitle = isBT

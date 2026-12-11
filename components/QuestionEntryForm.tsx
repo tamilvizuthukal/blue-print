@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight, Check } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { Blueprint, BlueprintItem, QuestionPaperType, SystemSettings, Discourse, Curriculum } from '../types';
 import { getSettings, getDiscourses, getCurriculum, getDB, initDB, filterCurriculumByTerm } from '../services/db';
@@ -7,6 +7,7 @@ import QuestionRow from './QuestionRow';
 import { computeQuestionNumbersMap } from './BlueprintMatrix';
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import { getDiscoursesForBlueprintItem } from '../utils/discourseFilters';
+import { evaluateShortResponseQuota } from '../utils/weightageValidation';
 
 
 export const QuestionEntryForm = ({ 
@@ -123,6 +124,20 @@ export const QuestionEntryForm = ({
     };
     const handleSave = async () => {
         if (!onSave) return;
+        if (blueprint.totalMarks > 0) {
+            const srQuota = evaluateShortResponseQuota(blueprint.items, blueprint.totalMarks);
+            if (srQuota.isOver) {
+                const diff = Math.abs(srQuota.actualMarks - srQuota.maxTarget);
+                await Swal.fire({
+                    title: 'SR1 / SR2 (10%) வரம்பு மீறல்',
+                    text: `SR1 மற்றும் SR2 வினாக்களின் மொத்த மதிப்பெண் 10% (${srQuota.maxTarget} மதிப்பெண்) மட்டுமே இருக்க வேண்டும். தற்போது ${srQuota.actualMarks} மதிப்பெண் உள்ளது (${diff} மதிப்பெண் அதிகம்).`,
+                    icon: 'error',
+                    confirmButtonColor: '#2563eb',
+                    confirmButtonText: 'சரி'
+                });
+                return;
+            }
+        }
         setLocalSaving(true);
         try {
             await onSave();
@@ -245,6 +260,8 @@ export const QuestionEntryForm = ({
                 curriculum={curriculum}
                 section={section}
                 sectionItems={sortedItems.filter(sortedItem => sortedItem.sectionId === item.sectionId || Number(sortedItem.marksPerQuestion) === Number(item.marksPerQuestion))}
+                allItems={blueprint.items}
+                totalBlueprintMarks={blueprint.totalMarks}
                 isAdmin={isAdmin}
                 activeEntryCategory={activeEntryCategory}
                 onChangeEntryCategory={onChangeEntryCategory}
@@ -320,6 +337,18 @@ export const QuestionEntryForm = ({
                         {!isUnifiedConfirmed && isUnifiedConfirmable && handleConfirm && (
                             <button
                                 onClick={async () => {
+                                    const srQuota = evaluateShortResponseQuota(blueprint.items, blueprint.totalMarks);
+                                    if (srQuota.isUnder || srQuota.isOver) {
+                                        const diff = Math.abs(srQuota.actualMarks - srQuota.targetMarks);
+                                        await Swal.fire({
+                                            title: 'SR1 / SR2 (10%) வரம்பு',
+                                            text: `SR1 மற்றும் SR2 வினாக்களின் மொத்த மதிப்பெண் 10% (${srQuota.targetMarks} மதிப்பெண்) இருக்க வேண்டும். தற்போது ${srQuota.actualMarks} மதிப்பெண் உள்ளது (${srQuota.isOver ? `${diff} மதிப்பெண் அதிகம்` : `${diff} மதிப்பெண் குறைவு`}).`,
+                                            icon: 'warning',
+                                            confirmButtonColor: '#2563eb',
+                                            confirmButtonText: 'சரி'
+                                        });
+                                        return;
+                                    }
                                     const res = await Swal.fire({
                                         title: 'Are you sure?',
                                         text: 'Once confirmed, both the Question Paper and Answer Key will be marked as confirmed. Do you want to proceed?',
@@ -446,21 +475,45 @@ export const QuestionEntryForm = ({
                                             {questions.map(item => {
                                                 const isActive = item.id === activeQuestionId;
                                                 const isComplete = isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true));
+                                                const isSaved = !isTextEmpty(item.questionText);
                                                 const qNum = questionNumbersMap.get(item.id) || 'Q';
+                                                const markVal = Number(item.marksPerQuestion);
+                                                const markBg = markVal === 1
+                                                    ? 'bg-sky-50 border-sky-200 text-sky-900'
+                                                    : markVal === 2
+                                                        ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                                                        : markVal === 3
+                                                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                                            : markVal === 5
+                                                                ? 'bg-purple-50 border-purple-200 text-purple-900'
+                                                                : markVal === 6
+                                                                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                                                    : 'bg-slate-100 border-slate-200 text-slate-800';
                                                 return (
                                                     <button
                                                         type="button"
                                                         key={item.id}
                                                         onClick={() => { setActiveMark(mark); setActiveQuestionId(item.id); }}
                                                         aria-current={isActive ? 'page' : undefined}
-                                                        className={`w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl text-left border transition-all ${isActive ? 'border-blue-200 bg-blue-600 text-white shadow-sm' : 'border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50'}`}
+                                                        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left border transition-all ${isActive ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : (isComplete || isSaved) ? markBg : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                                                     >
-                                                        <span className={`flex h-7 min-w-7 items-center justify-center rounded-lg text-[11px] font-bold ${isActive ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-700'}`}>{qNum}</span>
+                                                        <span className={`flex h-7 min-w-7 items-center justify-center rounded-lg text-[11px] font-bold ${isActive ? 'bg-white/15 text-white' : 'bg-white/80 text-slate-700 border border-slate-200/70'}`}>{qNum}</span>
                                                         <span className="min-w-0 flex-1">
-                                                            <span className="block text-xs font-bold">வினா {qNum}</span>
+                                                            <span className="flex items-center gap-1.5 text-xs font-bold">
+                                                                <span>வினா {qNum}</span>
+                                                                {item.hasInternalChoice && (
+                                                                    <span className={`px-1 py-0.5 rounded text-[9px] font-black ${isActive ? 'bg-white text-blue-700' : 'bg-emerald-900 text-white'}`}>OR</span>
+                                                                )}
+                                                            </span>
                                                             <span className={`block mt-0.5 text-[10px] ${isActive ? 'text-blue-100' : 'text-slate-500'}`}>{item.hasInternalChoice ? 'அ / ஆ தேர்வு' : `${item.questionCount} பகுதி`}</span>
                                                         </span>
-                                                        <span className={`h-2 w-2 shrink-0 rounded-full ${isComplete ? (isActive ? 'bg-emerald-300' : 'bg-emerald-500') : (isActive ? 'bg-white/60' : 'bg-amber-400')}`} title={isComplete ? 'விடை முடிந்தது' : 'விடை தேவை'} />
+                                                        {(isComplete || isSaved) ? (
+                                                            <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${isComplete ? 'bg-emerald-600 text-white' : 'bg-sky-600 text-white'}`} title={isComplete ? 'விடை முடிந்தது' : 'சேமிக்கப்பட்டது'}>
+                                                                <Check size={10} strokeWidth={3} />
+                                                            </span>
+                                                        ) : (
+                                                            <span className={`h-2 w-2 shrink-0 rounded-full ${isActive ? 'bg-white/60' : 'bg-slate-300'}`} title="தொடங்கவில்லை" />
+                                                        )}
                                                     </button>
                                                 );
                                             })}
@@ -504,6 +557,12 @@ export const QuestionEntryForm = ({
                                             if (!prevItem) return;
                                             setActiveMark(prevItem.marksPerQuestion);
                                             setActiveQuestionId(prevItem.id);
+                                            window.setTimeout(() => {
+                                                const mainEl = document.querySelector('.animate-fade-in') as HTMLElement | null;
+                                                mainEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                                const target = mainEl?.querySelector('[contenteditable="true"], textarea, input:not([type="checkbox"]):not([type="radio"])') as HTMLElement | null;
+                                                target?.focus();
+                                            }, 60);
                                         }}
                                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                                     >
@@ -517,6 +576,12 @@ export const QuestionEntryForm = ({
                                             if (!nextItem) return;
                                             setActiveMark(nextItem.marksPerQuestion);
                                             setActiveQuestionId(nextItem.id);
+                                            window.setTimeout(() => {
+                                                const mainEl = document.querySelector('.animate-fade-in') as HTMLElement | null;
+                                                mainEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                                const target = mainEl?.querySelector('[contenteditable="true"], textarea, input:not([type="checkbox"]):not([type="radio"])') as HTMLElement | null;
+                                                target?.focus();
+                                            }, 60);
                                         }}
                                         className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer border-0"
                                     >

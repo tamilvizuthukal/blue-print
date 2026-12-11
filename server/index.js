@@ -1743,7 +1743,14 @@ app.get('/blueprints/:userId', auth, async (req, res, next) => {
           { sharedWith: req.params.userId }
         ]
       }).lean();
-      return res.json(bps.map(normalizeBlueprint));
+      const ownerIds = [...new Set(bps.map(b => b.ownerId).filter(Boolean))];
+      const owners = ownerIds.length > 0 ? await User.find({ id: { $in: ownerIds } }).select('id name username').lean() : [];
+      const ownerMap = new Map(owners.map(o => [o.id, o.name || o.username || '']));
+      return res.json(bps.map(b => {
+        const normalized = normalizeBlueprint(b);
+        const name = ownerMap.get(b.ownerId);
+        return name ? { ...normalized, ownerName: name } : normalized;
+      }));
     }
     const bps = await Blueprint.find({ ownerId: req.params.userId }).lean();
     res.json(bps.map(normalizeBlueprint));

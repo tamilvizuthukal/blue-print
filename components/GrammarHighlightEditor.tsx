@@ -148,6 +148,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   // System words: correct_grammar = bypass highlight | alert = orange highlight
   const [correctGrammarWords, setCorrectGrammarWords] = useState<Set<string>>(new Set());
   const [alertWords, setAlertWords] = useState<Set<string>>(new Set());
+  const [skippedGrammarWords, setSkippedGrammarWords] = useState<Set<string>>(new Set());
+  const skippedGrammarWordsRef = useRef<Set<string>>(new Set());
   const [customSandhiRules, setCustomSandhiRules] = useState<any[]>([]);
 
   useEffect(() => {
@@ -496,8 +498,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
             // correct_grammar bypass: இந்த வார்த்தைகளை இலக்கணப் பிழையாக காட்டக்கூடாது
             const isCorrectGrammarWord = correctGrammarWords.has(res.original) || correctGrammarWords.has(res.cleaned);
+            const isSkippedGrammar = skippedGrammarWordsRef.current.has(res.original) || skippedGrammarWordsRef.current.has(res.cleaned);
             // alert word: ஆரஞ்சு நிறத்தில் காட்டவேண்டும்
-            const isAlertWord = alertWords.has(res.original) || alertWords.has(res.cleaned);
+            const isAlertWord = !isSkippedGrammar && (alertWords.has(res.original) || alertWords.has(res.cleaned));
 
             if (isAlertWord) {
               // Alert words always shown in orange regardless of grammar status
@@ -509,7 +512,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                 reasons: ['இந்த வார்த்தையை சரிபார்க்கவும்'],
                 index: res.index
               });
-            } else if (!isCorrectGrammarWord && res.status !== 'correct') {
+            } else if (!isCorrectGrammarWord && !isSkippedGrammar && res.status !== 'correct') {
               ranges.push({
                 start: offset,
                 end: offset + tokenLen,
@@ -680,7 +683,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     const rawText = getRawTextFromElement(editorRef.current);
     if (!rawText.trim()) return;
     triggerHighlight(rawText, misspelled, true);
-  }, [customSandhiRules, correctGrammarWords, alertWords]);
+  }, [customSandhiRules, correctGrammarWords, alertWords, skippedGrammarWords]);
 
   // Close tooltip when clicking outside
   useEffect(() => {
@@ -693,10 +696,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       }
       
       const target = e.target as HTMLElement;
-      if (target.classList.contains('tamil-spelling-highlight') || 
-          target.classList.contains('tamil-grammar-highlight') || 
-          target.classList.contains('tamil-usage-highlight') ||
-          target.classList.contains('tamil-alert-highlight')) {
+      if (target.closest('.tamil-spelling-highlight, .tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight')) {
         return;
       }
 
@@ -734,39 +734,34 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   };
 
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    
-    // Check if clicked a highlighted element
-    const isSpelling = target.classList.contains('tamil-spelling-highlight');
-    const isGrammar = target.classList.contains('tamil-grammar-highlight');
-    const isUsage = target.classList.contains('tamil-usage-highlight');
-    const isAlert = target.classList.contains('tamil-alert-highlight');
+    const rawTarget = e.target as HTMLElement;
+    const target = rawTarget.closest('.tamil-spelling-highlight, .tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight') as HTMLElement | null;
 
-    if (isSpelling || isGrammar || isUsage || isAlert) {
+    if (target) {
+      const isSpelling = target.classList.contains('tamil-spelling-highlight');
       e.stopPropagation();
       setActiveHighlightSpan(target as HTMLSpanElement);
       
       const rect = target.getBoundingClientRect();
       
-      // Calculate coordinates relative to document (to escape overflow: hidden parents via Portal)
+      // Calculate viewport-relative coordinates for fixed Portal tooltip
       const tooltipWidth = 288; // w-72 is 288px
-      const margin = 16;
-      let x = rect.left + window.scrollX;
+      const margin = 12;
+      let x = rect.left;
       
-      // Keep within horizontal boundaries
-      const maxAvailableX = window.innerWidth + window.scrollX - tooltipWidth - margin;
+      const maxAvailableX = window.innerWidth - tooltipWidth - margin;
       if (x > maxAvailableX) {
         x = Math.max(margin, maxAvailableX);
       }
+      if (x < margin) x = margin;
 
-      // Check if there is enough space below the viewport
       const spaceBelow = window.innerHeight - rect.bottom;
-      const estimatedHeight = 220; // approximate height of the tooltip including suggestions
+      const estimatedHeight = 230;
       const positionAbove = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
 
       const y = positionAbove 
-        ? rect.top + window.scrollY 
-        : rect.bottom + window.scrollY;
+        ? rect.top
+        : rect.bottom;
 
       const type = target.getAttribute('data-type') as any;
       const word = target.getAttribute('data-word') || target.innerText;
@@ -791,7 +786,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       });
 
       if (isSpelling) {
-        getSpellingSuggestions(word)
+        const cleanQuery = word.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim() || word;
+        getSpellingSuggestions(cleanQuery)
           .then(suggestions => {
             setTooltip(prev => {
               if (prev.word !== word || !prev.visible) return prev;
@@ -855,6 +851,28 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       }
     }
     
+    setTooltip(prev => ({ ...prev, visible: false }));
+  };
+
+  // Action: Skip grammar / usage / alert highlight without modifying text
+  const skipGrammarError = () => {
+    const wordToSkip = tooltip.word;
+    if (!wordToSkip || !editorRef.current) return;
+
+    const cleanWord = wordToSkip.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim();
+    const nextSkipped = new Set(skippedGrammarWordsRef.current);
+    nextSkipped.add(wordToSkip);
+    if (cleanWord) nextSkipped.add(cleanWord);
+    skippedGrammarWordsRef.current = nextSkipped;
+    setSkippedGrammarWords(nextSkipped);
+
+    const targetSpan = getLiveHighlightSpan();
+    if (targetSpan) {
+      const textNode = document.createTextNode(targetSpan.textContent || '');
+      targetSpan.replaceWith(textNode);
+      editorRef.current.normalize();
+      handleInput();
+    }
     setTooltip(prev => ({ ...prev, visible: false }));
   };
 
@@ -975,6 +993,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       `}} />
       {/* Editor Content Area */}
       <div
+        {...restProps}
         ref={editorRef}
         contentEditable={!disabled}
         onInput={(e) => {
@@ -1020,14 +1039,14 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           ...style
         }}
         data-placeholder={placeholder}
-        {...restProps}
       />
 
       {/* Real-time Validation Interactive Tooltip */}
       {tooltip.visible && mounted && document.body && createPortal(
         <div
           id="tamil-editor-tooltip"
-          className="absolute z-[9999] bg-white border border-slate-200 rounded-2xl shadow-2xl p-4 w-72 flex flex-col gap-3 transition-all animate-scale-in"
+          onMouseDown={e => e.preventDefault()}
+          className="fixed z-[9999] bg-white border border-slate-200 rounded-2xl shadow-2xl p-4 w-72 flex flex-col gap-3 transition-all animate-scale-in"
           style={{
             left: `${tooltip.x}px`,
             top: tooltip.positionAbove ? `${tooltip.y - 8}px` : `${tooltip.y + 8}px`,
@@ -1132,14 +1151,24 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                   ))}
                 </ul>
               )}
-              {tooltip.suggestion && (
+              <div className="flex items-center gap-2">
+                {tooltip.suggestion && (
+                  <button
+                    type="button"
+                    onClick={applyCorrection}
+                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3 rounded-xl transition-all shadow-md shadow-emerald-100 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border-0"
+                  >
+                    <Check size={14} /> திருத்தவும்
+                  </button>
+                )}
                 <button
-                  onClick={applyCorrection}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3 rounded-xl transition-all shadow-md shadow-emerald-100 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border-0"
+                  type="button"
+                  onClick={skipGrammarError}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1 active:scale-95 cursor-pointer border border-slate-200"
                 >
-                  <Check size={14} /> திருத்தவும் (Apply Suggestion)
+                  தவிர் (Skip)
                 </button>
-              )}
+              </div>
             </div>
           )}
         </div>,

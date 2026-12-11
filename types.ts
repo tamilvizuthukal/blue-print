@@ -286,6 +286,7 @@ export interface Blueprint {
   setId?: string;
   academicYear?: string;
   ownerId?: string; // User ID of the creator
+  ownerName?: string; // Display name of the creator/sharer
   sharedWith?: string[]; // Array of user IDs who have access
   isLocked?: boolean; // Admin can lock a blueprint
   isHidden?: boolean; // Admin can hide a blueprint from the user

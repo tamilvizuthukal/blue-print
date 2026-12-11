@@ -147,23 +147,47 @@ const getSubjectTitle = (blueprint: Blueprint) => {
 const getTermHeading = (blueprint: Blueprint, academicYear: string): string => {
     const year = academicYear.replace(/^(\d{4})-(\d{2,4})$/, (_, s, e) => `${s}-${String(e).slice(-2)}`);
     switch (blueprint.examTerm) {
-        case 'First Term Summative': return `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
-        case 'Second Term Summative': return `இரண்டாம் பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
-        case 'Third Term Summative': return `இறுதிப் பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
+        case 'First Term Summative': return `தொகுத்தறி மதிப்பீடு - I, ${year}`;
+        case 'Second Term Summative': return `தொகுத்தறி மதிப்பீடு - II, ${year}`;
+        case 'Third Term Summative': return `தொகுத்தறி மதிப்பீடு - III, ${year}`;
         case 'SSLC Exam': return `SSLC பொதுத்தேர்வு ${year}`;
-        default: return `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${year}`;
+        default: return `தொகுத்தறி மதிப்பீடு - I, ${year}`;
     }
 };
 
+const formatAnswerKeyExamTitle = (examTerm: string, academicYear?: string): string => {
+    const year = (academicYear || '').trim();
+    const termTitleMap: Record<string, string> = {
+        'First Term Summative': 'தொகுத்தறி மதிப்பீடு - I',
+        'Second Term Summative': 'தொகுத்தறி மதிப்பீடு - II',
+        'Third Term Summative': 'தொகுத்தறி மதிப்பீடு - III',
+        'First Term Formative': 'முதல் பருவ உருவாக்க மதிப்பீடு',
+        'Second Term Formative': 'இரண்டாம் பருவ உருவாக்க மதிப்பீடு',
+        'Annual Examination': 'ஆண்டு இறுதித் தேர்வு',
+        'SSLC Exam': 'SSLC பொதுத்தேர்வு',
+    };
+    const base = termTitleMap[examTerm] ?? getTermTamilMap()[examTerm] ?? examTerm;
+    return year ? `${base}, ${year}` : base;
+};
+
 const renderTimesNewRomanNumbers = (text: string) =>
-    text.split(/(\d+(?:-\d+)*)/g).map((part, index) =>
-        /^\d/.test(part)
-            ? <span key={index} style={{ fontFamily: "'Times New Roman', serif" }}>{part}</span>
-            : part
-    );
+    text.split(/(\b\d{4}-\d{2,4}\b|-\s*[IVX]+|\d+(?:-\d+)*)/g).map((part, index) => {
+        if (/^\d{4}-\d{2,4}$/.test(part) || /^-\s*[IVX]+$/.test(part)) {
+            return <span key={index} style={{ fontFamily: "'Times New Roman', serif", fontSize: '21pt', fontWeight: 'bold' }}>{part}</span>;
+        }
+        if (/^\d/.test(part)) {
+            return <span key={index} style={{ fontFamily: "'Times New Roman', serif" }}>{part}</span>;
+        }
+        return part;
+    });
 
 const wrapTimesNewRomanNumbers = (text: string) =>
-    text.replace(/(\d+(?:-\d+)*)/g, '<span style="font-family:\'Times New Roman\',serif;">$1</span>');
+    text.replace(/(\b\d{4}-\d{2,4}\b|-\s*[IVX]+|\d+(?:-\d+)*)/g, (match) => {
+        if (/^\d{4}-\d{2,4}$/.test(match) || /^-\s*[IVX]+$/.test(match)) {
+            return `<span style="font-family:'Times New Roman',serif;font-size:21pt;font-weight:bold;">${match}</span>`;
+        }
+        return `<span style="font-family:'Times New Roman',serif;">${match}</span>`;
+    });
 
 const escapeAnswerTitleHtml = (text: string): string =>
     text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -194,7 +218,15 @@ const buildItemAnswerHtml = (
             ? `<div class="answer-title" style="font-weight:bold;margin-bottom:4px;">${escapeAnswerTitleHtml(answerPrompt.trim())}</div>`
             : '';
         if (writeContent && writeContent.trim() && writeContent !== generatedRubricText) {
-            parts.push(`<div class="write-content-section">${titleHtml}${writeContent}</div>`);
+            const blocks = (isOptionB ? item.answerBlocksB : item.answerBlocks) || [];
+            const hasInlineMark = /class=["'][^"']*(?:rubric-mark|mark-indicator)[^"']*["']/.test(writeContent);
+            const singleBlockMark = !hasInlineMark && blocks.length === 1 && blocks[0]?.marks !== undefined && String(blocks[0].marks).trim() !== ''
+                ? String(blocks[0].marks).trim()
+                : '';
+            const contentHtml = singleBlockMark
+                ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;gap:8px;"><div style="flex:1;min-width:0;">${writeContent}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:28px;padding-right:4px;white-space:nowrap;">${escapeAnswerTitleHtml(singleBlockMark)}</div></div>`
+                : writeContent;
+            parts.push(`<div class="write-content-section">${titleHtml}${contentHtml}</div>`);
         } else {
             // Fallback for old blueprints that only had structuredAnswers
             if (enableInput && structured && structured.length > 0) {
@@ -321,6 +353,34 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
     font-size: 12px !important;
 }
 .answer-key-content p { margin: 0 0 0.1rem 0; }
+.answer-key-content ul,
+.answer-key-content ol {
+    width: 100% !important;
+    margin: 2px 0 !important;
+    padding-left: 16px !important;
+}
+.answer-key-content li[style*="display:flex"],
+.answer-key-content li[style*="display: flex"] {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    width: 100% !important;
+    gap: 8px !important;
+}
+.answer-key-content ul > li[style*="display:flex"]::before,
+.answer-key-content ul > li[style*="display: flex"]::before {
+    content: "•";
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+.answer-key-content .answer-block-with-marks,
+.answer-key-content .answer-bullet-row {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    width: 100% !important;
+    gap: 8px !important;
+}
 .answer-key-content div[style*="display:flex"] > span[style*="flex:1"] {
     display: flex !important;
     justify-content: space-between !important;
@@ -334,7 +394,8 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
     text-align: right;
     color: #000;
     line-height: 1.4;
-    margin-left: auto;
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
     display: inline-block;
     padding-right: 8px;
 }
@@ -622,10 +683,7 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
     const setLetter = (blueprint.setId || 'A').replace(/SET\s+/i, '').trim().charAt(0).toUpperCase();
 
     // ── Header ─────────────────────────────────────────────────────────────
-    const termMap = getTermTamilMap();
-    const examTitle = termMap[blueprint.examTerm]
-        ? `${termMap[blueprint.examTerm]} ${blueprint.academicYear || ''}`
-        : `${blueprint.examTerm} ${blueprint.academicYear || ''}`;
+    const examTitle = formatAnswerKeyExamTitle(blueprint.examTerm, blueprint.academicYear);
 
     const isAT = blueprint.subject.includes('AT');
     const subjectEnglish = isAT ? "First Language Paper I" : "First Language Paper II";
@@ -1085,16 +1143,7 @@ export const generateAnswerKeyPdfHtml = (
     const setLetter = (blueprint.setId || 'A').replace(/SET\s+/i, '').trim().charAt(0).toUpperCase();
 
     // ── header HTML ──────────────────────────────────────────────────────────
-    const termMap: Record<string, string> = {
-        'First Term Summative': 'முதல் பருவ தொகுத்தறி மதிப்பீடு',
-        'Second Term Summative': 'இரண்டாம் பருவ தொகுத்தறி மதிப்பீடு',
-        'Third Term Summative': 'மூன்றாம் பருவ தொகுத்தறி மதிப்பீடு',
-        'First Term Formative': 'முதல் பருவ உருவாக்க மதிப்பீடு',
-        'Second Term Formative': 'இரண்டாம் பருவ உருவாக்க மதிப்பீடு',
-        'Annual Examination': 'ஆண்டு இறுதித் தேர்வு',
-        'SSLC Exam': 'SSLC பொதுத்தேர்வு',
-    };
-    const examTitle = `${termMap[blueprint.examTerm] ?? blueprint.examTerm} ${blueprint.academicYear || ''}`;
+    const examTitle = formatAnswerKeyExamTitle(blueprint.examTerm, blueprint.academicYear);
 
     const isAT = blueprint.subject.includes('AT');
     const subjectEnglish = isAT ? "First Language Paper I" : "First Language Paper II";

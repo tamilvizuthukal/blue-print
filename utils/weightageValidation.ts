@@ -177,3 +177,62 @@ export function validateUnitWeightages(input: WeightageValidationInput): Weighta
     termSummaries
   };
 }
+
+export const isShortResponseFormat = (format?: unknown): boolean => {
+  const value = String(format || '').toUpperCase();
+  return (
+    /\bSR1\b|\bMCI\b|\bSR2\b|\bMI\b/.test(value) ||
+    value.includes('SELECTED RESPONSE 1') ||
+    value.includes('SELECTED RESPONSE 2') ||
+    value.includes('MULTIPLE CHOICE') ||
+    value.includes('MATCH')
+  );
+};
+
+export interface ShortResponseQuotaResult {
+  actualMarks: number;
+  targetMarks: number;
+  minTarget: number;
+  maxTarget: number;
+  isOver: boolean;
+  isUnder: boolean;
+}
+
+export function evaluateShortResponseQuota(
+  items: Array<{
+    itemFormat?: unknown;
+    itemFormatB?: unknown;
+    hasInternalChoice?: boolean;
+    totalMarks?: number;
+    marksPerQuestion?: number;
+    questionCount?: number;
+  }>,
+  totalBlueprintMarks: number
+): ShortResponseQuotaResult {
+  const actualMarks = items.reduce((total, item) => {
+    const hasSR =
+      isShortResponseFormat(item.itemFormat) ||
+      (item.hasInternalChoice && isShortResponseFormat(item.itemFormatB));
+    if (!hasSR) return total;
+    const itemTotal =
+      typeof item.totalMarks === 'number' && !Number.isNaN(item.totalMarks)
+        ? item.totalMarks
+        : (Number(item.marksPerQuestion) || 0) * (Number(item.questionCount) || 1);
+    return total + itemTotal;
+  }, 0);
+
+  const rawTarget = (Number(totalBlueprintMarks) || 0) * 0.1;
+  const isExact = Math.abs(rawTarget - Math.round(rawTarget)) < 1e-6;
+  const minTarget = isExact ? Math.round(rawTarget) : Math.floor(rawTarget);
+  const maxTarget = isExact ? Math.round(rawTarget) : Math.ceil(rawTarget);
+  const targetMarks = Math.round(rawTarget);
+
+  return {
+    actualMarks,
+    targetMarks,
+    minTarget,
+    maxTarget,
+    isOver: actualMarks > maxTarget,
+    isUnder: actualMarks < minTarget
+  };
+}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import DOMPurify from 'dompurify';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { BlueprintItem, MatchPairItem, ProfileRow, WordSunNode, StructuredQuestionContent } from '../types';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
@@ -24,23 +25,36 @@ const handleTabInTextarea = (e: React.KeyboardEvent<HTMLTextAreaElement>, curren
   });
 };
 
+const renderPromptHtml = (prompt?: string) => {
+  const cleaned = stripLeadingNbspHtml(prompt || '');
+  if (!cleaned) return null;
+  if (/<[a-z][\s\S]*>/i.test(cleaned)) {
+    const safe = DOMPurify.sanitize(cleaned, {
+      ADD_TAGS: ['table', 'tbody', 'tr', 'td', 'th', 'br', 'b', 'i', 'u', 'strong', 'em', 'p', 'span', 'ul', 'ol', 'li', 'img'],
+      ADD_ATTR: ['style', 'class', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan']
+    });
+    return <span dangerouslySetInnerHTML={{ __html: safe }} />;
+  }
+  return <span>{stripLeadingNbspText(prompt)}</span>;
+};
+
 export function StructuredQuestionPreview({ item }: { item: BlueprintItem }) {
   const content = item.questionContent;
   if (!content || content.type === 'text') return null;
   if (content.type === 'match_pairs' && content.matchPairs) {
     const data = content.matchPairs;
-    return <>{data.prompt && <div className="sq-structured-prompt"><span>{stripLeadingNbspText(data.prompt)}</span></div>}<div className="sq-match" aria-label="பொருத்துக வினா">
+    return <>{data.prompt && <div className="sq-structured-prompt">{renderPromptHtml(data.prompt)}</div>}<div className="sq-match" aria-label="பொருத்துக வினா">
         {[{ items: data.leftItems }, { items: data.rightItems }].map((column, ci) =>
         <section key={ci}>{column.items.map((row, index) => <div className="sq-match-row" key={row.id}><span className="font-normal">{ci === 0 ? `${letterLabel(index)})` : `${index + 1}.`}</span><span>{stripLeadingNbspText(row.text) || '\u00a0'}</span></div>)}</section>)}</div></>;
   }
   if (content.type === 'profile_table' && content.profileTable) return <>
-    {content.profileTable.prompt && <div className="sq-structured-prompt"><span>{stripLeadingNbspText(content.profileTable.prompt)}</span></div>}
+    {content.profileTable.prompt && <div className="sq-structured-prompt">{renderPromptHtml(content.profileTable.prompt)}</div>}
     <div className={`sq-profile ${content.profileTable.bordered ? 'bordered' : ''}`}>
       {content.profileTable.rows.map(row => <div className="sq-profile-row" key={row.id}><b>{stripLeadingNbspText(row.label)}</b><span>{stripLeadingNbspText(row.value)}</span></div>)}
     </div>
   </>;
   if (content.type === 'multiple_choice' && content.multipleChoice) return <>
-    {content.multipleChoice.prompt && <div className="sq-structured-prompt"><span>{stripLeadingNbspText(content.multipleChoice.prompt)}</span></div>}
+    {content.multipleChoice.prompt && <div className="sq-structured-prompt">{renderPromptHtml(content.multipleChoice.prompt)}</div>}
     <div className={`grid grid-cols-1 gap-x-6 gap-y-2 ${content.multipleChoice.optionsPerLine === 1 ? '' : 'sm:grid-cols-2'}`}>{content.multipleChoice.options.map((option, i) => <div className="flex gap-2" key={option.id}><b>{letterLabel(i)})</b><span>{stripLeadingNbspText(option.text)}</span></div>)}</div>
   </>;
   if (content.type === 'word_sun' && content.wordSun) {
@@ -71,7 +85,7 @@ export function StructuredQuestionPreview({ item }: { item: BlueprintItem }) {
     const cx = width / 2, cy = height / 2;
     const positioned = sizedNodes.map((node, i) => { const angle = -Math.PI / 2 + (2 * Math.PI * i) / nodes.length; return { ...node, x: cx + Math.cos(angle) * radiusX, y: cy + Math.sin(angle) * radiusY }; });
     const edge = (x: number, y: number, w: number, h: number, dx: number, dy: number) => { const scale=1/Math.max(Math.abs(dx)/(w/2),Math.abs(dy)/(h/2),0.001); return {x:x+dx*scale,y:y+dy*scale}; };
-    return <>{content.wordSun.prompt && <div className="sq-structured-prompt"><span>{content.wordSun.prompt}</span></div>}<svg className="sq-word-sun" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="சொற்சூரியன் வினா">
+    return <>{content.wordSun.prompt && <div className="sq-structured-prompt">{renderPromptHtml(content.wordSun.prompt)}</div>}<svg className="sq-word-sun" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="சொற்சூரியன் வினா">
       {positioned.map(node => {const start=edge(cx,cy,center.w,center.h,node.x-cx,node.y-cy);const end=edge(node.x,node.y,node.w,node.h,cx-node.x,cy-node.y);return <line key={`l-${node.id}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="currentColor" strokeWidth="1.5"/>;})}
       {positioned.map(node => <g key={node.id}><rect x={node.x-node.w/2} y={node.y-node.h/2} width={node.w} height={node.h} rx="4" fill="white" stroke="currentColor" strokeDasharray={node.isBlank ? '5 4' : undefined}/><text x={node.x} y={node.y-(node.lines.length-1)*9} textAnchor="middle" dominantBaseline="middle">{(node.isBlank ? [''] : node.lines).map((line,i)=><tspan key={i} x={node.x} dy={i===0?0:18}>{line}</tspan>)}</text></g>)}
       <g><rect x={cx-center.w/2} y={cy-center.h/2} width={center.w} height={center.h} rx="6" fill="white" stroke="currentColor" strokeWidth="2"/><text x={cx} y={cy-(center.lines.length-1)*9} textAnchor="middle" dominantBaseline="middle">{center.lines.map((line,i)=><tspan key={i} x={cx} dy={i===0?0:18}>{line}</tspan>)}</text></g>
@@ -230,7 +244,11 @@ export default function StructuredQuestionEditor({ item, contentValue, onChange,
           >
             <Plus size={14} /> தேர்வு சேர்
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex gap-1 rounded-lg bg-slate-200 p-0.5" role="group" aria-label="ஆப்ஷன் வரிசை அமைப்பு">
+              <button type="button" onClick={() => commitMcqDraft({ ...mcqDraft, optionsPerLine: 1 })} className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition-colors cursor-pointer ${mcqDraft.optionsPerLine === 1 ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}>வரிக்கு 1 வீதம்</button>
+              <button type="button" onClick={() => commitMcqDraft({ ...mcqDraft, optionsPerLine: 2 })} className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition-colors cursor-pointer ${(mcqDraft.optionsPerLine || 2) === 2 ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}>வரிக்கு 2 வீதம்</button>
+            </div>
             {!isValid && (
               <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-semibold text-amber-700">
                 {!mcqDraft.prompt.trim() ? 'வினா உரையை உள்ளிடவும்' : mcqDraft.options.some(o => !o.text.trim()) ? 'அனைத்து தேர்வுகளையும் நிரப்பவும்' : `குறைந்தது ${isMultiple ? 2 : 1} சரியான விடையைத் தேர்ந்தெடுக்கவும்`}
@@ -250,14 +268,5 @@ export default function StructuredQuestionEditor({ item, contentValue, onChange,
     {type === 'profile_table' && (() => { const rows=content.profileTable?.rows||[]; return <div className="space-y-2"><label className="block text-xs font-bold text-slate-600">வினா உரை<textarea className={inputClass} rows={2} placeholder="வினாவை உள்ளிடவும்" value={stripLeadingNbspText(content.profileTable?.prompt||'')} onChange={e=>updateProfile({prompt:cleanOnPasteOrArtifact(e.target.value)})}/></label>{rows.map((row,i)=><div className="grid grid-cols-[0.75fr_1.75fr_auto] gap-2" key={row.id}><input className={inputClass} placeholder="விவரம்" value={stripLeadingNbspText(row.label)} onChange={e=>updateProfile({rows:rows.map(r=>r.id===row.id?{...r,label:cleanOnPasteOrArtifact(e.target.value)}:r)})}/><textarea className={inputClass} rows={2} placeholder="உள்ளடக்கம்" value={stripLeadingNbspText(row.value)} onChange={e=>updateProfile({rows:rows.map(r=>r.id===row.id?{...r,value:cleanOnPasteOrArtifact(e.target.value)}:r)})}/><div className="flex flex-col gap-1"><button className={button} disabled={!i} onClick={()=>{const n=[...rows];[n[i-1],n[i]]=[n[i],n[i-1]];updateProfile({rows:n})}}><ArrowUp size={13}/></button><button className={button} disabled={i===rows.length-1} onClick={()=>{const n=[...rows];[n[i+1],n[i]]=[n[i],n[i+1]];updateProfile({rows:n})}}><ArrowDown size={13}/></button><button className="text-red-600" onClick={()=>updateProfile({rows:rows.filter(r=>r.id!==row.id)})}><Trash2 size={15}/></button></div></div>)}<button className={button} onClick={()=>updateProfile({rows:[...rows,{id:makeId(),label:'',value:''}]})}><Plus size={14}/> வரிசை சேர்</button><label className="ml-3 text-xs"><input type="checkbox" checked={content.profileTable?.bordered!==false} onChange={e=>updateProfile({bordered:e.target.checked})}/> Border</label></div>; })()}
     {type === 'word_sun' && (() => { const data=content.wordSun||makeWordSunDefault(); const nodes=data.nodes; return <><label className="block text-xs font-bold text-slate-600">வினா உரை<textarea className={inputClass} rows={2} placeholder="வினாவை உள்ளிடவும்" value={stripLeadingNbspText(data.prompt || '')} onChange={e=>updateSun({prompt:cleanOnPasteOrArtifact(e.target.value)})}/></label><input className={inputClass} placeholder="மைய வினா / சொல்" value={stripLeadingNbspText(data.centerText)} onChange={e=>updateSun({centerText:cleanOnPasteOrArtifact(e.target.value)})}/>{nodes.map((node,i)=><div className="flex items-center gap-2" key={node.id}><textarea className={`${inputClass} ${node.isBlank ? 'border-dashed' : ''}`} rows={2} value={stripLeadingNbspText(node.text)} placeholder={node.isBlank ? `விடை இடம் ${i+1} (கோடு)` : `கொடுக்கப்பட்ட சொல் ${i+1}`} onChange={e=>updateSun({nodes:nodes.map(n=>n.id===node.id?{...n,text:cleanOnPasteOrArtifact(e.target.value)}:n)})}/><label className="flex shrink-0 items-center gap-1 text-[10px]"><input type="checkbox" checked={!!node.isBlank} onChange={e=>updateSun({nodes:nodes.map(n=>n.id===node.id?{...n,isBlank:e.target.checked}:n)})}/> காலியிடம்</label><button className={button} disabled={!i} onClick={()=>{const n=[...nodes];[n[i-1],n[i]]=[n[i],n[i-1]];updateSun({nodes:n.map((v,j)=>({...v,position:j}))})}}><ArrowUp size={14}/></button><button className={button} disabled={i===nodes.length-1} onClick={()=>{const n=[...nodes];[n[i+1],n[i]]=[n[i],n[i+1]];updateSun({nodes:n.map((v,j)=>({...v,position:j}))})}}><ArrowDown size={14}/></button><button className="text-red-600" onClick={()=>updateSun({nodes:nodes.filter(n=>n.id!==node.id)})}><Trash2 size={16}/></button></div>)}<button className={button} onClick={()=>updateSun({nodes:[...nodes,{id:makeId(),text:'',position:nodes.length,isBlank:true}]})}><Plus size={14}/> சொல் சேர்</button></>; })()}
     {type !== 'text' && type !== 'multiple_choice' && <div className="rounded-lg border bg-white p-3"><StructuredQuestionPreview item={{...item,questionContent:content}}/></div>}
-    {type === 'multiple_choice' && (mcqDraft.correctOptionId || mcqDraft.prompt.trim() || mcqDraft.options.some(o => o.text.trim())) && <div className="space-y-2 rounded-lg border bg-white p-3">
-      <div className="flex items-center justify-end border-b border-slate-100 pb-1.5">
-        <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="ஆப்ஷன் வரிசை அமைப்பு">
-          <button type="button" onClick={() => commitMcqDraft({ ...mcqDraft, optionsPerLine: 2 })} className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${(mcqDraft.optionsPerLine || 2) === 2 ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}>வரிக்கு 2 வீதம்</button>
-          <button type="button" onClick={() => commitMcqDraft({ ...mcqDraft, optionsPerLine: 1 })} className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${mcqDraft.optionsPerLine === 1 ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}>வரிக்கு 1 வீதம்</button>
-        </div>
-      </div>
-      <StructuredQuestionPreview item={{...item,questionContent:{type:'multiple_choice',multipleChoice:mcqDraft}}}/>
-    </div>}
   </div>;
 }

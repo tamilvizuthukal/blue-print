@@ -58,6 +58,63 @@ export function insertNodeAtEditorCursor(root: HTMLDivElement, node: Node, saved
   }
 }
 
+export function insertTableOnNextLine(root: HTMLDivElement, table: HTMLTableElement, savedRange?: Range | null) {
+  const hasExistingContent =
+    (root.textContent || '').replace(/\u00a0/g, ' ').trim().length > 0 ||
+    !!root.querySelector('img, table, ul, ol');
+
+  if (!hasExistingContent) {
+    root.innerHTML = '';
+    root.appendChild(table);
+    return;
+  }
+
+  let range: Range | null = null;
+  if (savedRange && root.contains(savedRange.commonAncestorContainer)) {
+    range = savedRange.cloneRange();
+  }
+
+  let atVeryStart = false;
+  if (range) {
+    const preRange = document.createRange();
+    preRange.selectNodeContents(root);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    atVeryStart =
+      preRange.toString().replace(/\u00a0/g, ' ').trim().length === 0 &&
+      !preRange.cloneContents().querySelector('img, table');
+  }
+
+  if (!range || atVeryStart) {
+    const lastChild = root.lastChild;
+    if (lastChild && lastChild.nodeType === Node.TEXT_NODE && (lastChild.textContent || '').trim()) {
+      root.appendChild(document.createElement('br'));
+    }
+    root.appendChild(table);
+    return;
+  }
+
+  range.deleteContents();
+  const container = range.startContainer;
+  if (container.nodeType === Node.TEXT_NODE) {
+    const textBefore = (container.textContent || '').slice(0, range.startOffset);
+    if (textBefore.trim().length > 0) {
+      const br = document.createElement('br');
+      range.insertNode(br);
+      range.setStartAfter(br);
+      range.collapse(true);
+    }
+  } else if (container === root && range.startOffset > 0) {
+    const prevNode = root.childNodes[range.startOffset - 1];
+    if (prevNode && prevNode.nodeType === Node.TEXT_NODE && (prevNode.textContent || '').trim()) {
+      const br = document.createElement('br');
+      range.insertNode(br);
+      range.setStartAfter(br);
+      range.collapse(true);
+    }
+  }
+  range.insertNode(table);
+}
+
 export function createHtmlTable(rows: number, cols: number): HTMLTableElement {
   const safeRows = Math.max(1, Math.min(20, rows));
   const safeCols = Math.max(1, Math.min(12, cols));
@@ -247,14 +304,23 @@ interface TableInsertModalProps {
 }
 
 export const TableInsertModal: React.FC<TableInsertModalProps> = ({ onInsert, onClose }) => {
-  const [rows, setRows] = useState(2);
-  const [cols, setCols] = useState(3);
+  const [rowsText, setRowsText] = useState('2');
+  const [colsText, setColsText] = useState('3');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const parsedRows = parseInt(rowsText, 10);
+  const parsedCols = parseInt(colsText, 10);
+  const isValid = Number.isFinite(parsedRows) && parsedRows >= 1 && Number.isFinite(parsedCols) && parsedCols >= 1;
+
+  const handleInsert = () => {
+    if (!isValid) return;
+    onInsert(Math.max(1, Math.min(20, parsedRows)), Math.max(1, Math.min(12, parsedCols)));
+  };
 
   return (
     <div
@@ -280,16 +346,32 @@ export const TableInsertModal: React.FC<TableInsertModalProps> = ({ onInsert, on
         <div style={{ padding: 16, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600, color: '#334155' }}>
             Rows
-            <input type="number" min={1} max={20} value={rows} onChange={e => setRows(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} style={{ height: 34, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }} />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={rowsText}
+              placeholder="1 - 20"
+              onChange={e => setRowsText(e.target.value.replace(/[^0-9]/g, ''))}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleInsert(); } }}
+              style={{ height: 34, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+            />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600, color: '#334155' }}>
             Columns
-            <input type="number" min={1} max={12} value={cols} onChange={e => setCols(Math.max(1, Math.min(12, Number(e.target.value) || 1)))} style={{ height: 34, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }} />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={colsText}
+              placeholder="1 - 12"
+              onChange={e => setColsText(e.target.value.replace(/[^0-9]/g, ''))}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleInsert(); } }}
+              style={{ height: 34, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+            />
           </label>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '10px 16px', borderTop: '1px solid #e2e8f0', background: '#f8fafc' }}>
           <button type="button" onClick={onClose} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#475569', cursor: 'pointer' }}>Cancel</button>
-          <button type="button" onClick={() => onInsert(rows, cols)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 14px', fontSize: 12, fontWeight: 700, borderRadius: 8, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer' }}><Plus size={14} /> Insert</button>
+          <button type="button" disabled={!isValid} onClick={handleInsert} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 14px', fontSize: 12, fontWeight: 700, borderRadius: 8, border: 'none', background: isValid ? '#2563eb' : '#94a3b8', color: '#fff', cursor: isValid ? 'pointer' : 'not-allowed' }}><Plus size={14} /> Insert</button>
         </div>
       </div>
     </div>

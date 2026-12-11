@@ -185,11 +185,11 @@ export const toRoman = (num: number) => {
 export const generateCoverHeader = (bp: Blueprint, paperCode?: string) => {
     const year = (bp.academicYear || getCurrentAcademicYear()).replace(/^(\d{4})-(\d{2,4})$/, (_, start, end) => `${start}-${String(end).slice(-2)}`);
     const setLetter = (bp.setId || 'A').replace(/SET\s+/i, '').trim().charAt(0).toUpperCase();
-    const yearStr = `<span style="font-family: 'Times New Roman', serif;">${year}</span>`;
+    const yearStr = `<span style="font-family: 'Times New Roman', serif; font-weight: bold;">${year}</span>`;
 
-    let termHeading = `முதல்பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
-    if (bp.examTerm === 'Second Term Summative') termHeading = `இரண்டாம் பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
-    if (bp.examTerm === 'Third Term Summative') termHeading = `இறுதிப் பருவத் தொகுத்தறி மதிப்பீடு ${yearStr}`;
+    let termHeading = `தொகுத்தறி மதிப்பீடு <span style="font-family: 'Times New Roman', serif; font-weight: bold;">- I</span>, ${yearStr}`;
+    if (bp.examTerm === 'Second Term Summative') termHeading = `தொகுத்தறி மதிப்பீடு <span style="font-family: 'Times New Roman', serif; font-weight: bold;">- II</span>, ${yearStr}`;
+    if (bp.examTerm === 'Third Term Summative') termHeading = `தொகுத்தறி மதிப்பீடு <span style="font-family: 'Times New Roman', serif; font-weight: bold;">- III</span>, ${yearStr}`;
 
     const subjectTitle = bp.subject.includes('AT')
         ? { tamil: 'தமிழ் முதல் தாள்', eng: 'Tamil Language Paper I (AT)' }

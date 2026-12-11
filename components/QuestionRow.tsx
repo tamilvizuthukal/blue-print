@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import StructuredAnswerEditor from './StructuredAnswerEditor';
 import { UniversalAnswerBuilder, convertAnswerBlocksToHtml, convertHtmlToAnswerBlocks, parseDisplayMark } from './UniversalAnswerBuilder';
+import { evaluateShortResponseQuota } from '../utils/weightageValidation';
 
 const getInitialBlocks = (
     answerBlocks: any[] | undefined,
@@ -66,7 +67,7 @@ const normalizeHalfMarkInput = (raw: string): string => {
     return raw;
 };
 
-export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, section, sectionItems, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false }: any) => {
+export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, section, sectionItems, allItems, totalBlueprintMarks, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false }: any) => {
     const stripLeadingNbsp = (value?: string): string => {
         if (!value) return '';
         let result = value.replace(/^(?:\s|&amp;nbsp;|&nbsp;|\u00a0)+/gi, '');
@@ -232,6 +233,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
     const [isGenerating, setIsGenerating] = useState(false);
     const [selectedDiscourseId, setSelectedDiscourseId] = useState<string>(item.discourseId || '');
     const [selectedDiscourseIdB, setSelectedDiscourseIdB] = useState<string>(item.discourseIdB || '');
+    const formatDraftCacheRef = useRef<Record<string, Partial<BlueprintItem>>>({});
 
     // Helpers for Unit selection
     const selectedUnit = curriculum?.units.find((u: Unit) => u.id === item.unitId);
@@ -411,6 +413,25 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         const normalized = normalizeQuestionContent(rawContent);
         const contentField = optionB ? 'questionContentB' : 'questionContent';
         const textField = optionB ? 'questionTextB' : 'questionText';
+        if (Array.isArray(allItems) && Number(totalBlueprintMarks) > 0) {
+            const simulatedItems = allItems.map((it: BlueprintItem) =>
+                it.id === item.id
+                    ? { ...it, [optionB ? 'itemFormatB' : 'itemFormat']: val }
+                    : it
+            );
+            const srQuota = evaluateShortResponseQuota(simulatedItems, Number(totalBlueprintMarks));
+            if (srQuota.isOver) {
+                Swal.fire({
+                    title: 'SR1 / SR2 அளவு அதிகம்!',
+                    text: `SR1 மற்றும் SR2 வினாக்களின் மொத்த மதிப்பெண் 10% (${srQuota.maxTarget} மதிப்பெண்) மட்டுமே இருக்க வேண்டும். தற்போது ${srQuota.actualMarks} மதிப்பெண் ஆகிறது.`,
+                    icon: 'warning',
+                    confirmButtonColor: '#4f46e5',
+                    confirmButtonText: 'சரி'
+                });
+                return;
+            }
+        }
+
         const formatField = optionB ? 'itemFormatB' : 'itemFormat';
         const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
         const patch: Partial<BlueprintItem> = { [contentField]: normalized };
@@ -477,7 +498,62 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
             }
         }
 
+        if (Array.isArray(allItems) && Number(totalBlueprintMarks) > 0) {
+            const simulatedItems = allItems.map((it: BlueprintItem) =>
+                it.id === item.id
+                    ? { ...it, [optionB ? 'itemFormatB' : 'itemFormat']: val }
+                    : it
+            );
+            const srQuota = evaluateShortResponseQuota(simulatedItems, Number(totalBlueprintMarks));
+            if (srQuota.isOver) {
+                Swal.fire({
+                    title: 'SR1 / SR2 அளவு அதிகம்!',
+                    text: `SR1 மற்றும் SR2 வினாக்களின் மொத்த மதிப்பெண் 10% (${srQuota.maxTarget} மதிப்பெண்) மட்டுமே இருக்க வேண்டும். தற்போது ${srQuota.actualMarks} மதிப்பெண் ஆகிறது.`,
+                    icon: 'warning',
+                    confirmButtonColor: '#4f46e5',
+                    confirmButtonText: 'சரி'
+                });
+                return;
+            }
+        }
+
+        const normalizeFormatCode = (f?: string) => {
+            const u = String(f || '').toUpperCase();
+            if (u.includes('SR1') || u.includes('MCI')) return 'SR1';
+            if (u.includes('SR2') || u.includes('MI')) return 'SR2';
+            if (u.includes('CRS1') || u.includes('CSR1') || u.includes('VSA')) return 'CRS1';
+            if (u.includes('CRS2') || u.includes('CSR2') || /\bSA\b/.test(u)) return 'CRS2';
+            if (u.includes('CRL') || u.includes('ESSAY')) return 'CRL';
+            return u;
+        };
+        const extractSideFields = (isB: boolean): Partial<BlueprintItem> => {
+            const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+            return isB ? {
+                questionTextB: item.questionTextB, questionPromptB: item.questionPromptB, questionContentB: clone(item.questionContentB),
+                questionBlocksB: clone(item.questionBlocksB), mobileQuestionModeB: item.mobileQuestionModeB, mobileQuestionTextModeB: item.mobileQuestionTextModeB,
+                structuredQuestionsB: clone(item.structuredQuestionsB), answerTextB: item.answerTextB, answerPromptB: item.answerPromptB,
+                answerBlocksB: clone(item.answerBlocksB), mobileAnswerModeB: item.mobileAnswerModeB, structuredAnswersB: clone(item.structuredAnswersB),
+                enableInputAnswerB: item.enableInputAnswerB, enableWriteContentB: item.enableWriteContentB,
+            } : {
+                questionText: item.questionText, questionPrompt: item.questionPrompt, questionContent: clone(item.questionContent),
+                questionBlocks: clone(item.questionBlocks), mobileQuestionMode: item.mobileQuestionMode, mobileQuestionTextMode: item.mobileQuestionTextMode,
+                structuredQuestions: clone(item.structuredQuestions), answerText: item.answerText, answerPrompt: item.answerPrompt,
+                answerBlocks: clone(item.answerBlocks), mobileAnswerMode: item.mobileAnswerMode, structuredAnswers: clone(item.structuredAnswers),
+                enableInputAnswer: item.enableInputAnswer, enableWriteContent: item.enableWriteContent,
+            };
+        };
+        const sideKey = optionB ? 'B' : 'A';
+        const prevCode = normalizeFormatCode(optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat);
+        const nextCode = normalizeFormatCode(val);
+        if (prevCode && nextCode && prevCode !== nextCode) {
+            formatDraftCacheRef.current[`${item.id}:${sideKey}:${prevCode}`] = extractSideFields(optionB);
+        }
+        const cached = nextCode ? formatDraftCacheRef.current[`${item.id}:${sideKey}:${nextCode}`] : undefined;
         const formatField = optionB ? 'itemFormatB' : 'itemFormat';
+        if (cached) {
+            onUpdateItem(item.id, { [formatField]: val, ...cached });
+            return;
+        }
         onUpdateItem(item.id, { [formatField]: val, ...formatQuestionContent(val, optionB) });
     };
 
@@ -536,60 +612,106 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
             }
         };
 
+        const sr1Mode: 'single' | 'multi' =
+            (optionB ? item.mobileQuestionModeB : item.mobileQuestionMode) === 'choose_statements' ||
+            currentContentObj.multipleChoice?.selectionMode === 'multiple'
+                ? 'multi'
+                : 'single';
         return (
             <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
-                <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                    <span>Type <span className="text-red-600">*</span></span>
-                    <select value={format} onChange={e => handleFormatChange(e.target.value, optionB)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
-                        {formatOptions.map((entry: any) => <option key={entry.code} value={entry.name}>{entry.name}</option>)}
-                    </select>
-                </label>
-                <div className="flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                    <span>Mark 🔒</span>
-                    <div className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-700 normal-case tracking-normal">{formatMarks(marks)} மதிப்பெண்</div>
+            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
+                <div className="grid grid-cols-2 gap-2">
+                    <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                        <span>Cognitive <span className="text-red-600">*</span></span>
+                        <select value={cognitive} onChange={e => onUpdateItem(item.id, optionB ? 'cognitiveProcessB' : 'cognitiveProcess', e.target.value)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
+                            {cognitiveProcessOptions.map(process => <option key={process.code} value={process.value}>{process.code} — {process.label}</option>)}
+                        </select>
+                    </label>
+                    <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                        <span>Time (நிமி.) <span className="text-red-600">*</span></span>
+                        <input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" readOnly={optionB && item.hasInternalChoice} title={optionB && item.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} onChange={e => onUpdateItem(item.id, optionB ? 'timeB' : 'time', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)} className="w-full border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal read-only:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+                    </label>
+                    <div className="hidden" aria-hidden="true">
+                        <span>Mark 🔒</span>
+                        <div>{formatMarks(marks)} மதிப்பெண்</div>
+                    </div>
                 </div>
-                <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                    <span>Time (நிமி.) <span className="text-red-600">*</span></span>
-                    <input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" readOnly={optionB && item.hasInternalChoice} title={optionB && item.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} onChange={e => onUpdateItem(item.id, optionB ? 'timeB' : 'time', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)} className="w-full border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal read-only:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-200" />
-                </label>
-                {Number(marks) >= 3 && Number(marks) <= 6 && <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                    <span>Discourse / Rubrics <span className="text-red-600">*</span></span>
-                    <select value={discourseId || ''} disabled={matchingDiscourses.length === 0} onChange={e => setDiscourse(e.target.value)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-200">
-                        <option value="">Discourse தேர்வு</option>{matchingDiscourses.map((discourse: Discourse) => <option key={discourse.id} value={discourse.id}>{discourse.name}</option>)}
-                    </select>
-                </label>}
-                <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                    <span>Cognitive <span className="text-red-600">*</span></span>
-                    <select value={cognitive} onChange={e => onUpdateItem(item.id, optionB ? 'cognitiveProcessB' : 'cognitiveProcess', e.target.value)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
-                        {cognitiveProcessOptions.map(process => <option key={process.code} value={process.value}>{process.code} — {process.label}</option>)}
-                    </select>
-                </label>
-                {!isChoiceFormat(optionB) && !isMatchingFormat(optionB) && (
-                    <label className="min-w-0 flex flex-col gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                        <span>வினா வடிவம் <span className="text-red-600">*</span></span>
-                        <select value={currentLayout} onChange={e => chooseQuestionLayout(e.target.value as 'text' | 'word_sun' | 'profile_table')} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
-                            <option value="text">சாதாரண வினா</option>
-                            <option value="word_sun">சொற்சூரியன்</option>
-                            <option value="profile_table">தன்விவர அட்டவணை</option>
+                <div className="grid grid-cols-2 gap-2">
+                    <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                        <span>Type <span className="text-red-600">*</span></span>
+                        <select value={format} onChange={e => handleFormatChange(e.target.value, optionB)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
+                            {formatOptions.map((entry: any) => {
+                                const code = String(entry.code || '').toUpperCase();
+                                const name = String(entry.name || '').trim();
+                                const label = !name || name === code
+                                    ? code
+                                    : code === 'CRL' && name.toUpperCase() === 'E'
+                                        ? 'CRL - Essay (E)'
+                                        : name.toUpperCase().startsWith(code)
+                                            ? name
+                                            : `${code} - ${name}`;
+                                return <option key={entry.code} value={entry.name}>{label}</option>;
+                            })}
+                        </select>
+                    </label>
+                    {isChoiceFormat(optionB) && (
+                        <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                            <span>வினா வடிவம் <span className="text-red-600">*</span></span>
+                            <select
+                                value={sr1Mode}
+                                onChange={e => {
+                                    const nextMode = e.target.value as 'single' | 'multi';
+                                    const baseMc = currentContentObj.multipleChoice || { prompt: readPlainText(optionB ? item.questionTextB : item.questionText), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'single' as const, optionsPerLine: 2 as const };
+                                    if (nextMode === 'single') {
+                                        const firstId = baseMc.correctOptionId || baseMc.correctOptionIds?.[0] || '';
+                                        handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: { ...baseMc, selectionMode: 'single', correctOptionId: firstId, correctOptionIds: firstId ? [firstId] : [], optionsPerLine: baseMc.optionsPerLine === 1 ? 2 : (baseMc.optionsPerLine || 2) } }, optionB);
+                                    } else {
+                                        handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: { ...baseMc, selectionMode: 'multiple', optionsPerLine: 1 } }, optionB);
+                                    }
+                                }}
+                                className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200"
+                            >
+                                <option value="single">சிங்கிள் ஆப்ஷன் (ஒரு சரியான தேர்வு)</option>
+                                <option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option>
+                            </select>
+                        </label>
+                    )}
+                    {isMatchingFormat(optionB) && (
+                        <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                            <span>வினா வடிவம் <span className="text-red-600">*</span></span>
+                            <select
+                                value="match_pairs"
+                                onChange={() => {
+                                    const mp = currentContentObj.matchPairs || { prompt: readPlainText(optionB ? item.questionTextB : item.questionText), leftTitle: '', rightTitle: '', leftItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), rightItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), answerMappings: [] };
+                                    handleStructuredQuestionChange({ type: 'match_pairs', matchPairs: mp }, optionB);
+                                }}
+                                className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200"
+                            >
+                                <option value="match_pairs">பொருத்துக (Matching)</option>
+                            </select>
+                        </label>
+                    )}
+                    {!isChoiceFormat(optionB) && !isMatchingFormat(optionB) && (
+                        <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                            <span>வினா வடிவம் <span className="text-red-600">*</span></span>
+                            <select value={Number(marks) >= 5 ? 'text' : currentLayout} onChange={e => chooseQuestionLayout(e.target.value as 'text' | 'word_sun' | 'profile_table')} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
+                                <option value="text">சாதாரண வினா</option>
+                                {Number(marks) < 5 && <option value="word_sun">சொற்சூரியன்</option>}
+                                {Number(marks) < 5 && <option value="profile_table">தன்விவர அட்டவணை</option>}
+                            </select>
+                        </label>
+                    )}
+                </div>
+                {Number(marks) >= 3 && Number(marks) <= 6 && (
+                    <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                        <span>Discourse / Rubrics <span className="text-red-600">*</span></span>
+                        <select value={discourseId || ''} disabled={matchingDiscourses.length === 0} onChange={e => setDiscourse(e.target.value)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-200">
+                            <option value="">Discourse தேர்வு</option>{matchingDiscourses.map((discourse: Discourse) => <option key={discourse.id} value={discourse.id}>{discourse.name}</option>)}
                         </select>
                     </label>
                 )}
-                {Number(marks) >= 3 && Number(marks) <= 6 && matchingDiscourses.length === 0 && <p className="xl:col-span-6 text-[11px] text-amber-700">{marks} மதிப்பெண்ணுக்கான Discourse / Rubrics இல்லை.</p>}
+                {Number(marks) >= 3 && Number(marks) <= 6 && matchingDiscourses.length === 0 && <p className="text-[11px] text-amber-700">{marks} மதிப்பெண்ணுக்கான Discourse / Rubrics இல்லை.</p>}
             </div>
-            {selectedDiscourse && selectedDiscourse.rubrics?.length > 0 && (
-                <div className="mb-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2">
-                    <div className="mb-1 text-xs font-bold text-indigo-800">மதிப்பீட்டுக் குறிப்புகள் · {selectedDiscourse.name}</div>
-                    <div className="space-y-1">
-                        {selectedDiscourse.rubrics.map((r, rIdx) => (
-                            <div key={`${r.point}-${rIdx}`} className="flex items-center justify-between text-xs text-slate-700">
-                                <span>{r.point}</span>
-                                <span className="font-bold text-indigo-700 font-mono">{formatMarks(r.marks)}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
             </>
         );
     };
@@ -628,7 +750,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
             const style = block?.listStyle || 'ta';
             const entries = block?.items || [];
             const getMarker = (index: number) => ['அ', 'ஆ', 'இ', 'ஈ', 'உ', 'ஊ', 'எ', 'ஏ', 'ஐ', 'ஒ', 'ஓ', 'ஔ'][index] || String(index + 1);
-            if (style === 'bullet' || style === 'a' || style === 'i') {
+            if (style === 'bullet' || style === '1' || style === 'a' || style === 'i') {
                 const listRows = entries.map((entry: any) => {
                     const m = markSpan(entry.marks);
                     return `<li style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;width:100%;"><span style="flex:1;min-width:0;">${escapeModeHtml(entry.text)}</span>${m}</li>`;
@@ -715,20 +837,8 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         const modes: [QuestionContentMode, string, React.ReactNode][] = [['paragraph', 'பத்தி', 'பத்தி'], ['table', 'டேபிள்', <TableIcon size={15} />], ['list', 'லிஸ்ட்', <List size={15} />], ['split_list', 'ஸ்பிளிட் லிஸ்ட்', <Columns size={15} />]];
         const label = isAnswer ? 'விடை உரை' : 'வினா உரை';
         const hideShortMarkTools = false;
-        const marksForEditor = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion);
-        const showInlineAnswerTitle = isAnswer && !(marksForEditor >= 3 && marksForEditor <= 6);
         return (
             <div className="space-y-2">
-                {showInlineAnswerTitle && <div>
-                    <input id={`answer-title-${item.id}-${optionB ? 'b' : 'a'}`} type="text" value={block.title || ''} onChange={event => {
-                        if (paragraphAnswerBlocks.length > 1) {
-                            const updated = paragraphAnswerBlocks.map((entry: any, idx: number) => idx === 0 ? { ...entry, title: event.target.value } : entry);
-                            saveParagraphBlocks(updated);
-                        } else {
-                            save(mode, prompt, { ...block, title: event.target.value });
-                        }
-                    }} placeholder="விடைத் தலைப்பு (தேவைப்பட்டால்)" className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200" />
-                </div>}
                 {(isAnswer || mode !== 'paragraph') && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5">
                         <span className="text-[11px] font-extrabold text-slate-600">{isAnswer ? 'விடை வடிவம்' : 'வினா வடிவம்'}</span>
@@ -1049,31 +1159,6 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 </div>
                                 <div className="space-y-3">
                                     {renderTeacherQuestionMetadata(false)}
-                                    {isMatchingFormat(false) && (
-                                        <label className="block text-xs font-bold text-slate-600">
-                                            வினா அமைப்பு (MI)
-                                            <select
-                                                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
-                                                value={item.questionContent?.type === 'multiple_choice' ? 'choose_statements' : 'match_pairs'}
-                                                onChange={e => {
-                                                    if (e.target.value === 'choose_statements') {
-                                                        const mc = item.questionContent?.type === 'multiple_choice' && item.questionContent.multipleChoice
-                                                            ? { ...item.questionContent.multipleChoice, selectionMode: 'multiple' as const, optionsPerLine: 1 as const }
-                                                            : { prompt: readPlainText(item.questionText), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'multiple' as const, optionsPerLine: 1 as const };
-                                                        handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: mc }, false);
-                                                    } else {
-                                                        const mp = item.questionContent?.type === 'match_pairs' && item.questionContent.matchPairs
-                                                            ? item.questionContent.matchPairs
-                                                            : { prompt: readPlainText(item.questionText), leftTitle: '', rightTitle: '', leftItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), rightItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), answerMappings: [] };
-                                                        handleStructuredQuestionChange({ type: 'match_pairs', matchPairs: mp }, false);
-                                                    }
-                                                }}
-                                            >
-                                                <option value="match_pairs">பொருத்துக (Matching)</option>
-                                                <option value="choose_statements">ஒன்றுக்கு மேற்பட்ட சரியான கூற்றுகள் (MI)</option>
-                                            </select>
-                                        </label>
-                                    )}
                                     {isChoiceFormat(false) || isMatchingFormat(false) ? (
                                         <StructuredQuestionEditor item={item} contentValue={item.questionContent || formatQuestionContent(item.itemFormat, false).questionContent as any} lockType onChange={content => handleStructuredQuestionChange(content, false)} />
                                     ) : (
@@ -1153,31 +1238,6 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     </div>
                                     <div className="space-y-3">
                                         {renderTeacherQuestionMetadata(true)}
-                                        {isMatchingFormat(true) && (
-                                            <label className="block text-xs font-bold text-slate-600">
-                                                வினா அமைப்பு (MI - B)
-                                                <select
-                                                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
-                                                    value={item.questionContentB?.type === 'multiple_choice' ? 'choose_statements' : 'match_pairs'}
-                                                    onChange={e => {
-                                                        if (e.target.value === 'choose_statements') {
-                                                            const mc = item.questionContentB?.type === 'multiple_choice' && item.questionContentB.multipleChoice
-                                                                ? { ...item.questionContentB.multipleChoice, selectionMode: 'multiple' as const, optionsPerLine: 1 as const }
-                                                                : { prompt: readPlainText(item.questionTextB), options: Array.from({ length: 4 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), correctOptionId: '', correctOptionIds: [], selectionMode: 'multiple' as const, optionsPerLine: 1 as const };
-                                                            handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: mc }, true);
-                                                        } else {
-                                                            const mp = item.questionContentB?.type === 'match_pairs' && item.questionContentB.matchPairs
-                                                                ? item.questionContentB.matchPairs
-                                                                : { prompt: readPlainText(item.questionTextB), leftTitle: '', rightTitle: '', leftItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), rightItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), answerMappings: [] };
-                                                            handleStructuredQuestionChange({ type: 'match_pairs', matchPairs: mp }, true);
-                                                        }
-                                                    }}
-                                                >
-                                                    <option value="match_pairs">பொருத்துக (Matching)</option>
-                                                    <option value="choose_statements">ஒன்றுக்கு மேற்பட்ட சரியான கூற்றுகள் (MI)</option>
-                                                </select>
-                                            </label>
-                                        )}
                                         {isChoiceFormat(true) || isMatchingFormat(true) ? <StructuredQuestionEditor item={item} contentValue={item.questionContentB || formatQuestionContent(item.itemFormatB || item.itemFormat, true).questionContentB as any} lockType onChange={content => handleStructuredQuestionChange(content, true)} /> : renderMobileModeEditor(true)}
                                     </div>
                                 </div>
@@ -1223,47 +1283,27 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 const promptField = optionB ? 'answerPromptB' : 'answerPrompt';
                                 const promptValue = stripLeadingNbsp((optionB ? item.answerPromptB : item.answerPrompt) || '');
                                 const isTitleFilled = !requiresAnswerTitle || promptValue.trim().length > 0;
+                                const furtherEnabled = !!(optionB ? item.enableFurtherInfoB : item.enableFurtherInfo);
+                                const furtherText = (optionB ? item.furtherInfoB : item.furtherInfo) || '';
                                 return (
                                     <div key={optionB ? 'ans-b' : 'ans-a'} className={optionB ? 'space-y-2 pt-2 border-t font-sans mt-2' : 'space-y-2 pt-2 border-t border-slate-100'}>
                                         {!item.hasInternalChoice && (
                                             <div className="text-xs font-bold text-emerald-700">விடை</div>
                                         )}
                                         {isThreeToSix && (
-                                            <>
-                                                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">
-                                                    <div className="text-xs font-bold text-emerald-800">மதிப்பீட்டுக் குறிப்புகள்</div>
-                                                    {selectedDiscourse && <div className="text-xs font-semibold text-emerald-900">{selectedDiscourse.name}</div>}
-                                                    {selectedDiscourse ? (
-                                                        selectedDiscourse.rubrics?.length > 0 ? (
-                                                            <div className="space-y-1">
-                                                                {selectedDiscourse.rubrics.map((r, rIdx) => (
-                                                                    <div key={`${r.point}-${rIdx}`} className="flex items-center justify-between gap-3 border-t border-emerald-200/70 pt-1 text-xs text-slate-700">
-                                                                        <span>{r.point}</span>
-                                                                        <span className="font-bold text-emerald-700 font-mono shrink-0">{formatMarks(r.marks)}</span>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        ) : (
-                                                            <div className="text-xs text-slate-600">இந்த Discourse-க்கு மதிப்பீட்டுக் குறிப்புகள் சேர்க்கப்படவில்லை.</div>
-                                                        )
-                                                    ) : (
-                                                        <div className="text-xs text-slate-600">மேலே உள்ள Discourse / Rubrics-ஐத் தேர்வு செய்யவும்.</div>
-                                                    )}
-                                                </div>
-                                                <label className={`inline-flex items-center gap-2 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${showAnswerInput ? (optionB ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-emerald-300 bg-emerald-50 text-emerald-800') : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={showAnswerInput}
-                                                        onChange={(e) => onUpdateItem(item.id, optionB ? 'enableInputAnswerB' : 'enableInputAnswer', e.target.checked)}
-                                                        className={`h-4 w-4 rounded ${optionB ? 'accent-purple-600' : 'accent-emerald-600'}`}
-                                                    />
-                                                    <span>விடை உள்ளீடு (Answer Input)</span>
-                                                </label>
-                                            </>
+                                            <label className={`inline-flex items-center gap-2 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${showAnswerInput ? (optionB ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-emerald-300 bg-emerald-50 text-emerald-800') : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={showAnswerInput}
+                                                    onChange={(e) => onUpdateItem(item.id, optionB ? 'enableInputAnswerB' : 'enableInputAnswer', e.target.checked)}
+                                                    className={`h-4 w-4 rounded ${optionB ? 'accent-purple-600' : 'accent-emerald-600'}`}
+                                                />
+                                                <span>விடை உள்ளீடு (Answer Input)</span>
+                                            </label>
                                         )}
                                         {showAnswerInput && (
                                             <div className="space-y-2">
-                                                <div className={requiresAnswerTitle ? (optionB ? 'rounded-xl border border-purple-200 bg-purple-50/40 p-2.5 space-y-2' : 'rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2') : ''}>
+                                                <div className={optionB ? 'rounded-xl border border-purple-300 bg-purple-50/40 p-2.5 space-y-2' : 'rounded-xl border border-slate-300 bg-slate-50/60 p-2.5 space-y-2'}>
                                                     {requiresAnswerTitle && (
                                                         <label className="block">
                                                             <span className="block text-[10px] font-bold text-slate-600 mb-1">விடைத் தலைப்பு <span className="text-red-600">*</span></span>
@@ -1272,7 +1312,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                                 value={promptValue}
                                                                 onChange={(e) => onUpdateItem(item.id, promptField, e.target.value)}
                                                                 placeholder="விடைத் தலைப்பு (கட்டாயம்)"
-                                                                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 ${optionB ? 'border-purple-200 focus:ring-purple-200' : 'border-slate-200 focus:ring-blue-200'}`}
+                                                                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 ${optionB ? 'border-purple-300 focus:ring-purple-200' : 'border-slate-400 focus:ring-blue-200'}`}
                                                             />
                                                         </label>
                                                     )}
@@ -1281,6 +1321,46 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                                     </div>
                                                 </div>
                                             </div>
+                                        )}
+                                        {isThreeToSix && (
+                                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">
+                                                <div className="text-xs font-bold text-emerald-800">மதிப்பீட்டுக் குறிப்புகள்</div>
+                                                {selectedDiscourse && <div className="text-xs font-semibold text-emerald-900">{selectedDiscourse.name}</div>}
+                                                {selectedDiscourse ? (
+                                                    selectedDiscourse.rubrics?.length > 0 ? (
+                                                        <div className="space-y-1">
+                                                            {selectedDiscourse.rubrics.map((r, rIdx) => (
+                                                                <div key={`${r.point}-${rIdx}`} className="flex items-center justify-between gap-3 border-t border-emerald-200/70 pt-1 text-xs text-slate-700">
+                                                                    <span>{r.point}</span>
+                                                                    <span className="font-bold text-emerald-700 font-mono shrink-0">{formatMarks(r.marks)}</span>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="text-xs text-slate-600">இந்த Discourse-க்கு மதிப்பீட்டுக் குறிப்புகள் சேர்க்கப்படவில்லை.</div>
+                                                    )
+                                                ) : (
+                                                    <div className="text-xs text-slate-600">மேலே உள்ள Discourse / Rubrics-ஐத் தேர்வு செய்யவும்.</div>
+                                                )}
+                                            </div>
+                                        )}
+                                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={furtherEnabled}
+                                                onChange={(e) => onUpdateItem(item.id, optionB ? 'enableFurtherInfoB' : 'enableFurtherInfo', e.target.checked)}
+                                                className="h-4 w-4 rounded accent-blue-600"
+                                            />
+                                            <span>Further Information</span>
+                                        </label>
+                                        {furtherEnabled && (
+                                            <textarea
+                                                rows={3}
+                                                value={furtherText}
+                                                placeholder="Further Information..."
+                                                onChange={(e) => onUpdateItem(item.id, optionB ? 'furtherInfoB' : 'furtherInfo', e.target.value)}
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                                            />
                                         )}
                                     </div>
                                 );
@@ -1301,11 +1381,11 @@ const QuestionModeTable: React.FC<{ block: any; onChange: (block: any) => void }
     const widths: number[] = block.columnWidths || Array(columns).fill(Math.floor(100 / columns));
     const updateCell = (r: number, c: number, value: string) => onChange({ ...block, tableRows: normalizedRows.map((row, ri) => row.map((cell, ci) => ri === r && ci === c ? value : cell)) });
     return (
-        <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+        <div className="space-y-1.5 rounded-xl border border-slate-200 p-2.5">
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={block.bordered !== false} onChange={e => onChange({ ...block, bordered: e.target.checked })} /> எல்லை கோடுகளைக் காட்டு</label>
-            <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse"><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} className={block.bordered === false ? 'border-0 p-1' : 'border border-slate-300 p-1'} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea rows={2} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => updateCell(ri, ci, e.target.value)} className="w-full resize-y rounded border border-slate-200 bg-white p-2 text-sm outline-none focus:border-blue-400" /></td>)}<td className="w-[100px] p-1"><input value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={e => { const next = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); next[ri] = normalizeHalfMarkInput(e.target.value); onChange({ ...block, rowMarks: next }); }} className="w-full rounded border border-slate-200 p-2 text-xs" /></td></tr>)}</tbody></table></div>
-            <div className="grid grid-cols-2 gap-2">{Array.from({ length: columns }, (_, ci) => <label key={ci} className="text-[10px] text-slate-500">காலம் {ci + 1} (%)<input type="number" min={5} max={95} value={widths[ci] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, index) => widths[index] || Math.floor(100 / columns)); next[ci] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onChange({ ...block, columnWidths: next }); }} className="mt-1 w-full rounded border border-slate-200 p-1.5 text-xs" /></label>)}</div>
-            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => onChange({ ...block, tableRows: [...normalizedRows, Array.from({ length: columns }, () => '')], rowMarks: [...rowMarks, ''] })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ வரிசை</button><button type="button" onClick={() => { onChange({ ...block, tableRows: normalizedRows.map(row => [...row, '']), columnWidths: [...widths, Math.floor(100 / (columns + 1))] }); }} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ நெடுவரிசை</button><button type="button" disabled={normalizedRows.length <= 1} onClick={() => onChange({ ...block, tableRows: normalizedRows.slice(0, -1), rowMarks: rowMarks.slice(0, -1) })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">கடைசி வரிசை</button></div>
+            <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse"><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} className={block.bordered === false ? 'border-0 p-1' : 'border border-slate-300 p-1'} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; updateCell(ri, ci, e.target.value); }} className="w-full resize-none overflow-hidden rounded border border-slate-200 bg-white px-2 py-1 text-sm leading-snug outline-none focus:border-blue-400" /></td>)}<td className="w-[82px] p-1"><input value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={e => { const next = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); next[ri] = normalizeHalfMarkInput(e.target.value); onChange({ ...block, rowMarks: next }); }} className="w-full rounded border border-slate-200 px-1.5 py-1 text-center text-xs" /></td></tr>)}</tbody></table></div>
+            <div className="grid grid-cols-2 gap-2">{Array.from({ length: columns }, (_, ci) => <label key={ci} className="text-[10px] text-slate-500">காலம் {ci + 1} (%)<input type="number" min={5} max={95} value={widths[ci] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, index) => widths[index] || Math.floor(100 / columns)); next[ci] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onChange({ ...block, columnWidths: next }); }} className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs" /></label>)}</div>
+            <div className="flex flex-wrap gap-1.5"><button type="button" onClick={() => onChange({ ...block, tableRows: [...normalizedRows, Array.from({ length: columns }, () => '')], rowMarks: [...rowMarks, ''] })} className="rounded-md border px-2 py-1 text-xs font-semibold">+ வரிசை</button><button type="button" onClick={() => { onChange({ ...block, tableRows: normalizedRows.map(row => [...row, '']), columnWidths: [...widths, Math.floor(100 / (columns + 1))] }); }} className="rounded-md border px-2 py-1 text-xs font-semibold">+ நெடுவரிசை</button><button type="button" disabled={normalizedRows.length <= 1} onClick={() => onChange({ ...block, tableRows: normalizedRows.slice(0, -1), rowMarks: rowMarks.slice(0, -1) })} className="rounded-md border px-2 py-1 text-xs font-semibold disabled:opacity-50">கடைசி வரிசை</button></div>
         </div>
     );
 };
@@ -1314,8 +1394,8 @@ const QuestionModeList: React.FC<{ block: any; onChange: (block: any) => void }>
     const items = block.items || [{ id: Math.random().toString(36).slice(2), text: '', marks: '' }];
     return (
         <div className="space-y-2 rounded-xl border border-slate-200 p-3">
-            <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
-            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><input value={entry.text || ''} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, text: e.target.value } : value) })} className="min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-sm" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-2 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="லிஸ்ட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
+            <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
+            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><textarea rows={1} value={entry.text || ''} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, text: e.target.value } : value) }); }} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="லிஸ்ட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
             <button type="button" onClick={() => onChange({ ...block, items: [...items, { id: Math.random().toString(36).slice(2), text: '', marks: '' }] })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ லிஸ்ட் உருப்படி சேர்</button>
         </div>
     );
@@ -1325,9 +1405,9 @@ const QuestionModeSplitList: React.FC<{ block: any; onChange: (block: any) => vo
     const items = block.items || [{ id: Math.random().toString(36).slice(2), left: '', right: '', marks: '' }];
     return (
         <div className="space-y-2 rounded-xl border border-slate-200 p-3">
-            <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
+            <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
             <div className="grid grid-cols-[1fr_1fr_110px] gap-2 text-[10px] font-bold text-slate-500"><span>ஸ்பிளிட் லிஸ்ட்</span><span></span><span>ஒவ்வொரு வரிக்கும் மதிப்பெண்</span></div>
-            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><input value={entry.left || ''} placeholder="இடது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, left: e.target.value } : value) })} className="min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-sm" /><input value={entry.right || ''} placeholder="வலது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, right: e.target.value } : value) })} className="min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-sm" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${index + 1} மதிப்பெண்`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-2 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="ஸ்பிளிட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
+            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><textarea rows={1} value={entry.left || ''} placeholder="இடது உரை" onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, left: e.target.value } : value) }); }} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><textarea rows={1} value={entry.right || ''} placeholder="வலது உரை" onChange={e => { e.target.style.height = 'auto'; e.target.style.height = `${e.target.scrollHeight}px`; onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, right: e.target.value } : value) }); }} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${index + 1} மதிப்பெண்`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="ஸ்பிளிட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
             <button type="button" onClick={() => onChange({ ...block, items: [...items, { id: Math.random().toString(36).slice(2), left: '', right: '', marks: '' }] })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ ஸ்பிளிட் லிஸ்ட் உருப்படி சேர்</button>
         </div>
     );
