@@ -27,13 +27,10 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
     const sanitizedValue = stripLeadingNbspHtml(value || '');
     const { push: pushHistory, syncExternal: syncHistory, undo: undoHistory, redo: redoHistory, canUndo, canRedo } = useUndoRedoHistory(sanitizedValue);
 
-    // Sync external value changes only when not focused to avoid cursor loss
+    // Sync external history changes only when not focused; GrammarHighlightEditor owns DOM sync
     useEffect(() => {
         const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(sanitizedValue, SANITIZE_CONFIG));
         if (ref.current && document.activeElement !== ref.current) {
-            if (ref.current.innerHTML !== cleanHTML) {
-                ref.current.innerHTML = cleanHTML;
-            }
             syncHistory(cleanHTML);
         }
     }, [sanitizedValue, syncHistory]);

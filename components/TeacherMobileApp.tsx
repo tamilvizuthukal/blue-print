@@ -2718,10 +2718,8 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
   };
   useEffect(() => {
     const root = editor.current;
-    // Keep the live caret and content while the user types. Browser HTML
-    // normalization can otherwise trigger a rewrite on every keystroke.
+    // Keep the live caret and content while the user types. GrammarHighlightEditor owns DOM sync.
     if (root && document.activeElement !== root) {
-      if (root.innerHTML !== value) root.innerHTML = value;
       syncHistory(value || '');
     }
   }, [value, syncHistory]);

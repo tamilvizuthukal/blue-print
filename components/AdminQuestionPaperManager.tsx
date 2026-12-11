@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
+import { PDFDocument } from 'pdf-lib';
 import {
-    FileText, Lock, Unlock, Eye, EyeOff, Search, Trash2, User as UserIcon, Calendar, BookOpen, Clock, Share2, X, Plus, UserPlus, Edit2, CheckCircle, RotateCcw, Loader2, ChevronLeft, ChevronRight, Download, Layers3
+    FileText, Lock, Unlock, Eye, EyeOff, Search, Trash2, User as UserIcon, Calendar, BookOpen, Clock, Share2, X, Plus, UserPlus, Edit2, CheckCircle, RotateCcw, Loader2, ChevronLeft, ChevronRight, Download, Layers3, KeyRound
 } from 'lucide-react';
 import { Blueprint, User, ExamTerm, ManagedExam } from '../types';
 import { getBlueprints, getUsers, deleteBlueprint, toggleBlueprintLock, toggleBlueprintHidden, getSharedWithUsers, removeShare, shareBlueprint, resetBlueprintConfirmation, saveBlueprint, getCurrentAcademicYear, getCurriculum, getManagedExams, isBlueprintExamActive } from '../services/db';
 import { getExamSelectionKey } from '../utils/examSelection';
-import { runBulkExportAndMerge, runBulkExamExport, runBulkExamExportAndMerge } from '../services/pdfExportService';
+import { runBulkExportAndMerge, runBulkExamExport, runBulkExamExportAndMerge, generateAnswerKeyPDF } from '../services/pdfExportService';
 
 interface AdminQuestionPaperManagerProps {
     user: User;
@@ -20,14 +21,21 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     const [users, setUsers] = useState<User[]>([]);
     const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
-    const [selectedFilter, setSelectedFilter] = useState<string>('');
+    const [selectedFilter, setSelectedFilter] = useState<string>(() => localStorage.getItem('adminQpSelectedFilter') || '');
     const [selectedShareBp, setSelectedShareBp] = useState<string | null>(null);
     const [userSearchTerm, setUserSearchTerm] = useState('');
     const [sharedUsers, setSharedUsers] = useState<User[]>([]);
     const [loadingShared, setLoadingShared] = useState(false);
     const [resettingBlueprintIds, setResettingBlueprintIds] = useState<Set<string>>(() => new Set());
-    const [currentPage, setCurrentPage] = useState(1);
-    const [pageSize, setPageSize] = useState(5);
+    const [currentPage, setCurrentPage] = useState<number>(() => {
+        const saved = Number(localStorage.getItem('adminQpCurrentPage'));
+        return Number.isFinite(saved) && saved >= 1 ? Math.floor(saved) : 1;
+    });
+    const [pageSize, setPageSize] = useState<number>(() => {
+        const saved = Number(localStorage.getItem('adminQpPageSize'));
+        return Number.isFinite(saved) && saved >= 1 ? Math.floor(saved) : 5;
+    });
+    const prevFilterRef = React.useRef<{ searchTerm: string; selectedFilter: string } | null>(null);
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
         const saved = localStorage.getItem('adminQpViewMode');
@@ -43,8 +51,32 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     }, [viewMode]);
 
     useEffect(() => {
-        setCurrentPage(1);
-    }, [searchTerm, selectedFilter, blueprints.length]);
+        localStorage.setItem('adminQpCurrentPage', String(currentPage));
+    }, [currentPage]);
+
+    useEffect(() => {
+        localStorage.setItem('adminQpPageSize', String(pageSize));
+    }, [pageSize]);
+
+    useEffect(() => {
+        if (selectedFilter) {
+            localStorage.setItem('adminQpSelectedFilter', selectedFilter);
+        }
+    }, [selectedFilter]);
+
+    useEffect(() => {
+        if (!prevFilterRef.current) {
+            prevFilterRef.current = { searchTerm, selectedFilter };
+            return;
+        }
+        const prev = prevFilterRef.current;
+        const searchChanged = prev.searchTerm !== searchTerm;
+        const filterChanged = prev.selectedFilter !== selectedFilter && prev.selectedFilter !== '';
+        prevFilterRef.current = { searchTerm, selectedFilter };
+        if (searchChanged || filterChanged) {
+            setCurrentPage(1);
+        }
+    }, [searchTerm, selectedFilter]);
 
     useEffect(() => {
         const loadSharedUsers = async () => {
@@ -121,6 +153,286 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
 
     const handleBulkExamExportMergeClick = async () => {
         await runBulkExamExportAndMerge(selectedFilter, blueprints);
+    };
+
+    const handleAnswerKeyAll = async () => {
+        if (filteredBlueprints.length === 0) {
+            Swal.fire('No Papers', 'No question papers found in the current view.', 'info');
+            return;
+        }
+
+        const confirmResult = await Swal.fire({
+            title: 'Generate Answer Key All?',
+            text: `This will generate Answer Key PDFs for ${filteredBlueprints.length} question paper(s) and save them into DesignCraft-QP A, B, C set folders.`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonColor: '#d97706',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'Yes, Generate All'
+        });
+
+        if (!confirmResult.isConfirmed) return;
+
+        Swal.fire({
+            title: 'Generating Answer Keys…',
+            text: `0 / ${filteredBlueprints.length} completed`,
+            allowOutsideClick: false,
+            didOpen: () => { Swal.showLoading(); }
+        });
+
+        const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+        const apiUrl = isLocal ? 'http://localhost:5001/api' : `${window.location.origin}/api`;
+        const token = localStorage.getItem('blueprint_token');
+        const curriculumCache = new Map<string, any>();
+
+        const blobToBase64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                const res = String(reader.result || '');
+                resolve(res.includes(',') ? res.split(',')[1] : res);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+        });
+
+        const sanitizePart = (value: unknown) =>
+            String(value ?? '').trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ');
+
+        const resolveSetFolder = (bp: Blueprint) => {
+            const typeName = String(bp.questionPaperTypeName || '').trim();
+            if (/type\s*1\b/i.test(typeName)) return 'A';
+            if (/type\s*2\b/i.test(typeName)) return 'B';
+            if (/type\s*3\b/i.test(typeName)) return 'C';
+            const setStr = String(bp.setId || '').replace(/^SET\s+/i, '').trim().toUpperCase();
+            if (setStr === 'A' || setStr === 'B' || setStr === 'C') return setStr;
+            return 'A';
+        };
+
+        let savedCount = 0;
+        let failedCount = 0;
+        let lastError = '';
+
+        for (let idx = 0; idx < filteredBlueprints.length; idx += 1) {
+            const bp = filteredBlueprints[idx];
+            Swal.update({
+                text: `${idx + 1} / ${filteredBlueprints.length}: ${bp.ownerName || 'Teacher'} (Class ${bp.classLevel} ${bp.subject})`
+            });
+
+            try {
+                const curKey = `${bp.classLevel}|${bp.subject}`;
+                let cur = curriculumCache.get(curKey);
+                if (!cur) {
+                    cur = await getCurriculum(bp.classLevel, bp.subject);
+                    if (cur) curriculumCache.set(curKey, cur);
+                }
+                if (!cur) {
+                    failedCount += 1;
+                    lastError = `Curriculum not found for Class ${bp.classLevel} ${bp.subject}`;
+                    continue;
+                }
+
+                const { blob: pdfBlob } = await generateAnswerKeyPDF(bp, cur, true);
+                const pdfBase64 = await blobToBase64(pdfBlob);
+
+                const teacher = users.find(u => u.id === bp.ownerId);
+                const teacherName = sanitizePart(teacher?.name || bp.ownerName || 'Teacher');
+                const penNumber = sanitizePart(teacher?.pen || 'NoPEN');
+                const classFolder = String(bp.classLevel || '').replace(/^Class\s+/i, '').trim();
+                const subStr = String(bp.subject || '');
+                const subjectFolder = subStr.includes('AT') ? 'Tamil AT' : subStr.includes('BT') ? 'Tamil BT' : sanitizePart(subStr);
+                const typeLabel = sanitizePart(bp.questionPaperTypeName || 'Type');
+                const rawSet = sanitizePart(bp.setId || 'A');
+                const setLabel = /^set\b/i.test(rawSet) ? rawSet : `SET ${rawSet}`;
+                const setFolder = resolveSetFolder(bp);
+                const [filterTerm, filterYear] = (selectedFilter && selectedFilter !== 'all' && selectedFilter.includes('|'))
+                    ? selectedFilter.split('|')
+                    : [bp.examTerm, bp.academicYear || getCurrentAcademicYear()];
+                const examFolder = `${filterTerm} (${filterYear})`;
+
+                const filename = `${[teacherName, penNumber, `Class ${classFolder}`, subjectFolder, typeLabel, setLabel, 'AnswerKey'].filter(Boolean).join('_')}.pdf`;
+
+                const response = await fetch(`${apiUrl}/designcraft-qp/save-answer-key`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    },
+                    body: JSON.stringify({
+                        examFolder,
+                        examTerm: filterTerm,
+                        academicYear: filterYear,
+                        setFolder,
+                        classFolder,
+                        subjectFolder,
+                        filename,
+                        pdfBase64,
+                    }),
+                });
+
+                if (!response.ok) {
+                    const errBody = await response.text().catch(() => '');
+                    lastError = `HTTP ${response.status}: ${errBody}`;
+                    failedCount += 1;
+                } else {
+                    savedCount += 1;
+                }
+            } catch (err) {
+                console.error('Answer Key All item failed:', err);
+                lastError = err instanceof Error ? err.message : String(err);
+                failedCount += 1;
+            }
+        }
+
+        Swal.fire({
+            title: failedCount === 0 ? 'Answer Keys Saved!' : 'Completed with Warnings',
+            text: `${savedCount} Answer Key PDF(s) saved into DesignCraft-QP A, B, C set folders.${failedCount > 0 ? ` (${failedCount} failed${lastError ? `: ${lastError}` : ''})` : ''}`,
+            icon: failedCount === 0 ? 'success' : 'warning',
+        });
+    };
+
+    const handleAnswerKeyOnlyMerge = async () => {
+        if (filteredBlueprints.length === 0) {
+            Swal.fire('No Papers', 'No question papers found in the current view.', 'info');
+            return;
+        }
+
+        const confirmResult = await Swal.fire({
+            title: 'Merge Answer Keys (Duplex Even Pages)?',
+            text: `This will generate Answer Key PDFs for ${filteredBlueprints.length} paper(s), pad any odd-page answer key with an empty page (2, 4, 6...), merge them into one PDF, and save it inside DesignCraft-QP.`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonColor: '#0284c7',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'Yes, Merge Answer Keys',
+        });
+
+        if (!confirmResult.isConfirmed) return;
+
+        Swal.fire({
+            title: 'Merging Answer Keys…',
+            text: `0 / ${filteredBlueprints.length} completed`,
+            allowOutsideClick: false,
+            didOpen: () => { Swal.showLoading(); },
+        });
+
+        const resolveSetOrder = (bp: Blueprint) => {
+            const typeName = String(bp.questionPaperTypeName || '').trim();
+            if (/type\s*1\b/i.test(typeName)) return 'A';
+            if (/type\s*2\b/i.test(typeName)) return 'B';
+            if (/type\s*3\b/i.test(typeName)) return 'C';
+            const setStr = String(bp.setId || '').replace(/^SET\s+/i, '').trim().toUpperCase();
+            return setStr || 'A';
+        };
+
+        const sortedTargets = [...filteredBlueprints].sort((a, b) => {
+            const setCmp = resolveSetOrder(a).localeCompare(resolveSetOrder(b));
+            if (setCmp !== 0) return setCmp;
+            const clsA = a.classLevel === 'SSLC' ? 11 : parseInt(String(a.classLevel), 10) || 0;
+            const clsB = b.classLevel === 'SSLC' ? 11 : parseInt(String(b.classLevel), 10) || 0;
+            if (clsA !== clsB) return clsA - clsB;
+            return String(a.subject || '').localeCompare(String(b.subject || ''));
+        });
+
+        const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+        const apiUrl = isLocal ? 'http://localhost:5001/api' : `${window.location.origin}/api`;
+        const token = localStorage.getItem('blueprint_token');
+        const curriculumCache = new Map<string, any>();
+
+        const uint8ToBase64 = (bytes: Uint8Array) => {
+            let binary = '';
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        };
+
+        try {
+            const mergedPdf = await PDFDocument.create();
+            let mergedCount = 0;
+
+            for (let idx = 0; idx < sortedTargets.length; idx += 1) {
+                const bp = sortedTargets[idx];
+                Swal.update({
+                    text: `${idx + 1} / ${sortedTargets.length}: ${bp.ownerName || 'Teacher'} (Class ${bp.classLevel} ${bp.subject})`,
+                });
+
+                const curKey = `${bp.classLevel}|${bp.subject}`;
+                let cur = curriculumCache.get(curKey);
+                if (!cur) {
+                    cur = await getCurriculum(bp.classLevel, bp.subject);
+                    if (cur) curriculumCache.set(curKey, cur);
+                }
+                if (!cur) continue;
+
+                const { blob: pdfBlob } = await generateAnswerKeyPDF(bp, cur, true);
+                const pdfBytes = await pdfBlob.arrayBuffer();
+                const doc = await PDFDocument.load(pdfBytes);
+                const copiedPages = await mergedPdf.copyPages(doc, doc.getPageIndices());
+                copiedPages.forEach(page => mergedPdf.addPage(page));
+
+                // Pad odd page counts (1, 3, 5...) with an empty page for duplex even pages
+                if (doc.getPageCount() % 2 !== 0) {
+                    const lastPage = copiedPages[copiedPages.length - 1];
+                    const { width, height } = lastPage ? lastPage.getSize() : { width: 595.28, height: 841.89 };
+                    mergedPdf.addPage([width, height]);
+                }
+                mergedCount += 1;
+            }
+
+            if (mergedCount === 0) {
+                Swal.fire('No Answer Keys', 'Could not generate any Answer Key PDFs.', 'warning');
+                return;
+            }
+
+            const mergedBytes = await mergedPdf.save();
+            const firstBp = sortedTargets[0];
+            const [filterTerm, filterYear] = (selectedFilter && selectedFilter !== 'all' && selectedFilter.includes('|'))
+                ? selectedFilter.split('|')
+                : [firstBp.examTerm, firstBp.academicYear || getCurrentAcademicYear()];
+            const examFolder = `${filterTerm} (${filterYear})`;
+            const filename = `All_Answer_Keys_Merged_${filterYear}.pdf`;
+
+            const response = await fetch(`${apiUrl}/designcraft-qp/save-exam-merged-pdf`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({
+                    examFolder,
+                    examTerm: filterTerm,
+                    academicYear: filterYear,
+                    filename,
+                    pdfBase64: uint8ToBase64(mergedBytes),
+                }),
+            });
+
+            // Also trigger browser download
+            const blob = new Blob([mergedBytes], { type: 'application/pdf' });
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = filename;
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
+            URL.revokeObjectURL(url);
+
+            if (!response.ok) {
+                const errText = await response.text().catch(() => '');
+                throw new Error(`Downloaded, but failed to save to DesignCraft-QP folder (${response.status}): ${errText}`);
+            }
+
+            Swal.fire({
+                title: 'Answer Keys Merged!',
+                text: `${mergedCount} Answer Key(s) merged (${mergedPdf.getPageCount()} even pages) and saved in DesignCraft-QP\\${examFolder}\\${filename}`,
+                icon: 'success',
+            });
+        } catch (err) {
+            console.error('Answer Key Only Merge failed:', err);
+            Swal.fire('Merge Failed', err instanceof Error ? err.message : 'Please try again.', 'error');
+        }
     };
 
     const handleBulkConfirmAll = async () => {
@@ -487,6 +799,12 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
 
     const totalPages = Math.max(1, Math.ceil(groupedBlueprints.length / pageSize));
 
+    useEffect(() => {
+        if (!loading && currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [loading, currentPage, totalPages]);
+
     const paginatedGroupedBlueprints = React.useMemo(() => {
         const startIndex = (currentPage - 1) * pageSize;
         return groupedBlueprints.slice(startIndex, startIndex + pageSize);
@@ -627,7 +945,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                             </span>
                         </div>
 
-                        <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-2 sm:gap-2.5">
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 sm:gap-2.5">
                             <button
                                 type="button"
                                 onClick={handleBulkExamExportClick}
@@ -649,6 +967,28 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                 <span className="leading-tight text-center sm:hidden">Print Merge</span>
                                 <span className="hidden sm:inline leading-tight">Bulk Print Merge</span>
                                 <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">PDF</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleAnswerKeyAll}
+                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-amber-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                title="Generate Answer Key PDFs for all papers and save into DesignCraft-QP A, B, C sets"
+                            >
+                                <KeyRound size={16} className="shrink-0 group-hover:rotate-12 transition-transform" />
+                                <span className="leading-tight text-center">Answer Key All</span>
+                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">A·B·C</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleAnswerKeyOnlyMerge}
+                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-sky-600 to-cyan-600 hover:from-sky-700 hover:to-cyan-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-sky-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                title="Merge all Answer Keys (even/duplex pages only) into DesignCraft-QP exam folder"
+                            >
+                                <Layers3 size={16} className="shrink-0 group-hover:scale-105 transition-transform" />
+                                <span className="leading-tight text-center">Answer Key Only Merge</span>
+                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">2·4·6</span>
                             </button>
 
                             <button

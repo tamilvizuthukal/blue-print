@@ -817,7 +817,9 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                 }
                 return i;
             });
-            return { ...prev, items: updatedItems };
+            const nextBlueprint = { ...prev, items: updatedItems };
+            blueprintRef.current = nextBlueprint;
+            return nextBlueprint;
         });
     };
 

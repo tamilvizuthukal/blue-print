@@ -382,11 +382,9 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
     gap: 8px !important;
 }
 .answer-key-content div[style*="display:flex"] > span[style*="flex:1"] {
-    display: flex !important;
-    justify-content: space-between !important;
-    align-items: flex-start !important;
+    display: block !important;
+    text-align: left !important;
     width: 100% !important;
-    gap: 8px !important;
 }
 .rubric-mark {
     font-weight: bold;

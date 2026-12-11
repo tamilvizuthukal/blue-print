@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Swal from 'sweetalert2';
+import { PDFDocument } from 'pdf-lib';
 import { Check, Copy, FileText, Download, FileDown, ChevronLeft, ChevronRight, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { getBlueprints, getQuestionPaperTypes, getUsers, saveBlueprint, getManagedExams, isBlueprintExamActive } from '../services/db';
 import { Blueprint, ManagedExam, QuestionPaperType, User } from '../types';
 import { buildFullQuestionPaperHTML } from './pdfEngine';
-import { buildMeasuredQuestionPaperDocument } from '../questionPaper/questionPaperDocument';
+import { buildMeasuredQuestionPaperDocument, buildQuestionPaperDocument } from '../questionPaper/questionPaperDocument';
 import type { QuestionPaperDocument } from '../questionPaper/questionPaperDocument';
 import { buildQuestionSequence } from '../questionPaper/questionSequence';
 import { buildHeaderMeta, buildIdentity } from '../questionPaper/questionRenderer';
@@ -260,20 +261,25 @@ const AdminQuestionConsolidator = () => {
         ? removeScriptsFromHtml(massViewDocument.html)
         : '', [massViewDocument]);
 
-    const paperCodeStr = useMemo(() => {
-        if (!selectedBlueprint) return '';
-        const subject = selectedBlueprint.subject.includes('BT') ? 'BT' : 'AT';
+    const computePaperCode = (bp: Blueprint) => {
+        const subject = bp.subject.includes('BT') ? 'BT' : 'AT';
         const codeMap: Record<string, string> = {
             '10-AT': 'T-1002', '10-BT': 'T-1012', '9-AT': 'T-902', '9-BT': 'T-912', '8-AT': 'T-802', '8-BT': 'T-812'
         };
-        return codeMap[`${selectedBlueprint.classLevel}-${subject}`] || `T-${selectedBlueprint.classLevel}${subject === 'AT' ? '02' : '12'}`;
-    }, [selectedBlueprint]);
+        return codeMap[`${bp.classLevel}-${subject}`] || `T-${bp.classLevel}${subject === 'AT' ? '02' : '12'}`;
+    };
+
+    const paperCodeStr = useMemo(() => (selectedBlueprint ? computePaperCode(selectedBlueprint) : ''), [selectedBlueprint]);
 
     useEffect(() => {
         if (selectedBlueprint) {
-            setWorkingText(buildFullQuestionPaperHTML(selectedBlueprint, selectedPaperType, paperCodeStr));
+            const blueprintWithLayout = {
+                ...selectedBlueprint,
+                questionPaperLayout,
+            };
+            setWorkingText(buildFullQuestionPaperHTML(blueprintWithLayout, selectedPaperType, paperCodeStr));
         }
-    }, [selectedBlueprint, selectedPaperType, paperCodeStr]);
+    }, [selectedBlueprint, selectedPaperType, paperCodeStr, questionPaperLayout]);
 
     const extractPlainTextFromPaperHtml = (html: string, includeHeader: boolean) => {
         const temp = document.createElement('div');
@@ -317,13 +323,26 @@ const AdminQuestionConsolidator = () => {
             const isSectionOrEnd = element.classList.contains('pdf-section-header') || element.classList.contains('last-page-decoration');
             const isQuestionText = element.tagName === 'DIV' && element.style.flexGrow === '1' && element.style.textAlign === 'justify';
             const inQuestionText = insideQuestionText || isQuestionText;
-            const isParagraphBreak = inQuestionText && (element.tagName === 'P' || element.tagName === 'DIV');
+            const isParagraphBreak = inQuestionText && !element.closest('td, th') && (element.tagName === 'P' || element.tagName === 'DIV');
             const isQuestion = element.classList.contains('pdf-question-block') || (element.tagName === 'DIV' && element.style.display === 'flex' && element.querySelector(':scope > div[style*="width"]'));
             const isTableRow = element.tagName === 'TR';
-            const needsNewline = isNoteItem || isNotesTitle || isCoverBlock || isSectionOrEnd || isQuestion || isTableRow || isParagraphBreak;
+            const isListOrItem = element.tagName === 'UL' || element.tagName === 'OL' || element.tagName === 'LI';
+            const needsNewline = isNoteItem || isNotesTitle || isCoverBlock || isSectionOrEnd || isQuestion || isTableRow || isParagraphBreak || isListOrItem;
 
             if (needsNewline) parts.push('\n');
             else if (element.tagName === 'DIV' || /^H[1-6]$/.test(element.tagName) || element.tagName === 'P') parts.push(' ');
+
+            if (element.tagName === 'LI') {
+                const parentTag = element.parentElement?.tagName;
+                if (parentTag === 'OL') {
+                    const liSiblings = Array.from(element.parentElement?.children || []).filter(c => c.tagName === 'LI');
+                    const liIndex = liSiblings.indexOf(element);
+                    parts.push(`${liIndex >= 0 ? liIndex + 1 : 1}. `);
+                } else {
+                    parts.push('• ');
+                }
+            }
+
             element.childNodes.forEach(child => collectText(child, inQuestionText));
             if (element.tagName === 'TD' || element.tagName === 'TH') parts.push('\t');
             if (needsNewline) parts.push('\n');
@@ -332,9 +351,10 @@ const AdminQuestionConsolidator = () => {
         temp.childNodes.forEach(child => collectText(child, false));
         const normalizedLines = parts.join('')
             .replace(/\u00a0/g, ' ')
-            .replace(/\t+/g, '    ')
             .replace(/ {2,}/g, ' ')
-            .replace(/◆\s*/g, '◆ ')
+            .replace(/\t+/g, '    ')
+            .replace(/([^\n])\s*([◆•])\s*/g, '$1\n$2 ')
+            .replace(/([◆•])\s*/g, '$1 ')
             .split(/\r?\n/)
             .map(line => line.trim())
             .filter(Boolean);
@@ -356,28 +376,436 @@ const AdminQuestionConsolidator = () => {
     };
 
     const handleCopy = async () => {
-        const text = extractPlainTextFromPaperHtml(workingText, false);
+        if (!selectedBlueprint) return;
+        const paperDoc = massViewDocument || buildQuestionPaperDocument({
+            blueprint: { ...selectedBlueprint, questionPaperLayout },
+            paperType: selectedPaperType,
+            layout: questionPaperLayout,
+            screenPreview: false,
+            standalone: false,
+        });
+        const text = extractPlainTextFromQuestionPaperDoc(paperDoc, false);
         await navigator.clipboard.writeText(text);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     };
 
-    const handleDownloadText = () => {
-        if (!selectedBlueprint || !workingText) return;
-        const text = extractPlainTextFromPaperHtml(workingText, true);
-        const teacher = users.find(u => u.id === selectedBlueprint.ownerId);
+    const extractPlainTextFromQuestionPaperDoc = (paperDoc: QuestionPaperDocument, includeHeader: boolean): string => {
+        const lines: string[] = [];
+
+        const htmlToLines = (html: string): string[] => {
+            const root = document.createElement('div');
+            root.innerHTML = html;
+            const out: string[] = [];
+
+            const extractInline = (node: Node): string => {
+                if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+                if (node.nodeType !== Node.ELEMENT_NODE) return '';
+                const el = node as HTMLElement;
+                if (el.tagName === 'BR') return '\n';
+                let s = '';
+                el.childNodes.forEach(c => { s += extractInline(c); });
+                return s;
+            };
+
+            const walk = (node: Node) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    const t = (node.textContent || '').replace(/\u00a0/g, ' ').trim();
+                    if (t) out.push(t);
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+                const el = node as HTMLElement;
+                const cls = el.classList;
+
+                // Notes items
+                if (cls.contains('qp-notes__item')) {
+                    const txt = extractInline(el).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (txt) out.push(`◆ ${txt}`);
+                    return;
+                }
+
+                // Structured MCQ (1 per line or 2 per line)
+                if (cls.contains('qp-structured-mcq')) {
+                    const optEls = Array.from(el.querySelectorAll('.qp-structured-mcq__option'));
+                    const opts = optEls.map(optEl => {
+                        const label = optEl.querySelector('.qp-option-label')?.textContent?.trim() || '';
+                        const spans = Array.from(optEl.children).filter(c => !c.classList.contains('qp-option-label'));
+                        const body = spans.map(s => extractInline(s)).join(' ').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                        return body ? `${label} ${body}`.trim() : label;
+                    }).filter(Boolean);
+
+                    if (cls.contains('qp-structured-mcq--single')) {
+                        opts.forEach(o => out.push(o));
+                    } else {
+                        for (let i = 0; i < opts.length; i += 2) {
+                            out.push(opts[i + 1] ? `${opts[i]}    ${opts[i + 1]}` : opts[i]);
+                        }
+                    }
+                    return;
+                }
+
+                // Parsed MCQ 2-column table or stacked
+                if (cls.contains('qp-mcq-table')) {
+                    el.querySelectorAll('tr').forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => {
+                            const label = td.querySelector('.qp-option-label')?.textContent?.trim() || '';
+                            const textEl = td.querySelector('.qp-mcq-cell__text');
+                            const body = textEl ? extractInline(textEl).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : extractInline(td).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                            return textEl ? `${label} ${body}`.trim() : body;
+                        }).filter(Boolean);
+                        if (cells.length) out.push(cells.join('    '));
+                    });
+                    return;
+                }
+                if (cls.contains('qp-mcq-stacked')) {
+                    el.querySelectorAll('.qp-mcq-stacked__row').forEach(row => {
+                        const label = row.querySelector('.qp-option-label')?.textContent?.trim() || '';
+                        const textEl = row.querySelector('.qp-mcq-stacked__text');
+                        const body = textEl ? extractInline(textEl).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : extractInline(row).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                        if (label || body) out.push(textEl ? `${label} ${body}`.trim() : body);
+                    });
+                    return;
+                }
+
+                // Assertion / Reason grid
+                if (cls.contains('qp-assertion-grid')) {
+                    const labels = Array.from(el.querySelectorAll('.qp-assertion-label'));
+                    const texts = Array.from(el.querySelectorAll('.qp-assertion-text'));
+                    labels.forEach((lbl, i) => {
+                        const lTxt = lbl.textContent?.trim() || '';
+                        const tTxt = texts[i] ? extractInline(texts[i]).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : '';
+                        if (lTxt || tTxt) out.push(`${lTxt} : ${tTxt}`.trim());
+                    });
+                    return;
+                }
+
+                // Match pairs
+                if (cls.contains('qp-structured-match')) {
+                    const cols = Array.from(el.querySelectorAll('.qp-structured-match__column'));
+                    const leftRows = cols[0] ? Array.from(cols[0].querySelectorAll('.qp-structured-match__row')).map(r => extractInline(r).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()) : [];
+                    const rightRows = cols[1] ? Array.from(cols[1].querySelectorAll('.qp-structured-match__row')).map(r => extractInline(r).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()) : [];
+                    const maxLen = Math.max(leftRows.length, rightRows.length);
+                    for (let i = 0; i < maxLen; i += 1) {
+                        const l = leftRows[i] || '';
+                        const r = rightRows[i] || '';
+                        if (l || r) out.push(r ? `${l}    ${r}`.trim() : l);
+                    }
+                    return;
+                }
+
+                // Word Sun SVG
+                if (el.tagName.toLowerCase() === 'svg' && cls.contains('qp-structured-sun')) {
+                    const texts = Array.from(el.querySelectorAll('text')).map(t =>
+                        Array.from(t.querySelectorAll('tspan')).map(ts => ts.textContent || '').join(' ').replace(/\s+/g, ' ').trim() || (t.textContent || '').trim()
+                    ).filter(Boolean);
+                    texts.forEach(t => out.push(t));
+                    return;
+                }
+
+                // Tables (profile table or authored tables)
+                if (el.tagName === 'TABLE') {
+                    el.querySelectorAll('tr').forEach(tr => {
+                        const cells = Array.from(tr.children).map(cell =>
+                            extractInline(cell).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+                        ).filter(Boolean);
+                        if (cells.length) out.push(cells.join('    '));
+                    });
+                    return;
+                }
+
+                // Lists
+                if (el.tagName === 'UL' || el.tagName === 'OL') {
+                    const lis = Array.from(el.children).filter(c => c.tagName === 'LI');
+                    lis.forEach((li, idx) => {
+                        const prefix = el.tagName === 'OL' ? `${idx + 1}. ` : '• ';
+                        const txt = extractInline(li).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                        if (txt) out.push(`${prefix}${txt}`);
+                    });
+                    return;
+                }
+
+                // Choice option row (அ) ... / ஆ) ...)
+                if (cls.contains('qp-q__choice')) {
+                    const label = el.querySelector('.qp-option-label')?.textContent?.trim() || '';
+                    const textBody = el.querySelector('.qp-q__choice-text');
+                    if (textBody) {
+                        const innerLines = htmlToLines(textBody.innerHTML);
+                        if (innerLines.length > 0) {
+                            out.push(`${label} ${innerLines[0]}`.trim());
+                            innerLines.slice(1).forEach(l => out.push(l));
+                        } else if (label) {
+                            out.push(label);
+                        }
+                        return;
+                    }
+                }
+
+                // Generic block elements
+                if (el.tagName === 'P' || el.tagName === 'DIV' || el.tagName === 'SECTION' || el.tagName === 'LI' || /^H[1-6]$/.test(el.tagName)) {
+                    const hasBlockChildren = Array.from(el.children).some(c =>
+                        ['DIV', 'P', 'TABLE', 'UL', 'OL', 'SECTION', 'SVG', 'BR'].includes(c.tagName) || c.tagName.toLowerCase() === 'svg'
+                    );
+                    if (!hasBlockChildren) {
+                        const txt = extractInline(el).replace(/\u00a0/g, ' ').replace(/\r?\n/g, '\n');
+                        txt.split('\n').map(l => l.replace(/ {2,}/g, ' ').trim()).filter(Boolean).forEach(l => out.push(l));
+                        return;
+                    }
+                }
+
+                el.childNodes.forEach(walk);
+            };
+
+            root.childNodes.forEach(walk);
+            return out
+                .map(line => line.replace(/\u00a0/g, ' ').replace(/([^\n])\s*([◆•])\s*/g, '$1\n$2 ').trim())
+                .filter(Boolean);
+        };
+
+        for (const block of paperDoc.blocks) {
+            if (!includeHeader && (block.kind === 'header' || block.kind === 'notes')) continue;
+
+            if (block.kind === 'header') {
+                const headerEl = document.createElement('div');
+                headerEl.innerHTML = block.html;
+                const badges = Array.from(headerEl.querySelectorAll('.qp-header__badge')).map(b => b.textContent?.trim()).filter(Boolean);
+                if (badges.length) lines.push(badges.join(' '));
+                ['.qp-header__board', '.qp-header__exam', '.qp-header__subject-ta', '.qp-header__subject-en'].forEach(sel => {
+                    const t = headerEl.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim();
+                    if (t) lines.push(t);
+                });
+                headerEl.querySelectorAll('.qp-header__meta-col > div').forEach(metaLine => {
+                    const t = metaLine.textContent?.replace(/\s+/g, ' ').trim();
+                    if (t) lines.push(t);
+                });
+                continue;
+            }
+
+            if (block.kind === 'section') {
+                const secEl = document.createElement('div');
+                secEl.innerHTML = block.html;
+                const roman = secEl.querySelector('.qp-section__roman')?.textContent?.trim() || '';
+                const title = secEl.querySelector('.qp-section__title')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+                const total = secEl.querySelector('.qp-section__total')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+                if (roman || title) lines.push(`${roman} ${title}`.trim());
+                if (total) lines.push(total);
+                continue;
+            }
+
+            if (block.kind === 'question') {
+                const qHtml = block.fragments.map(f => f.html).join('') || block.html;
+                const qEl = document.createElement('div');
+                qEl.innerHTML = qHtml;
+                const numEl = qEl.querySelector('.qp-q__num');
+                const qNum = numEl?.textContent?.trim() || '';
+                if (numEl) numEl.remove();
+                const qLines = htmlToLines(qEl.innerHTML);
+                if (qLines.length > 0) {
+                    lines.push(qNum ? `${qNum} ${qLines[0]}` : qLines[0]);
+                    qLines.slice(1).forEach(l => lines.push(l));
+                } else if (qNum) {
+                    lines.push(qNum);
+                }
+                continue;
+            }
+
+            const blockLines = htmlToLines(block.html);
+            blockLines.forEach(l => lines.push(l));
+        }
+
+        return lines.join('\n').trim();
+    };
+
+    const buildTextExportPayload = (bp: Blueprint) => {
+        const paperType = paperTypes.find(t => t.id === bp.questionPaperTypeId);
+        const bpWithLayout = bp.id === selectedBlueprintId
+            ? { ...bp, questionPaperLayout }
+            : bp;
+        const paperDoc = buildQuestionPaperDocument({
+            blueprint: bpWithLayout,
+            paperType,
+            layout: (bpWithLayout as any).questionPaperLayout,
+            screenPreview: false,
+            standalone: false,
+        });
+        const text = extractPlainTextFromQuestionPaperDoc(paperDoc, true);
+        const teacher = users.find(u => u.id === bp.ownerId);
         const sanitizePart = (value: unknown) =>
             String(value ?? '').trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ');
 
-        const teacherName = sanitizePart(teacher?.name || selectedBlueprint.ownerName || 'Teacher');
+        const teacherName = sanitizePart(teacher?.name || bp.ownerName || 'Teacher');
         const penNumber = sanitizePart(teacher?.pen || 'NoPEN');
-        const classLabel = sanitizePart(`Class ${selectedBlueprint.classLevel}`);
-        const subjectLabel = sanitizePart(selectedBlueprint.subject);
-        const typeLabel = sanitizePart(selectedBlueprint.questionPaperTypeName || selectedPaperType?.name || 'Type');
-        const rawSet = sanitizePart(selectedBlueprint.setId || 'A');
+        const classLabel = sanitizePart(`Class ${bp.classLevel}`);
+        const subjectLabel = sanitizePart(bp.subject);
+        const typeLabel = sanitizePart(bp.questionPaperTypeName || paperType?.name || 'Type');
+        const rawSet = sanitizePart(bp.setId || 'A');
         const setLabel = /^set\b/i.test(rawSet) ? rawSet : `SET ${rawSet}`;
-
         const filename = `${[teacherName, penNumber, classLabel, subjectLabel, typeLabel, setLabel].filter(Boolean).join('_')}.txt`;
+        return { filename, text };
+    };
+
+    const saveQuestionTxtToDesignCraft = async (filename: string, content: string) => {
+        const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+        const apiUrl = isLocal ? 'http://localhost:5001/api' : `${window.location.origin}/api`;
+        const token = localStorage.getItem('blueprint_token');
+        const response = await fetch(`${apiUrl}/designcraft-qp/save-question-txt`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ filename, content }),
+        });
+        return response.ok;
+    };
+
+    const [isDownloadingAllTxt, setIsDownloadingAllTxt] = useState(false);
+    const [isDownloadingAllPdf, setIsDownloadingAllPdf] = useState(false);
+
+    const handleDownloadAllPdf = async () => {
+        if (examFilteredBlueprints.length === 0) return;
+        setIsDownloadingAllPdf(true);
+        Swal.fire({
+            title: 'Generating & Merging PDFs…',
+            text: `0 / ${examFilteredBlueprints.length} completed`,
+            allowOutsideClick: false,
+            didOpen: () => Swal.showLoading(),
+        });
+
+        try {
+            const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+            const apiUrl = isLocal ? 'http://localhost:5001/api' : `${window.location.origin}/api`;
+            const token = localStorage.getItem('blueprint_token');
+            const mergedPdf = await PDFDocument.create();
+            let mergedCount = 0;
+
+            for (let idx = 0; idx < examFilteredBlueprints.length; idx += 1) {
+                const bp = examFilteredBlueprints[idx];
+                Swal.update({
+                    text: `${idx + 1} / ${examFilteredBlueprints.length}: ${bp.ownerName || 'Teacher'} (Class ${bp.classLevel} ${bp.subject})`,
+                });
+
+                const pt = paperTypes.find(t => t.id === bp.questionPaperTypeId);
+                const layoutForBp = bp.id === selectedBlueprintId
+                    ? questionPaperLayout
+                    : { ...normalizeQuestionPaperLayout((bp as any).questionPaperLayout), pageSize: 'A4' as const, orientation: 'portrait' as const };
+
+                const paperDocument = await buildMeasuredQuestionPaperDocument({
+                    blueprint: bp,
+                    paperType: pt,
+                    layout: layoutForBp,
+                    screenPreview: false,
+                    standalone: true,
+                });
+
+                const response = await fetch(`${apiUrl}/generate-pdf`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    },
+                    body: JSON.stringify({
+                        html: removeScriptsFromHtml(paperDocument.html),
+                        orientation: 'portrait',
+                        canonicalPaper: true,
+                        filename: `QuestionPaper_${bp.classLevel}_${bp.subject}_${bp.setId || 'A'}.pdf`,
+                    }),
+                });
+                if (!response.ok) {
+                    const errText = await response.text().catch(() => '');
+                    throw new Error(`PDF export failed for Class ${bp.classLevel} ${bp.subject} (${response.status}): ${errText}`);
+                }
+                const pdfBytes = await response.arrayBuffer();
+                const doc = await PDFDocument.load(pdfBytes);
+                const copiedPages = await mergedPdf.copyPages(doc, doc.getPageIndices());
+                copiedPages.forEach(page => mergedPdf.addPage(page));
+
+                // Pad odd page counts (1, 3, 5, 7...) with one blank page for duplex even pages (2, 4, 6, 8...)
+                if (doc.getPageCount() % 2 !== 0) {
+                    const lastPage = copiedPages[copiedPages.length - 1];
+                    const { width, height } = lastPage ? lastPage.getSize() : { width: 595.28, height: 841.89 };
+                    mergedPdf.addPage([width, height]);
+                }
+                mergedCount += 1;
+            }
+
+            const mergedBytes = await mergedPdf.save();
+            const blob = new Blob([mergedBytes], { type: 'application/pdf' });
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = `QuestionPapers_Merged_Duplex_${selectedExamKey.replace(/[^\w\-]+/g, '_') || 'All'}.pdf`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
+            URL.revokeObjectURL(url);
+
+            Swal.fire({
+                title: 'Merged PDF Ready!',
+                text: `${mergedCount} question paper(s) merged in even-page duplex format (${mergedPdf.getPageCount()} total pages).`,
+                icon: 'success',
+                timer: 2600,
+                showConfirmButton: false,
+            });
+        } catch (error) {
+            console.error('Download PDF All failed:', error);
+            Swal.fire('PDF Merge Failed', error instanceof Error ? error.message : 'Please try again.', 'error');
+        } finally {
+            setIsDownloadingAllPdf(false);
+        }
+    };
+
+    const handleDownloadAllText = async () => {
+        if (examFilteredBlueprints.length === 0) return;
+        setIsDownloadingAllTxt(true);
+        let savedCount = 0;
+        let failedCount = 0;
+        try {
+            for (const bp of examFilteredBlueprints) {
+                try {
+                    const { filename, text } = buildTextExportPayload(bp);
+                    const ok = await saveQuestionTxtToDesignCraft(filename, text);
+                    if (ok) savedCount += 1;
+                    else failedCount += 1;
+                } catch {
+                    failedCount += 1;
+                }
+            }
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: failedCount === 0 ? 'success' : 'warning',
+                title: `${savedCount} / ${examFilteredBlueprints.length} டெக்ஸ்ட் கோப்புகள் DesignCraft-QP\\question txt-ல் சேமிக்கப்பட்டது`,
+                timer: 2600,
+                showConfirmButton: false,
+            });
+        } finally {
+            setIsDownloadingAllTxt(false);
+        }
+    };
+
+    const handleDownloadText = async () => {
+        if (!selectedBlueprint) return;
+        const { filename, text } = buildTextExportPayload(selectedBlueprint);
+
+        try {
+            const ok = await saveQuestionTxtToDesignCraft(filename, text);
+            if (ok) {
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'success',
+                    title: `சேமிக்கப்பட்டது: ${filename}`,
+                    timer: 1800,
+                    showConfirmButton: false,
+                });
+                return;
+            }
+        } catch (err) {
+            console.warn('Could not save text file to DesignCraft-QP/question txt:', err);
+        }
+
+        // Fallback to browser download only if server save is unavailable
         const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -874,31 +1302,53 @@ const AdminQuestionConsolidator = () => {
                         <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
                             Select Question Paper
                         </label>
-                        <select
-                            value={selectedBlueprintId}
-                            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelectedBlueprintId(e.target.value)}
-                            className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm truncate"
-                        >
-                            <option value="">Select Exam to Load...</option>
-                            {examFilteredBlueprints.map(bp => {
-                                const allOwners = (bp as any).allOwners || [bp.ownerId];
-                                const assignedTeachers = users.filter(u => allOwners.includes(u.id) && u.role !== 'ADMIN');
-                                const teacherNames = assignedTeachers.map(u => u.name).join(', ');
-                                const paperType = paperTypes.find(pt => pt.id === bp.questionPaperTypeId);
-                                const paperTypeName = paperType ? paperType.name : bp.questionPaperTypeName || 'Unknown Type';
-                                const displaySet = (() => {
-                                    const s = bp.setId || 'A';
-                                    if (s.startsWith('SET')) return s;
-                                    if (s === 'GENERAL') return 'GENERAL SET';
-                                    return `SET ${s}`;
-                                })();
-                                return (
-                                    <option key={bp.id} value={bp.id}>
-                                        Class {bp.classLevel} · {bp.subject} · {displaySet} · {paperTypeName} ({assignedTeachers.length}) ({teacherNames || 'Unknown'})
-                                    </option>
-                                );
-                            })}
-                        </select>
+                        <div className="flex items-center gap-2 min-w-0">
+                            <select
+                                value={selectedBlueprintId}
+                                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelectedBlueprintId(e.target.value)}
+                                className="flex-1 min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm truncate"
+                            >
+                                <option value="">Select Exam to Load...</option>
+                                {examFilteredBlueprints.map(bp => {
+                                    const allOwners = (bp as any).allOwners || [bp.ownerId];
+                                    const assignedTeachers = users.filter(u => allOwners.includes(u.id) && u.role !== 'ADMIN');
+                                    const teacherNames = assignedTeachers.map(u => u.name).join(', ');
+                                    const paperType = paperTypes.find(pt => pt.id === bp.questionPaperTypeId);
+                                    const paperTypeName = paperType ? paperType.name : bp.questionPaperTypeName || 'Unknown Type';
+                                    const displaySet = (() => {
+                                        const s = bp.setId || 'A';
+                                        if (s.startsWith('SET')) return s;
+                                        if (s === 'GENERAL') return 'GENERAL SET';
+                                        return `SET ${s}`;
+                                    })();
+                                    return (
+                                        <option key={bp.id} value={bp.id}>
+                                            Class {bp.classLevel} · {bp.subject} · {displaySet} · {paperTypeName} ({assignedTeachers.length}) ({teacherNames || 'Unknown'})
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                            <button
+                                type="button"
+                                onClick={handleDownloadAllText}
+                                disabled={examFilteredBlueprints.length === 0 || isDownloadingAllTxt || isDownloadingAllPdf}
+                                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-emerald-700 hover:to-teal-700 transition-all shadow-sm disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                                title="Download all question papers in this exam as .txt into DesignCraft-QP/question txt"
+                            >
+                                <Download size={15} className="shrink-0" />
+                                <span>{isDownloadingAllTxt ? 'Saving…' : `Download All (${examFilteredBlueprints.length})`}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleDownloadAllPdf}
+                                disabled={examFilteredBlueprints.length === 0 || isDownloadingAllPdf || isDownloadingAllTxt}
+                                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-gradient-to-r from-rose-600 to-pink-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-rose-700 hover:to-pink-700 transition-all shadow-sm disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                                title="Merge all question papers in this exam into a single duplex-ready PDF (even pages per paper)"
+                            >
+                                <FileDown size={15} className="shrink-0" />
+                                <span>{isDownloadingAllPdf ? 'Merging…' : `Download PDF All (${examFilteredBlueprints.length})`}</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>

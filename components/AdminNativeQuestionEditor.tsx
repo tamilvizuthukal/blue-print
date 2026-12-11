@@ -311,7 +311,6 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
   useEffect(() => {
     const root = editor.current;
     if (root && document.activeElement !== root) {
-      if (root.innerHTML !== value) root.innerHTML = value;
       syncHistory(value || '');
     }
   }, [value, syncHistory]);

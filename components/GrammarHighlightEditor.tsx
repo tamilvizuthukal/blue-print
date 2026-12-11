@@ -189,6 +189,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   const isCheckingSpelling = useRef(false);
   const spellingTimeout = useRef<NodeJS.Timeout | null>(null);
+  const isComposingRef = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -406,7 +407,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     }
 
     const run = () => {
-      if (!editorRef.current) return;
+      if (!editorRef.current || isComposingRef.current) return;
 
       const isFocused = document.activeElement === editorRef.current;
       const caretOffset = isFocused ? getCaretCharacterOffsetWithin(editorRef.current) : 0;
@@ -654,7 +655,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   // Update editor when value changes externally (and not focused)
   useEffect(() => {
-    if (editorRef.current && document.activeElement !== editorRef.current) {
+    if (editorRef.current && document.activeElement !== editorRef.current && !isComposingRef.current) {
       const cleanInput = stripLeadingNbspHtml(DOMPurify.sanitize(stripLeadingNbspHtml(value || ''), {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
         ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
@@ -662,8 +663,14 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = cleanInput;
       const rawText = getRawTextFromElement(tempDiv);
-      
-      editorRef.current.innerHTML = cleanInput;
+      const currentRawText = getRawTextFromElement(editorRef.current);
+
+      if (
+        normalizeHtmlForComparison(editorRef.current.innerHTML) !== normalizeHtmlForComparison(cleanInput) ||
+        currentRawText !== rawText
+      ) {
+        editorRef.current.innerHTML = cleanInput;
+      }
       triggerSpellingCheck(rawText);
       triggerHighlight(rawText, misspelled, true);
     }
@@ -671,18 +678,20 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   // Re-run highlight when misspelled words update
   useEffect(() => {
-    if (!editorRef.current) return;
+    if (!editorRef.current || isComposingRef.current) return;
     const rawText = getRawTextFromElement(editorRef.current);
     if (!rawText.trim()) return;
-    triggerHighlight(rawText, misspelled, true);
+    const isFocused = document.activeElement === editorRef.current;
+    triggerHighlight(rawText, misspelled, !isFocused);
   }, [misspelled]);
 
   // Re-run highlight when custom rules or system words update
   useEffect(() => {
-    if (!editorRef.current) return;
+    if (!editorRef.current || isComposingRef.current) return;
     const rawText = getRawTextFromElement(editorRef.current);
     if (!rawText.trim()) return;
-    triggerHighlight(rawText, misspelled, true);
+    const isFocused = document.activeElement === editorRef.current;
+    triggerHighlight(rawText, misspelled, !isFocused);
   }, [customSandhiRules, correctGrammarWords, alertWords, skippedGrammarWords]);
 
   // Close tooltip when clicking outside
@@ -709,8 +718,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     };
   }, [tooltip.visible]);
 
-  const handleInput = () => {
+  const handleInput = (isComposingEvent = false) => {
     if (!editorRef.current) return;
+    if (isComposingRef.current || isComposingEvent) return;
     const rawHTML = editorRef.current.innerHTML;
     const rawText = getRawTextFromElement(editorRef.current);
     
@@ -996,12 +1006,24 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         {...restProps}
         ref={editorRef}
         contentEditable={!disabled}
+        onCompositionStart={(e) => {
+          isComposingRef.current = true;
+          if (highlightTimeout.current) clearTimeout(highlightTimeout.current);
+          if (restProps.onCompositionStart) restProps.onCompositionStart(e as any);
+        }}
+        onCompositionEnd={(e) => {
+          isComposingRef.current = false;
+          handleInput(false);
+          if (restProps.onCompositionEnd) restProps.onCompositionEnd(e as any);
+        }}
         onInput={(e) => {
-          handleInput();
+          const nativeComposing = Boolean((e.nativeEvent as any)?.isComposing);
+          handleInput(nativeComposing);
           if (restProps.onInput) restProps.onInput(e as any);
         }}
         onBlur={(e) => {
-          handleInput();
+          isComposingRef.current = false;
+          handleInput(false);
           if (restProps.onBlur) restProps.onBlur(e as any);
         }}
         onPaste={(e) => {
@@ -1018,9 +1040,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           if (restProps.onClick) restProps.onClick(e);
         }}
         onKeyDown={(e) => {
-          if (e.key === ' ' || e.key === 'Enter' || e.key === '.' || e.key === '?' || e.key === '!') {
+          if (!isComposingRef.current && !(e.nativeEvent as any)?.isComposing && (e.key === ' ' || e.key === 'Enter' || e.key === '.' || e.key === '?' || e.key === '!')) {
             setTimeout(() => {
-              if (editorRef.current) {
+              if (editorRef.current && !isComposingRef.current) {
                 const textAfter = getRawTextFromElement(editorRef.current);
                 // Memory management: only run immediate highlight on space/punctuation if text is small (< 3000 chars)
                 const isSmall = textAfter.length < 3000;

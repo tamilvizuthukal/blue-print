@@ -22,7 +22,14 @@ export const applyMixedFonts = (text: string): string => {
         if (part.startsWith('<') && part.endsWith('>')) {
             return part;
         }
-        return part.replace(/([a-zA-Z0-9\-\:\(\)\.\,\|\[\]\+\=\/]+)/g, '<span style="font-family: \'Times New Roman\', serif;">$1</span>');
+        return part
+            .split(/(&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z][\w-]*);)/g)
+            .map(seg => {
+                if (!seg) return seg;
+                if (/^&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z][\w-]*);$/.test(seg)) return seg;
+                return seg.replace(/([a-zA-Z0-9\-\:\(\)\.\,\|\[\]\+\=\/]+)/g, '<span style="font-family: \'Times New Roman\', serif;">$1</span>');
+            })
+            .join('');
     }).join('');
 };
 
@@ -223,8 +230,9 @@ export const generateNotesBox = () => {
         <div style="margin-left: 10px;">
             <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>முதல் 15 நிமிடம் சிந்தனை நேரமாகும்.</span></div>
             <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>வினாக்களை வாசித்து விடைகளை வரிசைப்படுத்த இந்த நேரத்தைப் பயன்படுத்தலாம்.</span></div>
-            <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>வினாக்களையும் குறிப்புகளையும் நன்கு வாசித்துப் புரிந்து விடையளிக்கவும்.</span></div>
-            <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>விடையளிக்கும்போது மதிப்பெண், நேரம் போன்றவற்றை கவனித்துச் செயல்படவும்.</span></div>
+            <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>வினாக்களையும் குறிப்புகளையும் நன்கு வாசித்துப் புரிந்துகொண்டு அனைத்து வினாக்களுக்கும் விடையளிக்கவும்.</span></div>
+            <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>அ, ஆ என்று கொடுக்கப்பட்டுள்ள வினாக்களுள் ஏதேனும் ஒன்றிற்கு மட்டும் விடையளிக்கவும்.</span></div>
+            <div style="display: flex; gap: 8px; margin-bottom: 4px;"><span>◆</span><span>விடையளிக்கும்போது மதிப்பெண், நேரம் போன்றவற்றைக் கவனித்துச் செயல்படவும்.</span></div>
         </div>
     </div>`;
 };
@@ -244,6 +252,74 @@ export const generateSectionHeader = (roman: string, titlePart: string, marksRat
     </div>`;
 };
 
+const escapeHtml = (text: string): string =>
+    String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+const MCQ_LABELS = ['அ', 'ஆ', 'இ', 'ஈ', 'உ', 'ஊ', 'எ', 'ஏ', 'ஐ', 'ஒ', 'ஓ', 'ஔ'];
+
+const renderOptionsGridOrList = (
+    stemHtml: string,
+    markers: string[],
+    optionsHtml: string[],
+    optionsPerLine?: 1 | 2
+): string => {
+    let isLong = optionsPerLine === 1;
+    if (optionsPerLine === undefined) {
+        const font = 'TAU-Paalai';
+        const size = '14pt';
+        const limit = 304; // 50% width in pixels approx
+        optionsHtml.forEach((opt) => {
+            const plainOpt = opt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            if (measureTextWidth(plainOpt, font, size) > limit) isLong = true;
+        });
+    }
+
+    const stemCleaned = stemHtml.replace(/<p\b[^>]*>/gi, '<p style="margin: 0; padding: 0;">');
+
+    if (isLong) {
+        return `
+        <div style="margin-bottom: 4px;">${stemCleaned}</div>
+        <div style="margin-top: 0; font-family: 'TAU-Paalai', serif; line-height: 1.8;">
+          ${optionsHtml.map((opt, i) => `
+            <div style="padding: 2px 0; text-align: left; display: flex; align-items: flex-start;">
+              <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[i] || `${i + 1})`} </span>
+              <span style="flex-grow: 1;">${opt}</span>
+            </div>
+          `).join('')}
+        </div>`;
+    }
+
+    const rows: string[] = [];
+    for (let i = 0; i < optionsHtml.length; i += 2) {
+        const leftOpt = optionsHtml[i] ?? '';
+        const rightOpt = optionsHtml[i + 1];
+        const leftCell = `
+            <td style="width: 50%; border: none !important; padding: 2px 0; text-align: left; vertical-align: top;">
+              <div style="display: flex; align-items: flex-start;">
+                <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[i] || `${i + 1})`} </span>
+                <span style="flex-grow: 1;">${leftOpt}</span>
+              </div>
+            </td>`;
+        const rightCell = rightOpt !== undefined ? `
+            <td style="width: 50%; border: none !important; padding: 2px 0; text-align: left; vertical-align: top;">
+              <div style="display: flex; align-items: flex-start;">
+                <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[i + 1] || `${i + 2})`} </span>
+                <span style="flex-grow: 1;">${rightOpt}</span>
+              </div>
+            </td>` : '<td style="width: 50%; border: none !important; padding: 2px 0;"></td>';
+        rows.push(`<tr style="border: none !important;">${leftCell}${rightCell}</tr>`);
+    }
+
+    return `
+        <div style="margin-bottom: 4px;">${stemCleaned}</div>
+        <table style="width: 100%; border: none !important; border-collapse: collapse; margin-top: 0; font-family: 'TAU-Paalai', serif; line-height: 1.8;">
+          ${rows.join('')}
+        </table>`;
+};
+
 export const renderMCQ = (questionHtml: string, itemFormat: string | undefined, optionsPerLine?: 1 | 2): string => {
     if (!questionHtml) return '';
     let markers = ['அ)', 'ஆ)', 'இ)', 'ஈ)'];
@@ -254,86 +330,82 @@ export const renderMCQ = (questionHtml: string, itemFormat: string | undefined, 
     }
     if (!parsed) return questionHtml;
 
-    let isLong = optionsPerLine === 1;
-    if (optionsPerLine === undefined) {
-        const font = 'TAU-Paalai';
-        const size = '14pt';
-        const limit = 304; // 50% width in pixels approx
-
-        parsed.options.forEach((opt) => {
-            if (measureTextWidth(opt, font, size) > limit) isLong = true;
-        });
-    }
-
-    const stemCleaned = parsed.stem.replace(/<p\b[^>]*>/gi, '<p style="margin: 0; padding: 0;">');
-
-    if (isLong) {
-        return `
-        <div style="margin-bottom: 4px;">${stemCleaned}</div>
-        <div style="margin-top: 0; font-family: 'TAU-Paalai', serif; line-height: 1.8;">
-          ${parsed.options.map((opt, i) => `
-            <div style="padding: 2px 0; text-align: left; display: flex; align-items: flex-start;">
-              <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[i]}</span>
-              <span style="flex-grow: 1;">${opt}</span>
-            </div>
-          `).join('')}
-        </div>`;
-    } else {
-        return `
-        <div style="margin-bottom: 4px;">${stemCleaned}</div>
-        <table style="width: 100%; border: none !important; border-collapse: collapse; margin-top: 0; font-family: 'TAU-Paalai', serif; line-height: 1.8;">
-          <tr style="border: none !important;">
-            <td style="width: 50%; border: none !important; padding: 2px 0; text-align: left; vertical-align: top;">
-              <div style="display: flex; align-items: flex-start;">
-                <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[0]}</span>
-                <span style="flex-grow: 1;">${parsed.options[0]}</span>
-              </div>
-            </td>
-            <td style="width: 50%; border: none !important; padding: 2px 0; text-align: left; vertical-align: top;">
-              <div style="display: flex; align-items: flex-start;">
-                <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[1]}</span>
-                <span style="flex-grow: 1;">${parsed.options[1]}</span>
-              </div>
-            </td>
-          </tr>
-          <tr style="border: none !important;">
-            <td style="width: 50%; border: none !important; padding: 2px 0; text-align: left; vertical-align: top;">
-              <div style="display: flex; align-items: flex-start;">
-                <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[2]}</span>
-                <span style="flex-grow: 1;">${parsed.options[2]}</span>
-              </div>
-            </td>
-            <td style="width: 50%; border: none !important; padding: 2px 0; text-align: left; vertical-align: top;">
-              <div style="display: flex; align-items: flex-start;">
-                <span style="font-family: 'TAU-Paalai Bold', 'TAU-Paalai', serif; font-weight: bold; width: 8mm; flex-shrink: 0;">${markers[3]}</span>
-                <span style="flex-grow: 1;">${parsed.options[3]}</span>
-              </div>
-            </td>
-          </tr>
-        </table>`;
-    }
+    return renderOptionsGridOrList(parsed.stem, markers, parsed.options, optionsPerLine);
 };
 
-export const processQuestionText = (text: string, format: string | undefined, optionsPerLine?: 1 | 2) => {
-    const preservedLineBreaks = (text || '').replace(/\r\n?/g, '\n').replace(/\n/g, '<br/>');
+const renderStructuredFallbackText = (content: any): string => {
+    if (!content || content.type === 'text') return '';
+    if (content.type === 'match_pairs') {
+        return [
+            content.matchPairs?.prompt,
+            ...(content.matchPairs?.leftItems || []).map((row: any) => row.text),
+            ...(content.matchPairs?.rightItems || []).map((row: any) => row.text),
+        ].filter(Boolean).join('\n');
+    }
+    if (content.type === 'profile_table') {
+        return [
+            content.profileTable?.prompt,
+            ...(content.profileTable?.rows || []).map((row: any) => `${row.label}: ${row.value}`),
+        ].filter(Boolean).join('\n');
+    }
+    if (content.type === 'word_sun') {
+        return [
+            content.wordSun?.prompt,
+            content.wordSun?.centerText,
+            ...(content.wordSun?.nodes || []).map((node: any) => (node.isBlank ? '____________' : node.text)),
+        ].filter(Boolean).join('\n');
+    }
+    return '';
+};
+
+export const processQuestionText = (
+    text: string,
+    format: string | undefined,
+    optionsPerLine?: 1 | 2,
+    questionContent?: any
+) => {
+    if (questionContent?.type === 'multiple_choice' && Array.isArray(questionContent.multipleChoice?.options) && questionContent.multipleChoice.options.length > 0) {
+        const mc = questionContent.multipleChoice;
+        const rawPrompt = String(mc.prompt || text || '').trim();
+        const isHtmlPrompt = /<[a-z][\s\S]*>/i.test(rawPrompt);
+        const promptHtml = isHtmlPrompt
+            ? rawPrompt
+            : escapeHtml(rawPrompt).replace(/\r\n?/g, '\n').replace(/\n/g, '<br/>');
+        const nonEmptyOptions = mc.options
+            .map((opt: any, i: number) => ({ label: `${MCQ_LABELS[i] || i + 1})`, text: String(opt?.text || '').trim() }))
+            .filter((entry: { label: string; text: string }) => entry.text.length > 0);
+        if (nonEmptyOptions.length > 0) {
+            const markers = nonEmptyOptions.map((entry: { label: string; text: string }) => entry.label);
+            const optionsHtml = nonEmptyOptions.map((entry: { label: string; text: string }) => applyMixedFonts(escapeHtml(entry.text)));
+            return renderOptionsGridOrList(applyMixedFonts(promptHtml), markers, optionsHtml, optionsPerLine);
+        }
+    }
+
+    const effectiveText = text || renderStructuredFallbackText(questionContent) || '(Question not entered)';
+    const preservedLineBreaks = effectiveText.replace(/\r\n?/g, '\n').replace(/\n/g, '<br/>');
     const mcqFormatted = renderMCQ(preservedLineBreaks, format, optionsPerLine);
     return applyMixedFonts(mcqFormatted);
 };
 
 export const renderQuestion = (item: any, qNoDisp: string, optionsPerLineOverride?: 1 | 2) => {
     const effectivePerLine = optionsPerLineOverride ?? item.questionContent?.multipleChoice?.optionsPerLine;
-    const questionText = processQuestionText(item.questionText || '(Question not entered)', item.itemFormat, effectivePerLine);
+    const questionText = processQuestionText(item.questionText || '', item.itemFormat, effectivePerLine, item.questionContent);
     return `<div style="font-family: 'TAU-Paalai', 'Times New Roman', serif; font-size: 1em; line-height: 1.8; text-align: justify; margin-bottom: 8px; display: flex; align-items: flex-start; page-break-inside: avoid; break-inside: avoid;">
         <div style="width: 8mm; flex-shrink: 0; font-family: 'Times New Roman', serif; font-weight: bold; text-align: left;">${qNoDisp}.</div>
         <div style="margin-left: 2mm; flex-grow: 1; text-align: justify;">${questionText}</div>
     </div>`;
 };
 
-export const renderInternalChoice = (item: any, qNoDisp: string, optionsPerLineOverride?: 1 | 2) => {
-    const effectivePerLineA = optionsPerLineOverride ?? item.questionContent?.multipleChoice?.optionsPerLine;
-    const effectivePerLineB = optionsPerLineOverride ?? item.questionContentB?.multipleChoice?.optionsPerLine;
-    const questionText = processQuestionText(item.questionText || '(Question not entered)', item.itemFormat, effectivePerLineA);
-    const questionTextB = processQuestionText(item.questionTextB || '(Question not entered)', item.itemFormatB || item.itemFormat, effectivePerLineB);
+export const renderInternalChoice = (
+    item: any,
+    qNoDisp: string,
+    optionsPerLineOverrideA?: 1 | 2,
+    optionsPerLineOverrideB?: 1 | 2
+) => {
+    const effectivePerLineA = optionsPerLineOverrideA ?? item.questionContent?.multipleChoice?.optionsPerLine;
+    const effectivePerLineB = optionsPerLineOverrideB ?? optionsPerLineOverrideA ?? item.questionContentB?.multipleChoice?.optionsPerLine;
+    const questionText = processQuestionText(item.questionText || '', item.itemFormat, effectivePerLineA, item.questionContent);
+    const questionTextB = processQuestionText(item.questionTextB || '', item.itemFormatB || item.itemFormat, effectivePerLineB, item.questionContentB);
     
     return `
     <div class="pdf-question-block pdf-choice-block" style="font-family: 'TAU-Paalai', 'Times New Roman', serif; font-size: 1em; line-height: 1.8; text-align: justify; margin-bottom: 6px; page-break-inside: avoid; break-inside: avoid;">
@@ -388,7 +460,10 @@ export const buildFullQuestionPaperHTML = (bp: Blueprint, pt: QuestionPaperType 
 
             const isFormatted = /^[IVX]+\./.test(cleanInstruction) || /\d+\s*முதல்\s*\d+/.test(cleanInstruction);
             const marksTotal = section.count * section.marks;
-            const marksRateStr = `<span style="white-space: nowrap;">(${formatMark(section.marks)} மதிப்பெண் வீதம்)</span>`;
+            const marksRateLabel = Number(section.marks) === 6
+                ? `${formatMark(section.marks)} மதிப்பெண்`
+                : `${formatMark(section.marks)} மதிப்பெண் வீதம்`;
+            const marksRateStr = `<span style="white-space: nowrap;">(${marksRateLabel})</span>`;
             const marksTotalStr = `<span style="white-space: nowrap;">(${section.count} × ${formatMark(section.marks)} = ${formatMark(marksTotal)})</span>`;
 
             let romanPart = roman;
@@ -411,7 +486,9 @@ export const buildFullQuestionPaperHTML = (bp: Blueprint, pt: QuestionPaperType 
                 const qNoDisp = String(questionNumbersMap.get(item.id) || '').replace('Q# ', '');
                 const optionsPerLineOverride = questionOverrides[item.id]?.optionsPerLine;
                 if (item.hasInternalChoice) {
-                    content += renderInternalChoice(item, qNoDisp, optionsPerLineOverride);
+                    const optionsPerLineA = questionOverrides[`${item.id}__a`]?.optionsPerLine ?? optionsPerLineOverride;
+                    const optionsPerLineB = questionOverrides[`${item.id}__b`]?.optionsPerLine ?? optionsPerLineOverride;
+                    content += renderInternalChoice(item, qNoDisp, optionsPerLineA, optionsPerLineB);
                 } else {
                     content += renderQuestion(item, qNoDisp, optionsPerLineOverride);
                 }

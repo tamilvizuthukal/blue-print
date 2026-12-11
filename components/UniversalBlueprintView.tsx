@@ -239,6 +239,7 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
                         onUpdateReportSettings={onUpdateReportSettings}
                         onSaveSettings={onSaveSettings}
                         onConfirmAnswerKey={onConfirmAnswerKey}
+                        onBack={() => setActivePage('home')}
                     />
                 )}
                 {activeMode === 'Reports' && !canOpenReports && <div className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">Reports பக்கத்தைத் திறக்க முதலில் Question Paper-ஐ சேமிக்கவும்.</div>}

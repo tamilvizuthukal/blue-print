@@ -148,7 +148,7 @@ export const QuestionEntryForm = ({
     };
 
     const isCurrentlySaving = isSaving || localSaving;
-    const isReadyToSave = hasChanges || isCurrentlySaving;
+    const isReadyToSave = Boolean(onSave) || hasChanges || isCurrentlySaving;
 
     useEffect(() => {
         const load = async () => {
@@ -284,16 +284,17 @@ export const QuestionEntryForm = ({
         <div className="bg-white p-3 lg:p-3 rounded-xl shadow-sm mt-2 relative">
             {isReadyToSave && (
                 <button
+                    type="button"
                     onClick={handleSave}
-                    disabled={isCurrentlySaving || !hasChanges}
+                    disabled={isCurrentlySaving}
                     className={`fixed bottom-6 right-6 w-auto h-11 px-4 rounded-xl gap-2 transition-all shadow-2xl flex items-center justify-center group no-print z-[100]
                         ${isCurrentlySaving 
                             ? 'bg-blue-600 text-white cursor-wait' 
                             : hasChanges
                                 ? 'bg-green-600 text-white hover:bg-green-700 hover:scale-110 shadow-green-100 active:scale-95'
-                                : 'bg-gray-400 text-white opacity-60 cursor-not-allowed'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-100'
                         }`}
-                    title={isCurrentlySaving ? "Saving..." : hasChanges ? "Save All Changes" : "No changes to save"}
+                    title={isCurrentlySaving ? "Saving..." : hasChanges ? "Save All Changes" : "Save Questions & Answers"}
                 >
                     {isCurrentlySaving ? (
                         <RefreshCw size={20} className="animate-spin" />
@@ -308,7 +309,9 @@ export const QuestionEntryForm = ({
                             )}
                         </div>
                     )}
-                    {showDesktopAnswerWorkspace && <span className="inline text-xs sm:text-sm font-bold">{isCurrentlySaving ? 'சேமிக்கிறது' : 'விடைகளைச் சேமி'}</span>}
+                    <span className="inline text-xs sm:text-sm font-bold">
+                        {isCurrentlySaving ? 'சேமிக்கிறது…' : showDesktopAnswerWorkspace ? 'விடைகளைச் சேமி' : 'வினா விடையைச் சேமி'}
+                    </span>
                 </button>
             )}
 

@@ -2106,6 +2106,8 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
       page = await browser.newPage();
     }
     await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 });
+    page.setDefaultNavigationTimeout(60000);
+    page.setDefaultTimeout(60000);
     // Inject Base64 Fonts to guarantee rendering
     try {
       const getFontBase64 = (fontName) => {
@@ -2144,8 +2146,16 @@ app.post('/generate-pdf', auth, async (req, res, next) => {
       console.error('Failed to inject base64 fonts:', e);
     }
 
-    await page.setContent(html, { waitUntil: 'networkidle0', timeout: 30000 });
-    await page.evaluateHandle('document.fonts.ready');
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.evaluate(async () => {
+      await Promise.race([document.fonts.ready, new Promise(res => setTimeout(res, 5000))]);
+      const imgs = Array.from(document.querySelectorAll('img'));
+      await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => {
+        img.addEventListener('load', res, { once: true });
+        img.addEventListener('error', res, { once: true });
+        setTimeout(res, 5000);
+      })));
+    });
 
     if (!canonicalPaper) {
       // Run layout engine validation: hide divider if it falls onto a new page alone
@@ -2514,6 +2524,135 @@ app.post('/export/save-merged-pdf', auth, async (req, res, next) => {
     fs.writeFileSync(targetPath, pdfBuffer);
 
     console.log(`Saved merged PDF to: ${targetPath}`);
+    res.json({ success: true, path: targetPath });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(['/designcraft-qp/save-question-txt', '/api/designcraft-qp/save-question-txt'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const { filename, content } = req.body || {};
+    if (!filename || typeof content !== 'string') {
+      return res.status(400).json({ error: 'Missing filename or content' });
+    }
+    const safeFilename = path.basename(String(filename)).replace(/[\\/:*?"<>|]+/g, '').trim();
+    if (!safeFilename) {
+      return res.status(400).json({ error: 'Invalid filename' });
+    }
+    const finalName = safeFilename.toLowerCase().endsWith('.txt') ? safeFilename : `${safeFilename}.txt`;
+    const targetDir = path.join(__dirname, '..', 'DesignCraft-QP', 'question txt');
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    const targetPath = path.join(targetDir, finalName);
+    fs.writeFileSync(targetPath, content, 'utf8');
+    res.json({ success: true, path: targetPath, filename: finalName });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(['/designcraft-qp/save-answer-key', '/api/designcraft-qp/save-answer-key'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const { examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder, filename, pdfBase64 } = req.body || {};
+    if (!examFolder || !setFolder || !classFolder || !subjectFolder || !filename || !pdfBase64) {
+      return res.status(400).json({ error: 'Missing required fields for saving Answer Key PDF' });
+    }
+    const sanitizeSegment = (val) => String(val || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.\./g, '').trim();
+    const designCraftRoot = path.join(__dirname, '..', 'DesignCraft-QP');
+
+    let resolvedExam = sanitizeSegment(examFolder);
+    if (!fs.existsSync(path.join(designCraftRoot, resolvedExam)) && fs.existsSync(designCraftRoot)) {
+      const existingDirs = fs.readdirSync(designCraftRoot, { withFileTypes: true })
+        .filter(d => d.isDirectory() && !['assets', 'config', 'question txt', 'references', 'scripts', 'skills', 'templates', 'workspace', '.tmp'].includes(d.name))
+        .map(d => d.name);
+      const exactMatch = existingDirs.find(d => d.toLowerCase() === resolvedExam.toLowerCase());
+      if (exactMatch) {
+        resolvedExam = exactMatch;
+      } else {
+        const yearPart = String(academicYear || '').trim() || (resolvedExam.match(/\(([^)]+)\)/)?.[1] || '');
+        const termText = `${examTerm || ''} ${resolvedExam}`;
+        let termMatcher = null;
+        if (/third\s*term|annual\s*summative\s*-?\s*iii|\biii\b/i.test(termText)) {
+          termMatcher = /annual\s*summative\s*-?\s*iii|summative\s*-?\s*iii|third\s*term/i;
+        } else if (/second\s*term|summative\s*-?\s*ii|\bii\b/i.test(termText)) {
+          termMatcher = /summative\s*-?\s*ii|second\s*term/i;
+        } else if (/first\s*term|summative\s*-?\s*i\b/i.test(termText)) {
+          termMatcher = /summative\s*-?\s*i\b|first\s*term/i;
+        }
+        const matchedDir = termMatcher
+          ? existingDirs.find(d => termMatcher.test(d) && (!yearPart || d.includes(yearPart)))
+          : null;
+        if (matchedDir) resolvedExam = matchedDir;
+      }
+    }
+
+    const safeSet = sanitizeSegment(setFolder);
+    const safeClass = sanitizeSegment(classFolder);
+    const safeSubject = sanitizeSegment(subjectFolder);
+    const safeFilename = path.basename(String(filename)).replace(/[\\/:*?"<>|]+/g, '').trim();
+    if (!resolvedExam || !safeSet || !safeClass || !safeSubject || !safeFilename) {
+      return res.status(400).json({ error: 'Invalid folder or filename' });
+    }
+
+    const targetDir = path.join(designCraftRoot, resolvedExam, safeSet, safeClass, safeSubject);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    const targetPath = path.join(targetDir, safeFilename);
+    fs.writeFileSync(targetPath, Buffer.from(pdfBase64, 'base64'));
+    res.json({ success: true, path: targetPath });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(['/designcraft-qp/save-exam-merged-pdf', '/api/designcraft-qp/save-exam-merged-pdf'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const { examFolder, examTerm, academicYear, filename, pdfBase64 } = req.body || {};
+    if (!examFolder || !filename || !pdfBase64) {
+      return res.status(400).json({ error: 'Missing required fields for saving merged PDF' });
+    }
+    const sanitizeSegment = (val) => String(val || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.\./g, '').trim();
+    const designCraftRoot = path.join(__dirname, '..', 'DesignCraft-QP');
+
+    let resolvedExam = sanitizeSegment(examFolder);
+    if (!fs.existsSync(path.join(designCraftRoot, resolvedExam)) && fs.existsSync(designCraftRoot)) {
+      const existingDirs = fs.readdirSync(designCraftRoot, { withFileTypes: true })
+        .filter(d => d.isDirectory() && !['assets', 'config', 'question txt', 'references', 'scripts', 'skills', 'templates', 'workspace', '.tmp'].includes(d.name))
+        .map(d => d.name);
+      const exactMatch = existingDirs.find(d => d.toLowerCase() === resolvedExam.toLowerCase());
+      if (exactMatch) {
+        resolvedExam = exactMatch;
+      } else {
+        const yearPart = String(academicYear || '').trim() || (resolvedExam.match(/\(([^)]+)\)/)?.[1] || '');
+        const termText = `${examTerm || ''} ${resolvedExam}`;
+        let termMatcher = null;
+        if (/third\s*term|annual\s*summative\s*-?\s*iii|\biii\b/i.test(termText)) {
+          termMatcher = /annual\s*summative\s*-?\s*iii|summative\s*-?\s*iii|third\s*term/i;
+        } else if (/second\s*term|summative\s*-?\s*ii|\bii\b/i.test(termText)) {
+          termMatcher = /summative\s*-?\s*ii|second\s*term/i;
+        } else if (/first\s*term|summative\s*-?\s*i\b/i.test(termText)) {
+          termMatcher = /summative\s*-?\s*i\b|first\s*term/i;
+        }
+        const matchedDir = termMatcher
+          ? existingDirs.find(d => termMatcher.test(d) && (!yearPart || d.includes(yearPart)))
+          : null;
+        if (matchedDir) resolvedExam = matchedDir;
+      }
+    }
+
+    const safeFilename = path.basename(String(filename)).replace(/[\\/:*?"<>|]+/g, '').trim();
+    if (!resolvedExam || !safeFilename) {
+      return res.status(400).json({ error: 'Invalid exam folder or filename' });
+    }
+    const targetDir = path.join(designCraftRoot, resolvedExam);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    const targetPath = path.join(targetDir, safeFilename);
+    fs.writeFileSync(targetPath, Buffer.from(pdfBase64, 'base64'));
     res.json({ success: true, path: targetPath });
   } catch (error) {
     next(error);

@@ -140,7 +140,7 @@ ${pageBox}}
 .qp-section__roman { grid-column: 1; grid-row: 1; font-family: var(--qp-english); font-weight: 700; width: auto; }
 .qp-section__title { grid-column: 2; grid-row: 1; min-width: 0; font-weight: 700; text-align: justify; }
 .qp-section__rate { font-weight: 700; font-style: normal; white-space: nowrap; }
-.qp-section__total { font-weight: 700; font-family: var(--qp-english); font-style: normal; white-space: nowrap; text-align: right; }
+.qp-section__total { grid-column: 3; grid-row: 1; align-self: end; font-weight: 700; font-family: var(--qp-english); font-style: normal; white-space: nowrap; text-align: right; }
 
 /* ---------------------------------------------------------------- header */
 .qp-header__codes { display: flex; justify-content: space-between; align-items: flex-start; }

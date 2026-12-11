@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Swal from 'sweetalert2';
 import { Blueprint, Curriculum, BlueprintItem, QuestionPaperType, Discourse, ReportSettings } from '@/types';
-import { Download, FileText, Settings, X, Check, BarChart3, ChartNoAxesCombined, ClipboardList, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, FileText, Settings, X, Check, BarChart3, ChartNoAxesCombined, ClipboardList, ZoomIn, ZoomOut, ArrowLeft } from 'lucide-react';
 import { runBulkExportAndMerge } from '../services/pdfExportService';
 import AnswerKeyView from './AnswerKeyView';
 import { Report1 } from './Report1';
@@ -27,6 +27,7 @@ interface ReportsViewProps {
     onConfirmAnswerKey?: () => void;
     defaultTab?: string;
     fitMobileA4?: boolean;
+    onBack?: () => void;
 }
 
 export const ReportsView = ({
@@ -46,7 +47,8 @@ export const ReportsView = ({
     onUpdateItemField,
     onConfirmAnswerKey,
     defaultTab = 'report1',
-    fitMobileA4 = false
+    fitMobileA4 = false,
+    onBack
 }: ReportsViewProps) => {
     const [activeTab, setActiveTab] = useState(defaultTab);
     const previewViewportRef = React.useRef<HTMLDivElement>(null);
@@ -231,6 +233,18 @@ export const ReportsView = ({
             ` }} />
             
             <div className="reports-toolbar sticky top-[72px] md:top-[76px] z-20 bg-white py-4 mb-4 no-print border-b flex justify-center items-center gap-4 flex-wrap px-4 shadow-sm">
+                {onBack && (
+                    <button
+                        type="button"
+                        onClick={onBack}
+                        title="வினாத்தாள் ஹோம் பக்கத்திற்குத் திரும்பு"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer"
+                        style={{ height: '40px' }}
+                    >
+                        <ArrowLeft size={16} />
+                        <span>Back</span>
+                    </button>
+                )}
                 <div className="reports-tab-list flex items-center justify-center bg-gray-100 p-1 border border-black/20 overflow-x-auto rounded-xl" role="tablist" aria-label="Report pages">
                     {tabs.map(tab => (
                         <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}

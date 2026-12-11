@@ -55,7 +55,14 @@ export function applyMixedFonts(html: string): string {
         return token;
       }
       if (englishDepth > 0) return token;
-      return token.replace(LATIN_RUN, match => `<span class="${TYPOGRAPHY_CLASSES.english}">${match}</span>`);
+      return token
+        .split(/(&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z][\w-]*);)/g)
+        .map(part => {
+          if (!part) return part;
+          if (/^&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z][\w-]*);$/.test(part)) return part;
+          return part.replace(LATIN_RUN, match => `<span class="${TYPOGRAPHY_CLASSES.english}">${match}</span>`);
+        })
+        .join('');
     })
     .join('');
 }
@@ -299,8 +306,9 @@ export function renderHeaderBlock(meta: HeaderMeta): string {
 const DEFAULT_NOTES: string[] = [
   'முதல் 15 நிமிடம் சிந்தனை நேரமாகும்.',
   'வினாக்களை வாசித்து விடைகளை வரிசைப்படுத்த இந்த நேரத்தைப் பயன்படுத்தலாம்.',
-  'வினாக்களையும் குறிப்புகளையும் நன்கு வாசித்துப் புரிந்து விடையளிக்கவும்.',
-  'விடையளிக்கும்போது மதிப்பெண், நேரம் போன்றவற்றை கவனித்துச் செயல்படவும்.',
+  'வினாக்களையும் குறிப்புகளையும் நன்கு வாசித்துப் புரிந்துகொண்டு அனைத்து வினாக்களுக்கும் விடையளிக்கவும்.',
+  'அ, ஆ என்று கொடுக்கப்பட்டுள்ள வினாக்களுள் ஏதேனும் ஒன்றிற்கு மட்டும் விடையளிக்கவும்.',
+  'விடையளிக்கும்போது மதிப்பெண், நேரம் போன்றவற்றைக் கவனித்துச் செயல்படவும்.',
 ];
 
 /** Plain notes block: square corners, no rounded cards, no shadows. */
@@ -329,7 +337,10 @@ export function renderSectionBlock(section: SequenceSection): string {
     .trim();
   const rangePart = section.isUnmatched ? 'மேலும் வினாக்கள்' : section.rangeLabel;
   const title = instruction || rangePart;
-  const marksRate = `<span class="qp-section__rate">(${formatMark(section.marks)} மதிப்பெண் வீதம்)</span>`;
+  const marksRateLabel = Number(section.marks) === 6
+    ? `${formatMark(section.marks)} மதிப்பெண்`
+    : `${formatMark(section.marks)} மதிப்பெண் வீதம்`;
+  const marksRate = `<span class="qp-section__rate">(${marksRateLabel})</span>`;
   const marksTotalText = section.isUnmatched
     ? ''
     : `<span class="qp-section__total">(${section.declaredCount} × ${formatMark(section.marks)} = ${formatMark(marksTotal)})</span>`;
