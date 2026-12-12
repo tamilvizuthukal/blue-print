@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Swal from 'sweetalert2';
 import {
   ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Eye, Image as ImageIcon, List, ListOrdered,
-  Info, LockKeyhole, Columns2, RefreshCw, Sparkles, SpellCheck2, Table2, Plus, Trash2, X, Save, CircleHelp, Undo2, Redo2
+  Info, LockKeyhole, Columns2, RefreshCw, Sparkles, SpellCheck2, Table2, Plus, Trash2, X, Save, CircleHelp, Undo2, Redo2,
+  AlignLeft, AlignCenter, AlignRight
 } from 'lucide-react';
 import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import {
@@ -344,12 +345,16 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       const value = getComputedStyle(ancestor)[property];
       return property === 'fontWeight' ? value === 'bold' || Number(value) >= 600 : property === 'fontStyle' ? value === 'italic' : value.includes('underline');
     };
+    const alignVal = parent ? getComputedStyle(parent).textAlign : '';
     setActiveFormats({
       bold: formatState('bold', 'b, strong, span[style]', 'fontWeight'),
       italic: formatState('italic', 'i, em, span[style]', 'fontStyle'),
       underline: formatState('underline', 'u, span[style]', 'textDecorationLine'),
       unordered: !!parent?.closest('ul'),
-      ordered: !!parent?.closest('ol')
+      ordered: !!parent?.closest('ol'),
+      alignLeft: alignVal === 'left' || alignVal === 'start',
+      alignCenter: alignVal === 'center',
+      alignRight: alignVal === 'right' || alignVal === 'end'
     });
   };
   const handleEditorFocus = () => {
@@ -395,6 +400,9 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       <button type="button" className={activeFormats.underline ? 'is-active' : ''} aria-pressed={!!activeFormats.underline} title="Underline" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('underline')}><u>U</u></button>
       <button type="button" className={activeFormats.unordered ? 'is-active' : ''} aria-pressed={!!activeFormats.unordered} title="Unordered list" aria-label="Unordered list" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('insertUnorderedList')}><List size={15}/>{!listIconsOnly && ' பட்டியல்'}</button>
       <button type="button" className={activeFormats.ordered ? 'is-active' : ''} aria-pressed={!!activeFormats.ordered} title="Ordered list" aria-label="Ordered list" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('insertOrderedList')}><ListOrdered size={15}/>{!listIconsOnly && ' பட்டியல்'}</button>
+      <button type="button" className={activeFormats.alignLeft ? 'is-active' : ''} aria-pressed={!!activeFormats.alignLeft} title="Align Left" aria-label="Align Left" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('justifyLeft')}><AlignLeft size={15}/></button>
+      <button type="button" className={activeFormats.alignCenter ? 'is-active' : ''} aria-pressed={!!activeFormats.alignCenter} title="Align Center" aria-label="Align Center" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('justifyCenter')}><AlignCenter size={15}/></button>
+      <button type="button" className={activeFormats.alignRight ? 'is-active' : ''} aria-pressed={!!activeFormats.alignRight} title="Align Right" aria-label="Align Right" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('justifyRight')}><AlignRight size={15}/></button>
       {enableTableAndImage && (
         <>
           <button

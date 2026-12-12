@@ -555,6 +555,8 @@ const AdminDiscourseManager: React.FC = () => {
                                         value={isNaN(formData.marks) ? '' : formData.marks}
                                         onChange={e => setFormData({ ...formData, marks: parseInt(e.target.value) || 0 })}
                                     >
+                                        <option value="1">1 Mark</option>
+                                        <option value="2">2 Marks</option>
                                         <option value="3">3 Marks</option>
                                         <option value="5">5 Marks</option>
                                         <option value="6">6 Marks</option>

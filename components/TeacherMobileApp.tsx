@@ -4,7 +4,8 @@ import {
   ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Eye, Image as ImageIcon, List, ListOrdered,
   FileText, Grid2X2, Info, Layers3, ListChecks, LoaderCircle, LockKeyhole, Columns2,
   PencilLine, Search, Share2, SpellCheck2, Table2, BarChart3, Plus, UserRound, Users, LogOut,
-  Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock, Undo2, Redo2
+  Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock, Undo2, Redo2,
+  AlignLeft, AlignCenter, AlignRight
 } from 'lucide-react';
 import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import {
@@ -606,6 +607,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       item,
       optionB,
       blueprint,
+      curriculum,
       questionTextOverride: overrides?.questionText,
       layoutOverride: overrides?.layout,
       discourseId: dId,
@@ -623,6 +625,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       item,
       optionB,
       blueprint,
+      curriculum,
       discourseId: dId,
       discourseName: dName,
       mode: 'answer-only',
@@ -886,7 +889,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const timer = window.setTimeout(centerActive, 80);
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, [screen, activeItem?.id, blueprint?.id]);
-  const availableDiscourses = useMemo(() => activeItem && blueprint ? getDiscoursesForBlueprintItem(discourses, blueprint.subject, activeItem.marksPerQuestion) : [], [discourses, activeItem, blueprint]);
+  const availableDiscourses = useMemo(() => activeItem && blueprint ? getDiscoursesForBlueprintItem(discourses, blueprint.subject, activeItem.marksPerQuestion, activeItem.itemFormat) : [], [discourses, activeItem, blueprint]);
   const questionMetaReady = !!activeItem && isQuestionMetaComplete(activeItem) && (!discourseRequired(activeItem.marksPerQuestion) || availableDiscourses.some(d => d.id === activeItem.discourseId));
   const questionMetaBReady = !!activeItem && isQuestionMetaComplete(activeItem, true) && (!discourseRequired(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) || discourses.some(d => d.id === activeItem.discourseIdB && d.subject === blueprint?.subject && Number(d.marks) === Number(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion)));
   const restoredBlueprintRef = useRef<string | null>(null);
@@ -1803,6 +1806,75 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
 
   const completedCount = blueprint ? blueprint.items.filter(item => isItemComplete(item, discourses, blueprint.subject)).length : 0;
 
+  const showQuestionStatusReason = (item: BlueprintItem, index: number) => {
+    if (!blueprint) return;
+    const qLabel = item.qNo || `Q${index + 1}`;
+    const reasons: string[] = [];
+
+    const checkSide = (optionB: boolean) => {
+      const sideLabel = item.hasInternalChoice ? (optionB ? ' (ஆ - Option B)' : ' (அ - Option A)') : '';
+      const marks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
+      const format = normalizeItemFormat(optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat);
+      const time = optionB ? item.timeB : item.time;
+      const cog = optionB ? (item.cognitiveProcessB || item.cognitiveProcess) : item.cognitiveProcess;
+      const dId = optionB ? item.discourseIdB : item.discourseId;
+      const qText = optionB ? item.questionTextB : item.questionText;
+      const aText = optionB ? item.answerTextB : item.answerText;
+
+      if (!format) reasons.push(`Type தேர்வு செய்யப்படவில்லை${sideLabel}`);
+      if (marks <= 0) reasons.push(`Mark அமைக்கப்படவில்லை${sideLabel}`);
+      if (!time || Number(time) <= 0) reasons.push(`Answering Time (நிமி.) அமைக்கப்படவில்லை${sideLabel}`);
+      if (!cog) reasons.push(`Cognitive Process தேர்வு செய்யப்படவில்லை${sideLabel}`);
+      if (discourseRequired(marks)) {
+        const hasValidD = !!dId && discourses.some(d => d.id === dId && d.subject === blueprint.subject && Number(d.marks) === marks);
+        if (!hasValidD) reasons.push(`Discourse தேர்வு செய்யப்படவில்லை${sideLabel}`);
+      }
+      if (isSR1(format)) {
+        const mc = getMC(item, optionB);
+        if (!isNonEmpty(mc.prompt)) reasons.push(`வினா உரை உள்ளிடப்படவில்லை${sideLabel}`);
+        const validOpts = mc.options.filter(o => isNonEmpty(o.text));
+        if (validOpts.length < 2) reasons.push(`குறைந்தது 2 MCQ விருப்பங்கள் உள்ளிடப்பட வேண்டும்${sideLabel}`);
+        if (!mc.correctOptionId && (!mc.correctOptionIds || mc.correctOptionIds.length === 0)) {
+          reasons.push(`சரியான விடை (Radio/Checkbox) தேர்வு செய்யப்படவில்லை${sideLabel}`);
+        }
+      } else if (!isNonEmpty(qText)) {
+        reasons.push(`வினா உரை உள்ளிடப்படவில்லை${sideLabel}`);
+      }
+
+      const blocks = optionB ? item.answerBlocksB : item.answerBlocks;
+      const hasBlockText = Array.isArray(blocks) && blocks.some((b: any) =>
+        isNonEmpty(b?.content) ||
+        (Array.isArray(b?.items) && b.items.some((x: any) => isNonEmpty(x?.text))) ||
+        (Array.isArray(b?.tableRows) && b.tableRows.some((r: any[]) => Array.isArray(r) && r.some(c => isNonEmpty(String(c || '')))))
+      );
+      if (!isNonEmpty(aText) && !hasBlockText) {
+        reasons.push(`விடை உள்ளிடப்படவில்லை${sideLabel}`);
+      }
+    };
+
+    checkSide(false);
+    if (item.hasInternalChoice) checkSide(true);
+    if (getMissingAnswerMarkKeys(item).size > 0) {
+      reasons.push('விடைக்கு அருகிலுள்ள Mark இன்புட் காலியாக உள்ளது');
+    }
+
+    if (reasons.length === 0) {
+      void Swal.fire({
+        title: `வினா ${qLabel} — முடிந்தது`,
+        text: 'இந்த வினாவின் அனைத்து விவரங்களும் (வினா, விடை, Mark, Discourse) முழுமையாகப் பூர்த்தி செய்யப்பட்டுள்ளன.',
+        icon: 'success',
+        confirmButtonText: 'சரி'
+      });
+    } else {
+      void Swal.fire({
+        title: `வினா ${qLabel} — சேமிக்கப்பட்டது (முழுமையடையாதது)`,
+        html: `<div style="text-align:left;font-size:13px;line-height:1.6;"><p style="margin-bottom:8px;">இந்த வினா முழுமையாகப் பூர்த்தி ஆகாததற்கான காரணங்கள்:</p><ul style="margin:0;padding-left:18px;color:#b91c1c;font-weight:600;">${reasons.map(r => `<li>${r}</li>`).join('')}</ul></div>`,
+        icon: 'warning',
+        confirmButtonText: 'சரி'
+      });
+    }
+  };
+
   const renderQuestionMetadata = (optionB: boolean) => {
     if (!activeItem || !blueprint) return null;
     const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
@@ -1811,7 +1883,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const time = optionB ? activeItem.timeB : activeItem.time;
     const cognitive = optionB ? (activeItem.cognitiveProcessB || activeItem.cognitiveProcess) : activeItem.cognitiveProcess;
     const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
-    const matchingDiscourses = getDiscoursesForBlueprintItem(discourses, blueprint.subject, marks);
+    const fmt = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
+    const matchingDiscourses = getDiscoursesForBlueprintItem(discourses, blueprint.subject, marks, fmt);
     const markValues = [...new Set([
       marks,
       ...(currentPaperType?.sections || []).map(section => section.marks),
@@ -1936,23 +2009,38 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     };
     const content = (optionB ? activeItem.questionContentB : activeItem.questionContent) || { type: 'text' as const };
     const allowStructuredLayouts = Number(marks) < 5;
-    const layout = allowStructuredLayouts && (content.type === 'word_sun' || content.type === 'profile_table') ? content.type : 'text';
+    const isOneMark = Number(marks) === 1;
+    const isTwoMark = Number(marks) === 2;
+    const activeQuestionMode = optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode;
+    const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
+    const layout = allowStructuredLayouts && (content.type === 'word_sun' || content.type === 'profile_table' || content.type === 'match_pairs')
+      ? content.type
+      : (activeQuestionMode === 'fill_blank' || activeQuestionMode === 'choose_statements' || activeQuestionMode === 'short_note')
+        ? activeQuestionMode
+        : 'text';
     const ready = optionB ? questionMetaBReady : questionMetaReady;
     const contentField = optionB ? 'questionContentB' : 'questionContent';
     const textField = optionB ? 'questionTextB' : 'questionText';
     const promptField = optionB ? 'questionPromptB' : 'questionPrompt';
     const questionText = optionB ? activeItem.questionTextB : activeItem.questionText;
     const prompt = optionB ? activeItem.questionPromptB ?? stripHtml(questionText) : activeItem.questionPrompt ?? stripHtml(questionText);
-    const chooseLayout = (next: 'text' | 'word_sun' | 'profile_table') => {
+    const chooseLayout = (next: 'text' | 'word_sun' | 'profile_table' | 'match_pairs' | 'fill_blank' | 'choose_statements' | 'short_note') => {
       const autoOn = isAutoEnabled(activeItem.id, optionB);
-      if (next === 'text') {
-        updateItem(activeItem.id, { [contentField]: { type: 'text' }, [textField]: questionText || '', [promptField]: prompt || '' } as Partial<BlueprintItem>);
+      if (next === 'text' || next === 'fill_blank' || next === 'choose_statements' || next === 'short_note') {
+        updateItem(activeItem.id, {
+          [contentField]: { type: 'text' },
+          [modeField]: next === 'text' ? 'paragraph' : next,
+          [textField]: questionText || '',
+          [promptField]: prompt || ''
+        } as Partial<BlueprintItem>);
+      } else if (next === 'match_pairs') {
+        syncMatch(activeItem, getMatch(activeItem, optionB), optionB);
       } else if (next === 'word_sun') {
         const nextContent: StructuredQuestionContent = { type: 'word_sun', wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 6 }, (_, index) => ({ id: idOf(), text: '', position: index, isBlank: true })) } };
         const extraPatch: Partial<BlueprintItem> = autoOn
           ? { [optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode']: 'list', [optionB ? 'enableInputAnswerB' : 'enableInputAnswer']: true, [optionB ? 'enableWriteContentB' : 'enableWriteContent']: true }
           : {};
-        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), ...extraPatch } as Partial<BlueprintItem>);
+        updateItem(activeItem.id, { [contentField]: nextContent, [modeField]: 'word_sun', [textField]: structuredQuestionText(nextContent), ...extraPatch } as Partial<BlueprintItem>);
         if (autoOn && (prompt || questionText)) {
           void runAutoFillForSide({ ...activeItem, [contentField]: nextContent, ...extraPatch }, optionB, { questionText: prompt || questionText, layout: 'word_sun' });
         }
@@ -1963,17 +2051,21 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         const extraPatch: Partial<BlueprintItem> = autoOn
           ? { [formatField]: ItemFormat.CRS2, [optionB ? 'enableInputAnswerB' : 'enableInputAnswer']: true, [optionB ? 'enableWriteContentB' : 'enableWriteContent']: true }
           : {};
-        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), [answerModeField]: 'paragraph', ...extraPatch } as Partial<BlueprintItem>);
+        updateItem(activeItem.id, { [contentField]: nextContent, [modeField]: 'profile_table', [textField]: structuredQuestionText(nextContent), [answerModeField]: 'paragraph', ...extraPatch } as Partial<BlueprintItem>);
         if (autoOn && (prompt || questionText)) {
           void runAutoFillForSide({ ...activeItem, [contentField]: nextContent, ...extraPatch }, optionB, { questionText: prompt || questionText, layout: 'profile_table' });
         }
       }
     };
     const sr1Mode: 'single' | 'multi' =
-      (optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode) === 'choose_statements' ||
+      activeQuestionMode === 'choose_statements' ||
       content.multipleChoice?.selectionMode === 'multiple'
         ? 'multi'
         : 'single';
+    const sr2Mode: 'match_pairs' | 'choose_statements' =
+      activeQuestionMode === 'choose_statements' && content.type !== 'match_pairs'
+        ? 'choose_statements'
+        : 'match_pairs';
     return <>
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-row-pair">
         <label><span>Cognitive <em>*</em></span><select value={cognitive} onChange={e => updateItem(activeItem.id, optionB ? { cognitiveProcessB: e.target.value as CognitiveProcess } : { cognitiveProcess: e.target.value as CognitiveProcess })}>{Object.values(CognitiveProcess).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
@@ -1992,13 +2084,42 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
             } else {
               syncMC(activeItem, { ...current, selectionMode: 'multiple', optionsPerLine: 1 }, 'multi', optionB);
             }
-          }}><option value="single">சிங்கிள் ஆப்ஷன் (ஒரு சரியான தேர்வு)</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option></select></label>
+          }}><option value="single">சரியான விடையைத் தேர்வு செய்க</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option></select></label>
         )}
         {isSR2(format) && (
-          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value="match_pairs" onChange={() => syncMatch(activeItem, getMatch(activeItem, optionB), optionB)}><option value="match_pairs">பொருத்துக (Matching)</option></select></label>
+          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value={sr2Mode} onChange={event => {
+            const next = event.target.value as 'choose_statements' | 'match_pairs';
+            if (next === 'match_pairs') {
+              syncMatch(activeItem, getMatch(activeItem, optionB), optionB);
+            } else {
+              updateItem(activeItem.id, { [contentField]: { type: 'text' }, [modeField]: 'choose_statements', [textField]: questionText || '', [promptField]: prompt || '' } as Partial<BlueprintItem>);
+            }
+          }}><option value="choose_statements">சரியான கூற்று</option><option value="match_pairs">பொருத்துக (Matching)</option></select></label>
         )}
         {!isSR1(format) && !isSR2(format) && (
-          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value={layout} onChange={event => chooseLayout(event.target.value as 'text' | 'word_sun' | 'profile_table')}><option value="text">சாதாரண வினா</option>{allowStructuredLayouts && <option value="word_sun">சொற்சூரியன்</option>}{allowStructuredLayouts && <option value="profile_table">தன்விவர அட்டவணை</option>}</select></label>
+          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value={layout} onChange={event => chooseLayout(event.target.value as any)}>
+            {isOneMark ? (
+              <>
+                <option value="fill_blank">கோடிட்ட இடம்</option>
+                <option value="text">சாதாரண வினா</option>
+              </>
+            ) : isTwoMark ? (
+              <>
+                <option value="text">சாதாரண வினா</option>
+                <option value="fill_blank">விடுபட்டதை நிரப்புக</option>
+                <option value="choose_statements">சரியான கூற்றுகள்</option>
+                <option value="match_pairs">பொருத்துக</option>
+                <option value="word_sun">சொற்சூரியன்</option>
+                <option value="short_note">சிறுகுறிப்பு</option>
+              </>
+            ) : (
+              <>
+                <option value="text">சாதாரண வினா</option>
+                {allowStructuredLayouts && <option value="word_sun">சொற்சூரியன்</option>}
+                {allowStructuredLayouts && <option value="profile_table">தன்விவர அட்டவணை</option>}
+              </>
+            )}
+          </select></label>
         )}
       </div>
       {discourseRequired(marks) && (
@@ -2066,7 +2187,13 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         <MCQEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-mcq-${sr1Kind}`} item={activeItem} optionB={optionB} kind={sr1Kind} disabled={!ready} onChange={mc => updateMC(activeItem, mc, sr1Kind, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
-    if (isSR2(format)) {
+    if (isSR2(format) && questionMode !== 'choose_statements') {
+      return <div className="tm-question-pattern-content">
+        <MatchEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-match`} item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
+      </div>;
+    }
+
+    if (content.type === 'match_pairs') {
       return <div className="tm-question-pattern-content">
         <MatchEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-match`} item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
@@ -2451,7 +2578,19 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                     <span className="tm-q-or-badge" aria-label="Internal Choice OR">OR</span>
                   )}
                   {(isDone || isSaved) && (
-                    <span className="tm-q-tick" aria-label={isDone ? 'முடிந்தது' : 'சேமிக்கப்பட்டது'}>
+                    <span
+                      className="tm-q-tick"
+                      role="button"
+                      tabIndex={0}
+                      title={isDone ? 'முடிந்தது — விவரம் காண கிளிக் செய்க' : 'சேமிக்கப்பட்டது — காரணம் காண கிளிக் செய்க'}
+                      aria-label={isDone ? 'முடிந்தது' : 'சேமிக்கப்பட்டது'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveQuestionId(item.id);
+                        setSpellIssues([]);
+                        showQuestionStatusReason(item, index);
+                      }}
+                    >
                       <Check size={9} strokeWidth={3} />
                     </span>
                   )}
@@ -2956,12 +3095,16 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       const value = getComputedStyle(ancestor)[property];
       return property === 'fontWeight' ? value === 'bold' || Number(value) >= 600 : property === 'fontStyle' ? value === 'italic' : value.includes('underline');
     };
+    const alignVal = parent ? getComputedStyle(parent).textAlign : '';
     setActiveFormats({
       bold: formatState('bold', 'b, strong, span[style]', 'fontWeight'),
       italic: formatState('italic', 'i, em, span[style]', 'fontStyle'),
       underline: formatState('underline', 'u, span[style]', 'textDecorationLine'),
       unordered: !!parent?.closest('ul'),
-      ordered: !!parent?.closest('ol')
+      ordered: !!parent?.closest('ol'),
+      alignLeft: alignVal === 'left' || alignVal === 'start',
+      alignCenter: alignVal === 'center',
+      alignRight: alignVal === 'right' || alignVal === 'end'
     });
   };
   const handleEditorFocus = () => {
@@ -3011,6 +3154,9 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       <button type="button" className={activeFormats.underline ? 'is-active' : ''} aria-pressed={!!activeFormats.underline} title="Underline" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('underline')}><u>U</u></button>
       <button type="button" className={activeFormats.unordered ? 'is-active' : ''} aria-pressed={!!activeFormats.unordered} title="Unordered list" aria-label="Unordered list" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('insertUnorderedList')}><List size={15}/>{!listIconsOnly && ' பட்டியல்'}</button>
       <button type="button" className={activeFormats.ordered ? 'is-active' : ''} aria-pressed={!!activeFormats.ordered} title="Ordered list" aria-label="Ordered list" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('insertOrderedList')}><ListOrdered size={15}/>{!listIconsOnly && ' பட்டியல்'}</button>
+      <button type="button" className={activeFormats.alignLeft ? 'is-active' : ''} aria-pressed={!!activeFormats.alignLeft} title="Align Left" aria-label="Align Left" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('justifyLeft')}><AlignLeft size={15}/></button>
+      <button type="button" className={activeFormats.alignCenter ? 'is-active' : ''} aria-pressed={!!activeFormats.alignCenter} title="Align Center" aria-label="Align Center" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('justifyCenter')}><AlignCenter size={15}/></button>
+      <button type="button" className={activeFormats.alignRight ? 'is-active' : ''} aria-pressed={!!activeFormats.alignRight} title="Align Right" aria-label="Align Right" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={() => command('justifyRight')}><AlignRight size={15}/></button>
       {enableTableAndImage && (
         <>
           <button

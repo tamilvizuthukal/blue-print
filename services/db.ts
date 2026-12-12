@@ -578,6 +578,9 @@ export interface AutoFillQuestionRequest {
   answerMode?: 'paragraph' | 'list' | 'split_list' | 'table';
   discourseId?: string;
   discourseName?: string;
+  unitNumber?: number;
+  unitName?: string;
+  subUnitName?: string;
   mode?: 'full' | 'answer-only';
 }
 
@@ -606,7 +609,7 @@ export const autoFillQuestionWithAI = async (
   input: AutoFillQuestionRequest
 ): Promise<AutoFillQuestionResponse> => {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  const timeoutId = setTimeout(() => controller.abort(), 60000);
   try {
     const res = await fetch(`${API_URL}/ai/qp-auto-fill`, {
       method: 'POST',

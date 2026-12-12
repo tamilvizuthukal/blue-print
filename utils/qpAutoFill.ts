@@ -1,5 +1,5 @@
 import Swal from 'sweetalert2';
-import { Blueprint, BlueprintItem, ItemFormat, StructuredQuestionContent } from '../types';
+import { Blueprint, BlueprintItem, Curriculum, ItemFormat, StructuredQuestionContent } from '../types';
 import { autoFillQuestionWithAI, AutoFillQuestionRequest } from '../services/db';
 
 export type AutoFillContentMode = 'paragraph' | 'table' | 'list' | 'split_list';
@@ -590,6 +590,7 @@ export async function executeQpAutoFill(params: {
   item: BlueprintItem;
   optionB: boolean;
   blueprint: Blueprint | null | undefined;
+  curriculum?: Curriculum | null;
   questionTextOverride?: string;
   layoutOverride?: string;
   answerModeOverride?: AutoFillContentMode;
@@ -604,6 +605,7 @@ export async function executeQpAutoFill(params: {
     item,
     optionB,
     blueprint,
+    curriculum,
     questionTextOverride,
     layoutOverride,
     answerModeOverride,
@@ -641,7 +643,11 @@ export async function executeQpAutoFill(params: {
   const itemFormat = (optionB ? (effectiveItem.itemFormatB || effectiveItem.itemFormat) : effectiveItem.itemFormat) || undefined;
   const questionLayout = layoutOverride || (optionB ? effectiveItem.questionContentB?.type : effectiveItem.questionContent?.type) || undefined;
   const answerMode = answerModeOverride || (optionB ? effectiveItem.mobileAnswerModeB : effectiveItem.mobileAnswerMode) || undefined;
-  const resolvedDiscourseId = discourseId || (optionB ? effectiveItem.discourseIdB : effectiveItem.discourseId) || undefined;
+  const resolvedDiscourseId = discourseId || (optionB ? item.discourseIdB : item.discourseId) || undefined;
+  const resolvedUnitId = optionB ? (item.unitIdB || item.unitId) : item.unitId;
+  const resolvedSubUnitId = optionB ? (item.subUnitIdB || item.subUnitId) : item.subUnitId;
+  const matchedUnit = curriculum?.units?.find(u => u.id === resolvedUnitId);
+  const matchedSubUnit = matchedUnit?.subUnits?.find(su => su.id === resolvedSubUnitId);
 
   const req: AutoFillQuestionRequest = {
     questionText,
@@ -653,6 +659,9 @@ export async function executeQpAutoFill(params: {
     answerMode,
     discourseId: resolvedDiscourseId,
     discourseName,
+    unitNumber: matchedUnit?.unitNumber,
+    unitName: matchedUnit?.name,
+    subUnitName: matchedSubUnit?.name,
     mode
   };
 

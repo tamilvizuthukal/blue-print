@@ -19,6 +19,8 @@ import {
   GripVertical,
   ArrowLeft,
   FileText,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { BlueprintLogModal } from './BlueprintLogModal';
 import Swal from 'sweetalert2';
@@ -200,6 +202,9 @@ const RelativeSelect: React.FC<RelativeSelectProps> = ({
     return normalizedOptions.find(o => o.value === value) || normalizedOptions[0];
   }, [normalizedOptions, value]);
 
+  const [menuPos, setMenuPos] = useState<{ left: number; width: number; top?: number; bottom?: number }>({ left: 0, width: 160, top: 0 });
+  const menuRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!isOpen) return;
     const updatePosition = () => {
@@ -208,13 +213,21 @@ const RelativeSelect: React.FC<RelativeSelectProps> = ({
       const viewportHeight = window.innerHeight;
       const spaceBelow = viewportHeight - rect.bottom;
       const spaceAbove = rect.top;
-      setOpenUpwards(spaceBelow < 180 && spaceAbove > spaceBelow);
+      const shouldFlipUp = spaceBelow < 190 && spaceAbove > spaceBelow;
+      setOpenUpwards(shouldFlipUp);
+      setMenuPos({
+        left: rect.left,
+        width: rect.width,
+        ...(shouldFlipUp ? { bottom: viewportHeight - rect.top + 4 } : { top: rect.bottom + 4 })
+      });
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     window.addEventListener('orientationchange', updatePosition);
     return () => {
       window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
       window.removeEventListener('orientationchange', updatePosition);
     };
   }, [isOpen]);
@@ -222,7 +235,11 @@ const RelativeSelect: React.FC<RelativeSelectProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current && !containerRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setIsOpen(false);
       }
     };
@@ -253,11 +270,17 @@ const RelativeSelect: React.FC<RelativeSelectProps> = ({
         <ChevronDown size={14} className={`shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <div
-          className={`absolute left-0 right-0 bg-white border border-slate-200 rounded-lg shadow-xl py-1 z-[60] max-h-[165px] overflow-y-auto overscroll-contain custom-scrollbar ${
-            openUpwards ? 'bottom-full mb-1' : 'top-full mt-1'
-          }`}
+          ref={menuRef}
+          style={{
+            position: 'fixed',
+            left: `${menuPos.left}px`,
+            width: `${menuPos.width}px`,
+            ...(menuPos.top !== undefined ? { top: `${menuPos.top}px` } : { bottom: `${menuPos.bottom}px` }),
+            zIndex: 9999
+          }}
+          className="bg-white border border-slate-200 rounded-lg shadow-2xl py-1 max-h-[200px] overflow-y-auto overscroll-contain custom-scrollbar"
         >
           {normalizedOptions.map(opt => {
             const isSelected = opt.value === value;
@@ -278,7 +301,8 @@ const RelativeSelect: React.FC<RelativeSelectProps> = ({
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -1677,8 +1701,14 @@ const ItemCard: React.FC<ItemCardProps> = ({
   const matchingDiscourses = useMemo(() => {
     // The selected blueprint is the source of truth. Curriculum can be a stale
     // or shared object when switching between Tamil AT and Tamil BT blueprints.
-    return getDiscoursesForBlueprintItem(discourses, blueprintSubject, item.marksPerQuestion);
-  }, [discourses, blueprintSubject, item.marksPerQuestion]);
+    return getDiscoursesForBlueprintItem(discourses, blueprintSubject, item.marksPerQuestion, item.itemFormat);
+  }, [discourses, blueprintSubject, item.marksPerQuestion, item.itemFormat]);
+
+  const matchingDiscoursesB = useMemo(() => {
+    const marksB = item.marksPerQuestionB ?? item.marksPerQuestion;
+    const fmtB = item.itemFormatB || item.itemFormat;
+    return getDiscoursesForBlueprintItem(discourses, blueprintSubject, marksB, fmtB);
+  }, [discourses, blueprintSubject, item.marksPerQuestion, item.marksPerQuestionB, item.itemFormat, item.itemFormatB]);
 
   const isSameSubUnit = !item.subUnitIdB || item.subUnitId === item.subUnitIdB;
   const showInlineOr = item.hasInternalChoice && !renderAsOptionB && isSameSubUnit;
@@ -1993,13 +2023,13 @@ const ItemCard: React.FC<ItemCardProps> = ({
               className="flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4 custom-scrollbar"
               style={{ WebkitOverflowScrolling: 'touch' }}
             >
-              <div className="grid grid-cols-1 min-[440px]:grid-cols-2 gap-3 pb-8">
+              <div className="grid grid-cols-2 gap-2.5 pb-8">
                 {/* Unit & Sub-unit Quick Move (Always accessible on Mobile/Tablet) */}
-                <div className="min-[440px]:col-span-2 grid grid-cols-1 min-[440px]:grid-cols-2 gap-2.5 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100">
-                  <div className="min-[440px]:col-span-2 text-[10px] font-bold text-indigo-700 uppercase tracking-wider">
+                <div className="col-span-2 grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100">
+                  <div className="col-span-2 text-[10px] font-bold text-indigo-700 uppercase tracking-wider">
                     அலகு & துணை அலகு மாற்றம் (Move Unit / Sub-Unit)
                   </div>
-                  <div className={item.hasInternalChoice ? 'min-[440px]:col-span-2' : ''}>
+                  <div className={item.hasInternalChoice ? 'col-span-2' : ''}>
                     <label className="block text-[10px] text-slate-600 font-semibold uppercase mb-1">Unit (அலகு)</label>
                     <RelativeSelect
                       value={item.unitId}
@@ -2112,8 +2142,8 @@ const ItemCard: React.FC<ItemCardProps> = ({
                 </div>
 
                 {/* Discourse A */}
-                {Number(item.marksPerQuestion) >= 3 && Number(item.marksPerQuestion) <= 6 && (
-                  <div className="min-[440px]:col-span-2">
+                {Number(item.marksPerQuestion) >= 1 && Number(item.marksPerQuestion) <= 6 && (
+                  <div className="col-span-2">
                     <label className="block text-[10px] text-slate-500 font-semibold uppercase mb-1">
                       Discourse (A) — ({formatMatrixMark(item.marksPerQuestion)}M)
                     </label>
@@ -2142,7 +2172,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
 
                 {/* Internal Choice Toggle (hidden for 1 & 2 marks) */}
                 {item.marksPerQuestion > 2 && (
-                <div className="min-[440px]:col-span-2 flex items-center gap-2 py-1">
+                <div className="col-span-2 flex items-center gap-2 py-1">
                   <input
                     type="checkbox"
                     id={`or-${item.id}`}
@@ -2159,8 +2189,8 @@ const ItemCard: React.FC<ItemCardProps> = ({
 
                 {/* Option B Settings */}
                 {item.hasInternalChoice && (
-                  <div className="min-[440px]:col-span-2 grid grid-cols-1 min-[440px]:grid-cols-2 gap-3 pt-3 border-t border-purple-100 bg-purple-50/40 p-2.5 rounded-xl">
-                    <div className="min-[440px]:col-span-2 text-[10px] font-bold text-purple-700 uppercase tracking-wider">
+                  <div className="col-span-2 grid grid-cols-2 gap-2.5 pt-3 border-t border-purple-100 bg-purple-50/40 p-2.5 rounded-xl">
+                    <div className="col-span-2 text-[10px] font-bold text-purple-700 uppercase tracking-wider">
                       Option B Settings (ஆ வினா)
                     </div>
 
@@ -2234,8 +2264,8 @@ const ItemCard: React.FC<ItemCardProps> = ({
                       />
                     </div>
 
-                    {Number(item.marksPerQuestion) >= 3 && Number(item.marksPerQuestion) <= 6 && (
-                      <div className="min-[440px]:col-span-2">
+                    {Number(item.marksPerQuestion) >= 1 && Number(item.marksPerQuestion) <= 6 && (
+                      <div className="col-span-2">
                         <label className="block text-[10px] text-slate-500 mb-1 font-semibold uppercase">
                           Discourse (B) — ({formatMatrixMark(item.marksPerQuestion)}M)
                         </label>
@@ -2245,7 +2275,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
                             const id = e.target.value || undefined;
                             onUpdate(item.id, 'discourseIdB', id);
                             onUpdate(item.id, 'enableDiscourseB', !!id);
-                            const d = matchingDiscourses.find(entry => entry.id === id);
+                            const d = matchingDiscoursesB.find(entry => entry.id === id);
                             if (id && Number(item.marksPerQuestion) === 3 && /சிறுகுறிப்பு|short\s*note/i.test((d?.name || '') + ' ' + (d?.description || ''))) {
                               onUpdate(item.id, 'itemFormatB', ItemFormat.CRS1);
                             }
@@ -2253,7 +2283,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
                           className="w-full text-xs border border-purple-300 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-purple-400 bg-white"
                         >
                           <option value="">None (தேர்ந்தெடுக்கவும்)</option>
-                          {matchingDiscourses.map(d => (
+                          {matchingDiscoursesB.map(d => (
                             <option key={d.id} value={d.id}>
                               {d.name}{d.marks ? ` (${d.marks}M)` : ''}
                             </option>
@@ -2416,6 +2446,10 @@ interface SummaryBarProps {
   onOpenLog?: () => void;
   onBack?: () => void;
   isSaving?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 const SummaryBar: React.FC<SummaryBarProps> = ({
@@ -2429,7 +2463,11 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
   onSave,
   onOpenLog,
   onBack,
-  isSaving
+  isSaving,
+  onUndo,
+  onRedo,
+  canUndo = false,
+  canRedo = false,
 }) => {
   const showActions = !readOnly && (!isConfirmed || isAdmin);
   const showResetAndConfirm = !isConfirmed;
@@ -2492,9 +2530,34 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
         )}
       </div>
 
-      {/* Right Side: Compact, smaller Basic, Average, Profound pills */}
+      {/* Right Side: Undo/Redo icons on far left + Basic, Average, Profound pills on right */}
       {showResetAndConfirm && (
-        <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
+        <div className="flex flex-wrap items-center justify-between gap-1 w-full sm:w-auto sm:ml-auto">
+          {!readOnly && (
+            <div className="inline-flex items-center gap-1 mr-auto">
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo}
+                title="Undo"
+                aria-label="Undo"
+                className="p-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
+              >
+                <Undo2 size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={onRedo}
+                disabled={!canRedo}
+                title="Redo"
+                aria-label="Redo"
+                className="p-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
+              >
+                <Redo2 size={12} />
+              </button>
+            </div>
+          )}
+          <div className="inline-flex flex-wrap items-center justify-end gap-1 ml-auto">
           {([KnowledgeLevel.BASIC, KnowledgeLevel.AVERAGE, KnowledgeLevel.PROFOUND] as KnowledgeLevel[]).map(kl => {
             const { marks, target } = result.klSummary[kl] || { marks: 0, target: 0 };
             const c = KL_COLORS[kl];
@@ -2508,6 +2571,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </div>
@@ -2756,6 +2820,71 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const [dismissedRotateBanner, setDismissedRotateBanner] = useState(false);
   const rootWrapperRef = useRef<HTMLDivElement>(null);
 
+  // Undo / Redo history for blueprint items
+  const historyPastRef = useRef<BlueprintItem[][]>([]);
+  const historyFutureRef = useRef<BlueprintItem[][]>([]);
+  const lastItemsSnapshotRef = useRef<BlueprintItem[]>(JSON.parse(JSON.stringify(blueprint.items)));
+  const lastBlueprintIdRef = useRef<string>(blueprint.id);
+  const isRestoringHistoryRef = useRef<boolean>(false);
+  const [, setHistoryTick] = useState(0);
+
+  useEffect(() => {
+    if (lastBlueprintIdRef.current !== blueprint.id) {
+      lastBlueprintIdRef.current = blueprint.id;
+      historyPastRef.current = [];
+      historyFutureRef.current = [];
+      lastItemsSnapshotRef.current = JSON.parse(JSON.stringify(blueprint.items));
+      setHistoryTick(t => t + 1);
+      return;
+    }
+    if (isRestoringHistoryRef.current) {
+      isRestoringHistoryRef.current = false;
+      lastItemsSnapshotRef.current = JSON.parse(JSON.stringify(blueprint.items));
+      setHistoryTick(t => t + 1);
+      return;
+    }
+    const prevStr = JSON.stringify(lastItemsSnapshotRef.current);
+    const currStr = JSON.stringify(blueprint.items);
+    if (prevStr !== currStr) {
+      historyPastRef.current = [...historyPastRef.current.slice(-29), lastItemsSnapshotRef.current];
+      historyFutureRef.current = [];
+      lastItemsSnapshotRef.current = JSON.parse(currStr);
+      setHistoryTick(t => t + 1);
+    }
+  }, [blueprint.id, blueprint.items]);
+
+  const applyItemsSnapshot = useCallback((targetItems: BlueprintItem[]) => {
+    isRestoringHistoryRef.current = true;
+    const currentById = new Map(blueprint.items.map(i => [i.id, i]));
+    targetItems.forEach(targetItem => {
+      const curr = currentById.get(targetItem.id);
+      if (!curr || JSON.stringify(curr) !== JSON.stringify(targetItem)) {
+        onUpdateItem(targetItem.id, targetItem);
+      }
+    });
+  }, [blueprint.items, onUpdateItem]);
+
+  const handleUndo = useCallback(() => {
+    if (historyPastRef.current.length === 0) return;
+    const prev = historyPastRef.current[historyPastRef.current.length - 1];
+    historyPastRef.current = historyPastRef.current.slice(0, -1);
+    historyFutureRef.current = [...historyFutureRef.current, JSON.parse(JSON.stringify(blueprint.items))];
+    applyItemsSnapshot(prev);
+    setHistoryTick(t => t + 1);
+  }, [blueprint.items, applyItemsSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    if (historyFutureRef.current.length === 0) return;
+    const next = historyFutureRef.current[historyFutureRef.current.length - 1];
+    historyFutureRef.current = historyFutureRef.current.slice(0, -1);
+    historyPastRef.current = [...historyPastRef.current, JSON.parse(JSON.stringify(blueprint.items))];
+    applyItemsSnapshot(next);
+    setHistoryTick(t => t + 1);
+  }, [blueprint.items, applyItemsSnapshot]);
+  const [isCompactMobile, setIsCompactMobile] = useState(() =>
+    typeof window !== 'undefined' && (window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches)
+  );
+
   const GUIDE_DISMISSED_KEY = 'bp_matrix_guide_dismissed';
   const readGuideDismissed = (): boolean => {
     try {
@@ -2821,6 +2950,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       const coarsePointer = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
       const mobileWidth = typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 768;
       setIsMobileDevice(coarsePointer || mobileWidth);
+      setIsCompactMobile(typeof window !== 'undefined' && (window.innerWidth <= 900 || coarsePointer));
       setIsPortrait(window.innerHeight > window.innerWidth);
     };
 
@@ -2927,7 +3057,39 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     }
   }, [blueprint, paperType, curriculum]);
 
+  const getMissingDiscourseLabels = useCallback((): string[] => {
+    const missing: string[] = [];
+    const qMap = computeQuestionNumbersMap(blueprint.items, sections, curriculum, paperType);
+    const sorted = sortBlueprintItems(blueprint.items, curriculum, paperType);
+    sorted.forEach(item => {
+      const qLabel = qMap.get(item.id) || `Q# ${item.qNo || ''}`.trim();
+      const availableA = getDiscoursesForBlueprintItem(effectiveDiscourses, blueprint.subject, item.marksPerQuestion, item.itemFormat);
+      if (availableA.length > 0 && !String(item.discourseId || '').trim()) {
+        missing.push(`${qLabel} (${item.marksPerQuestion}M)`);
+      }
+      if (item.hasInternalChoice) {
+        const marksB = item.marksPerQuestionB ?? item.marksPerQuestion;
+        const fmtB = item.itemFormatB || item.itemFormat;
+        const availableB = getDiscoursesForBlueprintItem(effectiveDiscourses, blueprint.subject, marksB, fmtB);
+        if (availableB.length > 0 && !String(item.discourseIdB || '').trim()) {
+          missing.push(`${qLabel} (OR - ஆ, ${marksB}M)`);
+        }
+      }
+    });
+    return missing;
+  }, [blueprint.items, blueprint.subject, sections, curriculum, paperType, effectiveDiscourses]);
+
   const handleValidatedSave = async () => {
+    const missingDiscourses = getMissingDiscourseLabels();
+    if (missingDiscourses.length > 0) {
+      await Swal.fire({
+        title: 'டிஸ்கோர்ஸ் (Discourse) இல்லை',
+        html: `<div style="text-align:left;font-size:13px;line-height:1.6;"><p style="margin-bottom:8px;">கீழ்க்காணும் வினாவில் டிஸ்கோர்ஸ் கொடுக்கப்படவில்லை. எனவே அதை அப்டேட் செய்யவும்:</p><ul style="margin:0;padding-left:18px;font-weight:700;color:#b91c1c;">${missingDiscourses.map(lbl => `<li>${lbl}</li>`).join('')}</ul></div>`,
+        icon: 'warning',
+        confirmButtonText: 'சரி'
+      });
+      return;
+    }
     const blockers = validation.errors.filter(isStrictUnitWeightageError);
     const reviewItems = validation.errors.filter(error => error.type !== 'info' && !isStrictUnitWeightageError(error));
     if (blockers.length > 0) {
@@ -2946,6 +3108,16 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   };
 
   const handleValidatedConfirm = async () => {
+    const missingDiscourses = getMissingDiscourseLabels();
+    if (missingDiscourses.length > 0) {
+      await Swal.fire({
+        title: 'டிஸ்கோர்ஸ் (Discourse) இல்லை',
+        html: `<div style="text-align:left;font-size:13px;line-height:1.6;"><p style="margin-bottom:8px;">கீழ்க்காணும் வினாவில் டிஸ்கோர்ஸ் கொடுக்கப்படவில்லை. எனவே அதை அப்டேட் செய்யவும்:</p><ul style="margin:0;padding-left:18px;font-weight:700;color:#b91c1c;">${missingDiscourses.map(lbl => `<li>${lbl}</li>`).join('')}</ul></div>`,
+        icon: 'warning',
+        confirmButtonText: 'சரி'
+      });
+      return;
+    }
     const blockers = validation.errors.filter(isStrictUnitWeightageError);
     const reviewItems = validation.errors.filter(error => error.type !== 'info' && !isStrictUnitWeightageError(error));
     if (blockers.length > 0) {
@@ -3207,6 +3379,16 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       .reduce((acc, i) => acc + i.totalMarks, 0),
     [blueprint.items]);
 
+  const hasMissingBlueprintQuestions = useMemo(() => {
+    if (validation.grandTotal < blueprint.totalMarks) return true;
+    return sections.some(s => {
+      const count = blueprint.items
+        .filter(i => i.sectionId === s.id)
+        .reduce((acc, i) => acc + i.questionCount, 0);
+      return count < s.count;
+    });
+  }, [validation.grandTotal, blueprint.totalMarks, blueprint.items, sections]);
+
   const getSubUnitPercent = useCallback((unitId: string, subUnitId: string): number => {
     const t = getSubUnitTotal(unitId, subUnitId);
     return blueprint.totalMarks > 0 ? Math.round((t / blueprint.totalMarks) * 100) : 0;
@@ -3287,14 +3469,288 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         onOpenLog={() => setShowLogModal(true)}
         onBack={onBack}
         isSaving={isSaving}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        canUndo={historyPastRef.current.length > 0}
+        canRedo={historyFutureRef.current.length > 0}
       />
 
       {/* Matrix + Validation Side-by-Side */}
       <div className="flex flex-col xl:flex-row gap-3 items-start w-full">
         {/* Left: Fit-to-Screen One-Look Matrix Table + Collapsible Summaries */}
         <div className="w-full xl:flex-1 flex flex-col gap-3 min-w-0">
+          {isCompactMobile ? (
+            <div className="w-full border border-slate-200/90 rounded-2xl bg-white shadow-sm overflow-hidden">
+              <div
+                className="w-full overflow-x-auto custom-scrollbar bg-white"
+                style={{ WebkitOverflowScrolling: 'touch' }}
+                id="matrix-scroll-container"
+              >
+                <table
+                  className="border-separate border-spacing-0 table-fixed text-[10px]"
+                  style={{ width: `calc(138px + (${sections.length} * 112px))` }}
+                >
+                  <thead>
+                    <tr className="bg-slate-900 text-white">
+                      <th
+                        className="sticky left-0 top-0 z-30 bg-slate-900 text-white text-left pl-1.5 pr-1 py-1 text-[8.5px] font-bold border-r border-b border-slate-700 shadow-[2px_0_6px_rgba(15,23,42,0.25)]"
+                        style={{ width: '138px', minWidth: '138px', maxWidth: '138px' }}
+                      >
+                        UNIT / SUB UNIT
+                      </th>
+                      {sections.map(s => (
+                        <th
+                          key={s.id}
+                          className="sticky top-0 z-20 bg-slate-900 text-white text-center py-1 px-1 border-r border-b border-slate-700"
+                          style={{ width: '112px', minWidth: '112px', maxWidth: '112px' }}
+                        >
+                          <div className="font-black text-[11px] leading-tight">{s.marks}M</div>
+                          <div className="text-[9px] text-slate-300 font-medium leading-tight">
+                            {s.count}Q{s.optionCount > 0 ? <span className="text-purple-300 ml-1">· OR:{s.optionCount}</span> : ''}
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {curriculum.units.map(unit => {
+                      const unitPct = validation.analytics.unitTargets.find(target => target.unitId === unit.id)?.pct ?? 0;
+                      const unitTotal = getUnitTotal(unit.id);
+                      return (
+                        <React.Fragment key={unit.id}>
+                          {/* Horizontal 1-Line Unit Header Row */}
+                          <tr
+                            className="bg-indigo-50"
+                            onClick={() => showFullSubUnitName(`Unit ${unit.unitNumber} (${unitPct}%)`, unit.name)}
+                          >
+                            <td
+                              className="sticky left-0 z-10 bg-indigo-50 border-t-[1.5px] border-b border-indigo-200 px-1.5 py-0.5 shadow-[2px_0_5px_rgba(15,23,42,0.08)] cursor-pointer overflow-hidden"
+                              style={{ width: '138px', minWidth: '138px', maxWidth: '138px', overflow: 'hidden' }}
+                              title={`${unit.unitNumber}. ${unit.name} (${unitPct}%)`}
+                            >
+                              <div className="flex items-center justify-between gap-1 w-full overflow-hidden">
+                                <span
+                                  className="font-bold text-indigo-950 leading-tight whitespace-nowrap overflow-hidden text-ellipsis block flex-1 min-w-0 tamil-font"
+                                  style={{ fontSize: '13px' }}
+                                >
+                                  {unit.unitNumber}. {unit.name}
+                                </span>
+                                <span
+                                  className="font-bold text-red-700 bg-red-100 border border-red-200 rounded px-1 leading-4 shrink-0"
+                                  style={{ fontSize: '9.5px' }}
+                                >
+                                  {unitPct}%
+                                </span>
+                              </div>
+                            </td>
+                            {sections.map(s => (
+                              <td
+                                key={`u-hdr-${unit.id}-${s.id}`}
+                                className="bg-indigo-50/70 border-t-[1.5px] border-b border-r border-indigo-100"
+                              />
+                            ))}
+                          </tr>
+
+                          {/* Sub-Unit Rows */}
+                          {unit.subUnits.map(subUnit => {
+                            const subTotal = getSubUnitTotal(unit.id, subUnit.id);
+                            const subPct = getSubUnitPercent(unit.id, subUnit.id);
+                            return (
+                              <tr
+                                key={subUnit.id}
+                                data-subunit-row={subUnit.id}
+                                className={highlightedSubUnitId === subUnit.id ? 'bg-amber-100/90' : 'bg-white'}
+                              >
+                                <td
+                                  className={`sticky left-0 z-10 border-b border-r border-slate-200 px-1.5 py-1 align-middle shadow-[2px_0_5px_rgba(15,23,42,0.08)] cursor-pointer overflow-hidden ${
+                                    highlightedSubUnitId === subUnit.id ? 'bg-amber-100' : 'bg-white'
+                                  }`}
+                                  style={{ width: '138px', minWidth: '138px', maxWidth: '138px', overflow: 'hidden' }}
+                                  title={`${subUnit.name} (${subTotal}M · ${subPct}%)`}
+                                  onClick={() => showFullSubUnitName(unit.name, subUnit.name)}
+                                >
+                                  <div className="flex flex-col justify-center gap-1 w-full min-w-0 overflow-hidden">
+                                    <span
+                                      className="font-semibold text-slate-900 leading-tight whitespace-nowrap overflow-hidden text-ellipsis block w-full tamil-font"
+                                      style={{ fontSize: '13px' }}
+                                    >
+                                      {subUnit.name}
+                                    </span>
+                                    <div className="flex items-center justify-between leading-none w-full" style={{ fontSize: '9.5px' }}>
+                                      <span className="font-bold text-slate-800">{subTotal > 0 ? `${subTotal}M` : '–'}</span>
+                                      {subTotal > 0 && <span className="font-bold text-red-600">{subPct}%</span>}
+                                    </div>
+                                  </div>
+                                </td>
+
+                                {sections.map(section => {
+                                  const cellItems = getCellItems(unit.id, subUnit.id, section.id);
+                                  const optionBItems = getOptionBItems(unit.id, subUnit.id, section.id);
+                                  const cellKey = `${unit.id}:${subUnit.id}:${section.id}`;
+                                  const isDropActive = dropTarget === cellKey;
+                                  return (
+                                    <td
+                                      key={section.id}
+                                      data-matrix-cell={cellKey}
+                                      className={`border-b border-r border-slate-200 p-1 align-top transition-colors ${
+                                        isDropActive
+                                          ? 'bg-indigo-100/90 ring-2 ring-inset ring-indigo-500'
+                                          : draggingItemId
+                                            ? 'bg-indigo-50/30'
+                                            : ''
+                                      }`}
+                                      onDragOver={e => {
+                                        handleDragOver(e);
+                                        setDropTarget(cellKey);
+                                      }}
+                                      onDragLeave={() => setDropTarget(current => (current === cellKey ? null : current))}
+                                      onDrop={e => handleDrop(e, unit.id, subUnit.id, section.id)}
+                                    >
+                                      <div className="space-y-1 min-h-[26px] flex flex-col justify-between">
+                                        <div className="space-y-1">
+                                          {cellItems.map(item => {
+                                            const usedInSection = blueprint.items
+                                              .filter(i => i.sectionId === section.id && i.hasInternalChoice)
+                                              .reduce((acc, i) => acc + (i.questionCount || 1), 0);
+                                            const isChoiceDisabled =
+                                              item.marksPerQuestion <= 2 ||
+                                              (!item.hasInternalChoice && (
+                                                section.optionCount > 0
+                                                  ? usedInSection >= section.optionCount
+                                                  : blueprint.items.some(i => i.marksPerQuestion === item.marksPerQuestion && i.hasInternalChoice)
+                                              ));
+                                            return (
+                                              <div key={item.id} className="relative">
+                                                <ItemCard
+                                                  item={item}
+                                                  blueprintSubject={blueprint.subject}
+                                                  curriculum={curriculum}
+                                                  discourses={effectiveDiscourses}
+                                                  onTouchPointerDown={handleTouchPointerDown}
+                                                  onTouchPointerUp={handleTouchPointerUp}
+                                                  mobileGestures={mobileGestures}
+                                                  readOnly={readOnly}
+                                                  isEditing={editingItemId === item.id}
+                                                  isActive={activeOptionGroupId === item.id}
+                                                  isDragging={draggingItemId === item.id}
+                                                  qNumber={questionNumbersMap.get(item.id)}
+                                                  internalChoiceDisabled={isChoiceDisabled}
+                                                  onEdit={() => setEditingItemId(item.id)}
+                                                  onClose={() => setEditingItemId(null)}
+                                                  onToggleActive={() => setActiveOptionGroupId(prev => (prev === item.id ? null : item.id))}
+                                                  onUpdate={onUpdateItem}
+                                                  onMoveItem={onMoveItem}
+                                                  onRemove={onRemoveItem}
+                                                  onDragStart={handleDragStart}
+                                                  onDragEnd={handleDragEnd}
+                                                />
+                                              </div>
+                                            );
+                                          })}
+                                          {optionBItems.map(item => (
+                                            <div key={`${item.id}-option-b`} className="relative">
+                                              <ItemCard
+                                                item={item}
+                                                blueprintSubject={blueprint.subject}
+                                                curriculum={curriculum}
+                                                discourses={effectiveDiscourses}
+                                                onTouchPointerDown={handleTouchPointerDown}
+                                                onTouchPointerUp={handleTouchPointerUp}
+                                                mobileGestures={mobileGestures}
+                                                readOnly={readOnly}
+                                                isEditing={editingOptionBId === item.id}
+                                                isActive={activeOptionGroupId === item.id}
+                                                isDragging={draggingItemId === `${item.id}:b`}
+                                                renderAsOptionB
+                                                qNumber={questionNumbersMap.get(item.id)}
+                                                onEdit={() => setEditingOptionBId(item.id)}
+                                                onClose={() => setEditingOptionBId(null)}
+                                                onToggleActive={() => setActiveOptionGroupId(prev => (prev === item.id ? null : item.id))}
+                                                onUpdate={onUpdateItem}
+                                                onMoveItem={onMoveItem}
+                                                onRemove={onRemoveItem}
+                                                onDragStart={handleDragStart}
+                                                onDragEnd={handleDragEnd}
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                        {!readOnly && hasMissingBlueprintQuestions && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onAddItem?.(unit.id, subUnit.id, section.id)}
+                                            className="w-full text-[10px] leading-none py-0.5 text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 border border-dashed border-transparent hover:border-indigo-300 rounded transition-all opacity-50"
+                                            title="வினா சேர்க்கவும்"
+                                          >
+                                            +
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+
+                          {/* Unit Total Row */}
+                          <tr className="bg-slate-50 text-indigo-700 font-bold text-[10px]">
+                            <td
+                              className="sticky left-0 z-10 bg-slate-100 border-b-[1.5px] border-r border-slate-300 px-1.5 py-0.5 shadow-[2px_0_5px_rgba(15,23,42,0.08)]"
+                              style={{ width: '138px', minWidth: '138px', maxWidth: '138px' }}
+                            >
+                              <div className="flex items-center justify-between text-slate-700 text-[8px]">
+                                <span>U{unit.unitNumber} Total</span>
+                                <span className="bg-amber-400 text-slate-900 rounded px-1 py-0.5 font-extrabold text-[8px] leading-none">
+                                  {unitTotal}M
+                                </span>
+                              </div>
+                            </td>
+                            {sections.map(s => {
+                              const count = blueprint.items
+                                .filter(i => i.unitId === unit.id && i.sectionId === s.id)
+                                .reduce((acc, i) => acc + i.questionCount, 0);
+                              return (
+                                <td key={`u-tot-${unit.id}-${s.id}`} className="border-b-[1.5px] border-r border-slate-300 text-center py-0.5">
+                                  {count || '–'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+
+                  <tfoot>
+                    <tr className="bg-slate-900 text-white font-bold text-[10.5px]">
+                      <td
+                        className="sticky left-0 bottom-0 z-30 bg-slate-900 text-left pl-2 pr-1 py-1.5 border-r border-slate-700 shadow-[2px_0_6px_rgba(15,23,42,0.25)]"
+                        style={{ width: '138px', minWidth: '138px', maxWidth: '138px' }}
+                      >
+                        TOTAL{' '}
+                        <span className={`inline-block rounded px-1.5 py-0.5 ml-1 text-[10.5px] text-white ${validation.grandTotal === blueprint.totalMarks ? 'bg-green-600' : 'bg-red-600'}`}>
+                          {validation.grandTotal}M
+                        </span>
+                      </td>
+                      {sections.map(s => {
+                        const secItems = blueprint.items.filter(i => i.sectionId === s.id);
+                        const total = secItems.reduce((acc, i) => acc + i.questionCount, 0);
+                        return (
+                          <td key={`m-agg-${s.id}`} className="sticky bottom-0 z-20 bg-slate-900 text-center py-1.5 px-1 border-r border-slate-700">
+                            {total}Q
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          ) : (
           <div
-            className="w-full overflow-x-auto border border-slate-200/90 rounded-2xl bg-white shadow-sm custom-scrollbar"
+            className="w-full overflow-x-auto overflow-y-auto max-h-[75vh] border border-slate-200/90 rounded-2xl bg-white shadow-sm custom-scrollbar"
             id="matrix-scroll-container"
           >
             <table className={`w-full ${isMobileDevice && isPortrait ? 'min-w-[520px]' : ''} text-[10px] border-collapse border border-slate-300 table-fixed`}>
@@ -3310,12 +3766,12 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
 
               <thead>
                 <tr className="bg-slate-900 text-white">
-                  <th className="border border-slate-700 p-0.5 sm:p-1 text-center text-[8px] sm:text-[10px]">#</th>
-                  <th className="border border-slate-700 p-0.5 sm:p-1 text-center text-[8px] sm:text-[9px]">UNIT</th>
-                  <th className="border border-slate-700 p-0.5 sm:p-1 text-left text-[8px] sm:text-[10px] truncate">SUB UNIT</th>
-                  <th className="border border-slate-700 p-0.5 sm:p-1 text-center bg-amber-500 text-black font-black text-[9px] sm:text-[10px]">M</th>
+                  <th className="sticky top-0 z-20 bg-slate-900 border border-slate-700 p-0.5 sm:p-1 text-center text-[8px] sm:text-[10px]">#</th>
+                  <th className="sticky top-0 z-20 bg-slate-900 border border-slate-700 p-0.5 sm:p-1 text-center text-[8px] sm:text-[9px]">UNIT</th>
+                  <th className="sticky top-0 z-20 bg-slate-900 border border-slate-700 p-0.5 sm:p-1 text-left text-[8px] sm:text-[10px] truncate">SUB UNIT</th>
+                  <th className="sticky top-0 z-20 border border-slate-700 p-0.5 sm:p-1 text-center bg-amber-500 text-black font-black text-[9px] sm:text-[10px]">M</th>
                   {sections.map(s => (
-                    <th key={s.id} className="border border-slate-700 p-0.5 sm:p-1 text-center">
+                    <th key={s.id} className="sticky top-0 z-20 bg-slate-900 border border-slate-700 p-0.5 sm:p-1 text-center">
                       <div className="font-black text-[9px] sm:text-[11px] leading-tight">{s.marks}M</div>
                       <div className="text-[7px] sm:text-[8px] text-slate-300 font-semibold leading-tight">
                         ({s.count}Q){s.optionCount > 0 ? <span className="text-purple-300 ml-0.5">OR:{s.optionCount}</span> : ''}
@@ -3501,7 +3957,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                         </div>
                                       ))}
                                     </div>
-                                    {!readOnly && (
+                                    {!readOnly && hasMissingBlueprintQuestions && (
                                       <button
                                         type="button"
                                         onClick={() => onAddItem?.(unit.id, subUnit.id, section.id)}
@@ -3544,10 +4000,10 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
 
                 {/* Grand Total Row */}
                 <tr className="bg-slate-900 text-white font-black text-center text-[9px] sm:text-[10px]">
-                  <td colSpan={3} className="border border-slate-700 px-2 py-1.5 text-right uppercase tracking-wider">
+                  <td colSpan={3} className="sticky bottom-0 z-20 bg-slate-900 border border-slate-700 px-2 py-1.5 text-right uppercase tracking-wider">
                     Aggregates ({validation.grandTime}m)
                   </td>
-                  <td className={`border border-slate-700 p-1 ${validation.grandTotal === blueprint.totalMarks ? 'bg-green-500' : 'bg-red-500'} text-white`}>
+                  <td className={`sticky bottom-0 z-20 border border-slate-700 p-1 ${validation.grandTotal === blueprint.totalMarks ? 'bg-green-500' : 'bg-red-500'} text-white`}>
                     {validation.grandTotal}
                   </td>
                   {sections.map(s => {
@@ -3556,7 +4012,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                     const totalM = secItems.reduce((acc, i) => acc + i.totalMarks, 0);
                     const totalT = secItems.reduce((acc, i) => acc + (Number(i.time) || getDefaultQuestionTime(i.marksPerQuestion, i.questionCount)), 0);
                     return (
-                      <td key={s.id} className="border border-slate-700 p-1 align-middle">
+                      <td key={s.id} className="sticky bottom-0 z-20 bg-slate-900 border border-slate-700 p-1 align-middle">
                         <div className="text-[10px] sm:text-[11px] leading-tight">{total}</div>
                         <div className="text-[7px] sm:text-[8px] opacity-70 font-normal leading-tight">{totalM}M·{totalT}m</div>
                       </td>
@@ -3566,6 +4022,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
               </tbody>
             </table>
           </div>
+          )}
 
           <BlueprintSummaryTable blueprint={blueprint} validation={validation} />
           <AnalyticsPanel result={validation} />

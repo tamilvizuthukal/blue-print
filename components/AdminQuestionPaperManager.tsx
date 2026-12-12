@@ -909,32 +909,11 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                             })}
                         </select>
                     </div>
-
-                    <div className="relative min-w-0 lg:flex-1 lg:max-w-md">
-                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={16} />
-                        <input
-                            type="text"
-                            placeholder="Search by subject, class, teacher, or set..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full h-11 pl-10 pr-9 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-50 focus:border-indigo-300 bg-slate-50/70 text-xs sm:text-sm font-medium text-gray-800 placeholder:text-gray-400 transition-all"
-                        />
-                        {searchTerm && (
-                            <button
-                                type="button"
-                                onClick={() => setSearchTerm('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200/80 text-slate-600 hover:bg-slate-300 flex items-center justify-center transition-colors"
-                                aria-label="Clear search"
-                            >
-                                <X size={13} />
-                            </button>
-                        )}
-                    </div>
                 </div>
 
                 {/* Webmaster Bulk Action Dock */}
                 {user.role === 'WEBMASTER' && (
-                    <div className="rounded-2xl bg-gradient-to-r from-slate-50 via-indigo-50/45 to-slate-50 border border-slate-200/80 p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+                    <div className="rounded-xl bg-gradient-to-r from-slate-50 via-indigo-50/45 to-slate-50 border border-slate-200/80 p-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
                         <div className="hidden sm:flex items-center gap-2 px-1">
                             <span className="w-2 h-2 rounded-full bg-indigo-500" />
                             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
@@ -945,71 +924,93 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                             </span>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 sm:gap-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                             <button
                                 type="button"
                                 onClick={handleBulkExamExportClick}
-                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-rose-600 to-rose-500 hover:from-rose-700 hover:to-rose-600 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-rose-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                className="group h-8 px-2.5 py-1 bg-gradient-to-br from-rose-600 to-rose-500 hover:from-rose-700 hover:to-rose-600 text-white rounded-lg font-bold text-[11px] shadow-xs hover:shadow-sm transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                                 title="Bulk Print / Export selected Exam PDFs as ZIP"
                             >
-                                <Download size={16} className="shrink-0 group-hover:-translate-y-0.5 transition-transform" />
-                                <span className="leading-tight text-center">Bulk Print</span>
-                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">ZIP</span>
+                                <Download size={13} className="shrink-0 group-hover:-translate-y-0.5 transition-transform" />
+                                <span className="leading-tight whitespace-nowrap">Bulk Print</span>
+                                <span className="hidden md:inline-flex px-1 py-0.5 rounded bg-white/20 text-[8.5px] font-black uppercase tracking-wider">ZIP</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleBulkExamExportMergeClick}
-                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-purple-600 to-violet-600 hover:from-purple-700 hover:to-violet-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-purple-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                className="group h-8 px-2.5 py-1 bg-gradient-to-br from-purple-600 to-violet-600 hover:from-purple-700 hover:to-violet-700 text-white rounded-lg font-bold text-[11px] shadow-xs hover:shadow-sm transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                                 title="Bulk Print / Merge selected Exam PDFs into a Single PDF"
                             >
-                                <Layers3 size={16} className="shrink-0 group-hover:scale-105 transition-transform" />
-                                <span className="leading-tight text-center sm:hidden">Print Merge</span>
-                                <span className="hidden sm:inline leading-tight">Bulk Print Merge</span>
-                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">PDF</span>
+                                <Layers3 size={13} className="shrink-0 group-hover:scale-105 transition-transform" />
+                                <span className="leading-tight whitespace-nowrap sm:hidden">Print Merge</span>
+                                <span className="hidden sm:inline leading-tight whitespace-nowrap">Bulk Print Merge</span>
+                                <span className="hidden md:inline-flex px-1 py-0.5 rounded bg-white/20 text-[8.5px] font-black uppercase tracking-wider">PDF</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleAnswerKeyAll}
-                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-amber-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                className="group h-8 px-2.5 py-1 bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-lg font-bold text-[11px] shadow-xs hover:shadow-sm transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                                 title="Generate Answer Key PDFs for all papers and save into DesignCraft-QP A, B, C sets"
                             >
-                                <KeyRound size={16} className="shrink-0 group-hover:rotate-12 transition-transform" />
-                                <span className="leading-tight text-center">Answer Key All</span>
-                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">A·B·C</span>
+                                <KeyRound size={13} className="shrink-0 group-hover:rotate-12 transition-transform" />
+                                <span className="leading-tight whitespace-nowrap">Answer Key All</span>
+                                <span className="hidden md:inline-flex px-1 py-0.5 rounded bg-white/20 text-[8.5px] font-black uppercase tracking-wider">A·B·C</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleAnswerKeyOnlyMerge}
-                                className="group min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-sky-600 to-cyan-600 hover:from-sky-700 hover:to-cyan-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-sky-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                className="group h-8 px-2.5 py-1 bg-gradient-to-br from-sky-600 to-cyan-600 hover:from-sky-700 hover:to-cyan-700 text-white rounded-lg font-bold text-[11px] shadow-xs hover:shadow-sm transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                                 title="Merge all Answer Keys (even/duplex pages only) into DesignCraft-QP exam folder"
                             >
-                                <Layers3 size={16} className="shrink-0 group-hover:scale-105 transition-transform" />
-                                <span className="leading-tight text-center">Answer Key Only Merge</span>
-                                <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">2·4·6</span>
+                                <Layers3 size={13} className="shrink-0 group-hover:scale-105 transition-transform" />
+                                <span className="leading-tight whitespace-nowrap">Answer Key Only Merge</span>
+                                <span className="hidden md:inline-flex px-1 py-0.5 rounded bg-white/20 text-[8.5px] font-black uppercase tracking-wider">2·4·6</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={handleBulkConfirmAll}
-                                className="group relative min-h-[60px] sm:min-h-0 sm:h-11 px-2 sm:px-4 py-2 bg-gradient-to-br from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white rounded-xl font-bold text-[11px] sm:text-sm shadow-sm shadow-emerald-200/80 hover:shadow-md transition-all active:scale-95 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer"
+                                className="group relative h-8 px-2.5 py-1 bg-gradient-to-br from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white rounded-lg font-bold text-[11px] shadow-xs hover:shadow-sm transition-all active:scale-95 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                                 title="Confirm all question papers for the selected exam"
                             >
-                                <CheckCircle size={16} className="shrink-0 group-hover:scale-105 transition-transform" />
-                                <span className="leading-tight text-center">Confirm All</span>
+                                <CheckCircle size={13} className="shrink-0 group-hover:scale-105 transition-transform" />
+                                <span className="leading-tight whitespace-nowrap">Confirm All</span>
                                 {pendingConfirmCount > 0 ? (
-                                    <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-white text-emerald-700 text-[10px] font-black shadow-xs">
+                                    <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded-full bg-white text-emerald-700 text-[9.5px] font-black shadow-xs">
                                         {pendingConfirmCount}
                                     </span>
                                 ) : (
-                                    <span className="hidden md:inline-flex px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase tracking-wider">Done</span>
+                                    <span className="hidden md:inline-flex px-1 py-0.5 rounded bg-white/20 text-[8.5px] font-black uppercase tracking-wider">Done</span>
                                 )}
                             </button>
                         </div>
                     </div>
                 )}
+
+                {/* Search Input Below Buttons */}
+                <div className="relative min-w-0 w-full">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={16} />
+                    <input
+                        type="text"
+                        placeholder="Search by subject, class, teacher, or set..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full h-10 pl-10 pr-9 border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-50 focus:border-indigo-300 bg-slate-50/70 text-xs sm:text-sm font-medium text-gray-800 placeholder:text-gray-400 transition-all"
+                    />
+                    {searchTerm && (
+                        <button
+                            type="button"
+                            onClick={() => setSearchTerm('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200/80 text-slate-600 hover:bg-slate-300 flex items-center justify-center transition-colors"
+                            aria-label="Clear search"
+                        >
+                            <X size={13} />
+                        </button>
+                    )}
+                </div>
             </div>
 
             {/* Mobile & Tablet Native App Card/List View */}

@@ -156,17 +156,17 @@ export const DEFAULT_QUESTION_PAPER_LAYOUT: QuestionPaperLayout = {
   mode: 'smart',
   pageSize: 'A4',
   orientation: 'portrait',
-  margins: { top: 20, right: 25, bottom: 18, left: 25 },
+  margins: { top: 15, right: 15, bottom: 15, left: 15 },
   typography: {
     bodyFontFamily: 'TAU-Paalai',
-    bodyFontSize: 12,
-    bodyLineHeight: 1.6,
+    bodyFontSize: 13,
+    bodyLineHeight: 1.5,
     headingFontFamily: 'TAU-Urai',
-    headingFontSize: 13,
+    headingFontSize: 13.5,
     englishFontFamily: 'Times New Roman',
   },
-  questionSpacing: 4,
-  sectionSpacing: 5,
+  questionSpacing: 3,
+  sectionSpacing: 4.5,
   pageRules: [],
   questionOverrides: {},
   sectionOverrides: {},
@@ -360,10 +360,10 @@ export function normalizeQuestionPaperLayout(
 
   const marginsSource = source.margins && typeof source.margins === 'object' ? source.margins : {};
   const margins: QuestionPaperMargins = {
-    top: clampNumber(marginsSource.top, 5, 40, defaults.margins.top),
-    right: clampNumber(marginsSource.right, 5, 40, defaults.margins.right),
-    bottom: clampNumber(marginsSource.bottom, 5, 40, defaults.margins.bottom),
-    left: clampNumber(marginsSource.left, 5, 40, defaults.margins.left),
+    top: clampNumber(marginsSource.top, 3, 40, defaults.margins.top),
+    right: clampNumber(marginsSource.right, 3, 40, defaults.margins.right),
+    bottom: clampNumber(marginsSource.bottom, 3, 40, defaults.margins.bottom),
+    left: clampNumber(marginsSource.left, 3, 40, defaults.margins.left),
   };
 
   const typographySource = source.typography && typeof source.typography === 'object' ? source.typography : {};

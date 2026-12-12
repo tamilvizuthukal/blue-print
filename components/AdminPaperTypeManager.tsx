@@ -143,131 +143,145 @@ const AdminPaperTypeManager = () => {
                         {editingId && <span className="text-[10px] font-black bg-purple-100 text-purple-600 px-2 py-1 rounded-lg uppercase tracking-widest">ID: {editingId}</span>}
                     </div>
 
-                    <div className="p-6 space-y-8">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="space-y-2">
-                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest ml-1">Pattern Name</label>
+                    <div className="p-4 sm:p-6 space-y-6">
+                        <div className="grid grid-cols-2 gap-3 sm:gap-5">
+                            <div className="space-y-1.5 min-w-0">
+                                <label className="text-[10px] sm:text-[11px] font-black text-gray-400 uppercase tracking-wider ml-0.5 block">Pattern Name</label>
                                 <input
-                                    placeholder="e.g. Revision Exam / Monthly Test"
-                                    className="w-full text-sm border border-gray-100 rounded-2xl p-4 bg-gray-50/50 focus:bg-white focus:ring-4 focus:ring-purple-50 focus:border-purple-200 outline-none transition-all font-bold text-gray-700"
+                                    placeholder="e.g. Revision Exam"
+                                    className="w-full text-xs sm:text-sm border border-gray-200 rounded-xl p-2.5 sm:p-3.5 bg-gray-50/50 focus:bg-white focus:ring-4 focus:ring-purple-50 focus:border-purple-200 outline-none transition-all font-bold text-gray-700"
                                     value={formData.name || ''}
                                     onChange={e => setFormData({ ...formData, name: e.target.value })}
                                 />
                             </div>
-                            <div className="space-y-2">
-                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest ml-1">Brief Description</label>
+                            <div className="space-y-1.5 min-w-0">
+                                <label className="text-[10px] sm:text-[11px] font-black text-gray-400 uppercase tracking-wider ml-0.5 block">Brief Description</label>
                                 <input
-                                    placeholder="What is this exam pattern for?"
-                                    className="w-full text-sm border border-gray-100 rounded-2xl p-4 bg-gray-50/50 focus:bg-white focus:ring-4 focus:ring-purple-50 focus:border-purple-200 outline-none transition-all font-medium text-gray-600"
+                                    placeholder="Pattern description"
+                                    className="w-full text-xs sm:text-sm border border-gray-200 rounded-xl p-2.5 sm:p-3.5 bg-gray-50/50 focus:bg-white focus:ring-4 focus:ring-purple-50 focus:border-purple-200 outline-none transition-all font-medium text-gray-600"
                                     value={formData.description || ''}
                                     onChange={e => setFormData({ ...formData, description: e.target.value })}
                                 />
                             </div>
                         </div>
 
-                        <div className="bg-gray-50/50 p-6 rounded-[24px] border border-gray-100">
-                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                        <div className="bg-gray-50/50 p-4 sm:p-6 rounded-[24px] border border-gray-100">
+                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-5">
                                 <div className="flex items-center gap-2">
                                     <div className="w-1.5 h-5 bg-purple-600 rounded-full"></div>
                                     <label className="text-xs font-black text-gray-500 uppercase tracking-widest">Sections Configuration</label>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <div className="flex items-center gap-2 bg-purple-100/60 px-3.5 py-1.5 rounded-full border border-purple-200 shadow-sm">
-                                        <span className="text-[10px] font-black text-purple-600 uppercase tracking-wider">Total Marks:</span>
-                                        <span className="text-sm font-black text-purple-800">{(formData.sections || []).reduce((sum, s) => sum + (s.marks * s.count), 0)}</span>
+                                <div className="flex flex-nowrap items-center gap-2 w-full sm:w-auto">
+                                    <div className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-purple-100/60 px-2.5 py-1 rounded-full border border-purple-200 shadow-xs whitespace-nowrap">
+                                        <span className="text-[9.5px] font-black text-purple-600 uppercase tracking-wider">Total Marks:</span>
+                                        <span className="text-xs font-black text-purple-800">{(formData.sections || []).reduce((sum, s) => sum + (s.marks * s.count), 0)}</span>
                                     </div>
-                                    <div className="flex items-center gap-2 bg-emerald-100/60 px-3.5 py-1.5 rounded-full border border-emerald-200 shadow-sm">
-                                        <span className="text-[10px] font-black text-emerald-600 uppercase tracking-wider">Estimated Time:</span>
-                                        <span className="text-sm font-black text-emerald-800">{(formData.sections || []).reduce((sum, s) => sum + ((s.timePerQuestion || 0) * s.count), 0)} mins</span>
+                                    <div className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-emerald-100/60 px-2.5 py-1 rounded-full border border-emerald-200 shadow-xs whitespace-nowrap">
+                                        <span className="text-[9.5px] font-black text-emerald-600 uppercase tracking-wider">Estimated Time:</span>
+                                        <span className="text-xs font-black text-emerald-800">{(formData.sections || []).reduce((sum, s) => sum + ((s.timePerQuestion || 0) * s.count), 0)} mins</span>
                                     </div>
                                 </div>
                             </div>
 
-                            <div className="space-y-6">
+                            <div className="space-y-4">
                                 {(formData.sections || []).map((s, idx) => (
-                                    <div key={idx} className="bg-white p-6 rounded-[20px] border border-gray-100 shadow-sm hover:shadow-md transition-all duration-300 relative">
+                                    <div key={idx} className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-300 relative">
                                         
                                         {/* Section Header */}
-                                        <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-5">
-                                            <div className="flex items-center gap-2.5">
-                                                <span className="bg-indigo-900 text-indigo-100 px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wider shadow-sm">
+                                        <div className="flex items-start justify-between border-b border-gray-100 pb-2.5 mb-3.5">
+                                            <div className="flex flex-col items-start gap-1">
+                                                <span className="bg-indigo-900 text-indigo-100 px-2.5 py-0.5 rounded-lg text-[11px] font-black uppercase tracking-wider shadow-xs">
                                                     Section {idx + 1}
                                                 </span>
-                                                <span className="text-xs text-gray-400 font-medium">Configure rules and metrics for this section</span>
+                                                <span className="text-[11px] text-gray-400 font-medium">Configure rules and metrics for this section</span>
                                             </div>
                                             <button
                                                 type="button"
                                                 onClick={() => removeSection(idx)}
-                                                className="text-gray-300 hover:text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-all duration-200 cursor-pointer"
+                                                className="text-gray-300 hover:text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-all duration-200 cursor-pointer shrink-0"
                                                 title="Remove Section"
                                             >
                                                 <Trash2 size={16} />
                                             </button>
                                         </div>
 
-                                        <div className="space-y-4">
-                                            {/* Color-Coded 6-column Grid */}
-                                            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                                        <div className="space-y-3">
+                                            {/* Label + Inline Input Rows */}
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                                                 
                                                 {/* Q. Count (Blue) */}
-                                                <div className="space-y-1">
-                                                    <label className="text-[10px] font-black text-blue-500 uppercase tracking-wider block">Questions (Count)</label>
+                                                <div className="flex items-center justify-between gap-2 bg-blue-50/20 border border-blue-100 rounded-xl px-3 py-1.5">
+                                                    <label className="text-[10px] font-black text-blue-600 uppercase tracking-wider">Questions (Count)</label>
                                                     <input 
                                                         type="number" 
-                                                        className="w-full border border-blue-100 bg-blue-50/20 hover:bg-blue-50/40 rounded-xl p-3 text-center text-sm font-bold text-blue-900 focus:ring-4 focus:ring-blue-100 focus:border-blue-300 transition-all font-mono outline-none" 
+                                                        className="w-20 border border-blue-200 bg-white rounded-lg px-2 py-1 text-center text-xs font-bold text-blue-900 focus:ring-2 focus:ring-blue-100 focus:border-blue-300 transition-all font-mono outline-none" 
                                                         value={isNaN(s.count) ? '' : s.count} 
                                                         onChange={e => updateSection(idx, 'count', parseInt(e.target.value) || 0)} 
                                                     />
                                                 </div>
                                                 
                                                 {/* Marks/Q (Purple) */}
-                                                <div className="space-y-1">
-                                                    <label className="text-[10px] font-black text-purple-500 uppercase tracking-wider block">Marks per Q</label>
+                                                <div className="flex items-center justify-between gap-2 bg-purple-50/20 border border-purple-100 rounded-xl px-3 py-1.5">
+                                                    <label className="text-[10px] font-black text-purple-600 uppercase tracking-wider">Marks per Q</label>
                                                     <input 
                                                         type="number" 
-                                                        className="w-full border border-purple-100 bg-purple-50/20 hover:bg-purple-50/40 rounded-xl p-3 text-center text-sm font-bold text-purple-900 focus:ring-4 focus:ring-purple-100 focus:border-purple-300 transition-all font-mono outline-none" 
+                                                        className="w-20 border border-purple-200 bg-white rounded-lg px-2 py-1 text-center text-xs font-bold text-purple-900 focus:ring-2 focus:ring-purple-100 focus:border-purple-300 transition-all font-mono outline-none" 
                                                         value={isNaN(s.marks) ? '' : s.marks} 
                                                         onChange={e => updateSection(idx, 'marks', parseInt(e.target.value) || 0)} 
                                                     />
                                                 </div>
                                                 
                                                 {/* Options (Amber) */}
-                                                <div className="space-y-1">
-                                                    <label className="text-[10px] font-black text-amber-500 uppercase tracking-wider block">Choices/Options</label>
+                                                <div className="flex items-center justify-between gap-2 bg-amber-50/20 border border-amber-100 rounded-xl px-3 py-1.5">
+                                                    <label className="text-[10px] font-black text-amber-600 uppercase tracking-wider">Choices/Options</label>
                                                     <input 
                                                         type="number" 
-                                                        className="w-full border border-amber-100 bg-amber-50/20 hover:bg-amber-50/40 rounded-xl p-3 text-center text-sm font-bold text-amber-900 focus:ring-4 focus:ring-amber-100 focus:border-amber-300 transition-all font-mono outline-none" 
+                                                        className="w-20 border border-amber-200 bg-white rounded-lg px-2 py-1 text-center text-xs font-bold text-amber-900 focus:ring-2 focus:ring-amber-100 focus:border-amber-300 transition-all font-mono outline-none" 
                                                         value={isNaN(s.optionCount) ? '' : s.optionCount} 
                                                         onChange={e => updateSection(idx, 'optionCount', parseInt(e.target.value) || 0)} 
                                                     />
                                                 </div>
 
                                                 {/* Time per Q (Emerald) */}
-                                                <div className="space-y-1">
-                                                    <label className="text-[10px] font-black text-emerald-500 uppercase tracking-wider block">Time per Q (min)</label>
+                                                <div className="flex items-center justify-between gap-2 bg-emerald-50/20 border border-emerald-100 rounded-xl px-3 py-1.5">
+                                                    <label className="text-[10px] font-black text-emerald-600 uppercase tracking-wider">Time per Q (min)</label>
                                                     <input 
                                                         type="number" 
-                                                        className="w-full border border-emerald-100 bg-emerald-50/20 hover:bg-emerald-50/40 rounded-xl p-3 text-center text-sm font-bold text-emerald-900 focus:ring-4 focus:ring-emerald-100 focus:border-emerald-300 transition-all font-mono outline-none" 
+                                                        className="w-20 border border-emerald-200 bg-white rounded-lg px-2 py-1 text-center text-xs font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-100 focus:border-emerald-300 transition-all font-mono outline-none" 
                                                         value={isNaN(s.timePerQuestion) ? '' : s.timePerQuestion} 
                                                         onChange={e => updateSection(idx, 'timePerQuestion', parseInt(e.target.value) || 0)} 
                                                     />
                                                 </div>
 
                                                 {/* Section Total Marks (Rose Badge) */}
-                                                <div className="space-y-1">
-                                                    <label className="text-[10px] font-black text-rose-500 uppercase tracking-wider block">Section Marks</label>
-                                                    <div className="w-full border border-rose-100 bg-rose-50/50 rounded-xl p-3 text-center text-sm font-black text-rose-700 select-none font-mono">
+                                                <div className="flex items-center justify-between gap-2 bg-rose-50/40 border border-rose-100 rounded-xl px-3 py-1.5">
+                                                    <label className="text-[10px] font-black text-rose-600 uppercase tracking-wider">Section Marks</label>
+                                                    <div className="w-20 bg-white border border-rose-200 rounded-lg px-2 py-1 text-center text-xs font-black text-rose-700 select-none font-mono">
                                                         {((s.count || 0) * (s.marks || 0))} M
                                                     </div>
                                                 </div>
 
                                                 {/* Section Total Time (Teal Badge) */}
-                                                <div className="space-y-1">
-                                                    <label className="text-[10px] font-black text-teal-500 uppercase tracking-wider block">Section Time</label>
-                                                    <div className="w-full border border-teal-100 bg-teal-50/50 rounded-xl p-3 text-center text-sm font-black text-teal-700 select-none font-mono">
+                                                <div className="flex items-center justify-between gap-2 bg-teal-50/40 border border-teal-100 rounded-xl px-3 py-1.5">
+                                                    <label className="text-[10px] font-black text-teal-600 uppercase tracking-wider">Section Time</label>
+                                                    <div className="w-20 bg-white border border-teal-200 rounded-lg px-2 py-1 text-center text-xs font-black text-teal-700 select-none font-mono">
                                                         {((s.count || 0) * (s.timePerQuestion || 0))} mins
                                                     </div>
                                                 </div>
+                                            </div>
+
+                                            {/* Dynamic Section Instruction / Note */}
+                                            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 bg-indigo-50/35 border border-indigo-100 rounded-xl px-3 py-2">
+                                                <label className="text-[10px] font-black text-indigo-700 uppercase tracking-wider shrink-0">
+                                                    பகுதி குறிப்பு (Section Note):
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    placeholder="எ.கா: கொடுக்கப்பட்ட வினாக்களுள் சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக."
+                                                    className="flex-1 min-w-0 border border-indigo-200 bg-white rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none transition-all tamil-font"
+                                                    value={s.instruction || ''}
+                                                    onChange={e => updateSection(idx, 'instruction', e.target.value)}
+                                                />
                                             </div>
 
                                         </div>

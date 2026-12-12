@@ -550,7 +550,12 @@ export class DocExportService {
                             }),
                             new TableRow({
                                 children: [
-                                    this.createTableCell(blueprint.examTerm === 'SSLC Exam' ? `SSLC பொதுத்தேர்வு ${academicYear}` : `${termTamil} பருவத் தொகுத்தறி மதிப்பீடு ${academicYear}`, { bold: true, size: 32, noBorder: true, colSpan: 2, align: AlignmentType.CENTER }),
+                                    this.createTableCell(
+                                        blueprint.examTerm === 'SSLC Exam'
+                                            ? `SSLC பொதுத்தேர்வு ${academicYear}`
+                                            : `தொகுத்தறி மதிப்பீடு - ${blueprint.examTerm === 'Second Term Summative' ? 'II' : blueprint.examTerm === 'Third Term Summative' ? 'III' : 'I'}${academicYear ? `, ${academicYear}` : ''}`,
+                                        { bold: true, size: 32, noBorder: true, colSpan: 2, align: AlignmentType.CENTER }
+                                    ),
                                 ]
                             }),
                             new TableRow({

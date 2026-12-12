@@ -925,7 +925,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex flex-wrap gap-1.5 md:gap-2 items-center w-full md:w-auto">
-                    {item.marksPerQuestion >= 3 && item.marksPerQuestion <= 6 && (
+                    {item.marksPerQuestion >= 1 && item.marksPerQuestion <= 6 && (
                         <div className="flex flex-col col-span-2 sm:col-span-1">
                             <label className="text-[9px] font-bold text-gray-400 uppercase md:hidden px-1">Discourse</label>
                             <select

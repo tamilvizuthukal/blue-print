@@ -27,6 +27,8 @@ export const FONT_FACE_SOURCES: Array<{ family: string; weight: 400 | 700; file:
   { family: TAU_PAALAI, weight: 700, file: 'TAU-Paalai%20Bold.ttf' },
   { family: TAU_URAI, weight: 400, file: 'TAU-Urai.ttf' },
   { family: TAU_URAI, weight: 700, file: 'TAU-Urai%20Bold.ttf' },
+  { family: TAU_MARUTHAM, weight: 400, file: 'TAU-Marutham_0.ttf' },
+  { family: TAU_MARUTHAM, weight: 700, file: 'TAU-Marutham%20Bold.ttf' },
 ];
 
 /** Families that may legally appear in a font-family declaration. */
@@ -80,7 +82,7 @@ export function buildFontFaceCss(options: FontCssOptions = {}): string {
     const inline = dataUris ? (dataUris[encodedFile] || dataUris[source.file]) : undefined;
     const url = inline
       ? `url(data:font/ttf;base64,${inline})`
-      : `url('${origin ? `${origin}/` : '/'}${source.file}')`;
+      : `url('${origin ? `${origin.replace(/\/$/, '')}/` : '/'}fonts/${source.file}')`;
     return `@font-face {
     font-family: '${source.family}';
     src: ${url} format('truetype');
@@ -226,6 +228,7 @@ export const READINESS_CHECKS = [
   'bold 14pt "TAU-Paalai"',
   'bold 14pt "TAU-Urai"',
   '14pt "TAU-Urai"',
+  'bold 14pt "TAU-Marutham"',
   '14pt "Times New Roman"',
 ];
 

@@ -330,17 +330,12 @@ export function renderNotesBlock(notes: string[] = DEFAULT_NOTES): string {
 export function renderSectionBlock(section: SequenceSection): string {
   const marksTotal = section.declaredMarksTotal;
   let instruction = section.instruction
-    .replace(/\(\s*\d+(\.5)?\s*மதிப்பெண்\s*வீதம்\s*\)/g, '')
     .replace(/\(\s*\d+\s*[xX*]\s*\d+(\.5)?\s*=\s*\d+(\.5)?\s*\)/g, '')
     .replace(/^(?:[IVX]+)\s*[.)]\s*/i, '')
     .replace(/ஓரிரு\s+வரிகளில்\s+விடையளிக்க(?!வும்)\.?/g, 'ஓரிரு வரிகளில் விடையளிக்கவும்.')
     .trim();
   const rangePart = section.isUnmatched ? 'மேலும் வினாக்கள்' : section.rangeLabel;
   const title = instruction || rangePart;
-  const marksRateLabel = Number(section.marks) === 6
-    ? `${formatMark(section.marks)} மதிப்பெண்`
-    : `${formatMark(section.marks)} மதிப்பெண் வீதம்`;
-  const marksRate = `<span class="qp-section__rate">(${marksRateLabel})</span>`;
   const marksTotalText = section.isUnmatched
     ? ''
     : `<span class="qp-section__total">(${section.declaredCount} × ${formatMark(section.marks)} = ${formatMark(marksTotal)})</span>`;
@@ -349,7 +344,7 @@ export function renderSectionBlock(section: SequenceSection): string {
 <section class="qp-block qp-section" data-kind="section">
   <div class="qp-section__row">
     <span class="qp-section__roman">${section.roman}.</span>
-    <span class="qp-section__title">${applyMixedFonts(escapeHtml(stripInlineFontFamily(title)))} ${marksRate}</span>
+    <span class="qp-section__title">${applyMixedFonts(escapeHtml(stripInlineFontFamily(title)))}</span>
     ${marksTotalText}
   </div>
 </section>`.trim();
@@ -637,7 +632,7 @@ export function renderFooter(meta: FooterMeta): string {
     ? `<div class="qp-footer__code">${escapeHtml(meta.paperCode)}</div>`
     : '<div class="qp-footer__code"></div>';
   const right = layout.footer.showPageNumber
-    ? `<div class="qp-footer__page">${escapeHtml(`Page ${meta.pageNumber} / ${meta.totalPages}`)}</div>`
+    ? `<div class="qp-footer__page">${escapeHtml(`பக்கம் ${meta.pageNumber} / ${meta.totalPages}`)}</div>`
     : '<div class="qp-footer__page"></div>';
   return `
 <div class="qp-footer">

@@ -157,7 +157,7 @@ ${reviewText}`;
     };
 
     const fetchFn = globalThis.fetch || (await import('node-fetch')).default;
-    const response = await fetchFn('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
+    const callReviewModel = async (modelName) => fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
@@ -165,6 +165,11 @@ ${reviewText}`;
         generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0.1, maxOutputTokens: 4096 }
       })
     });
+    let response = await callReviewModel('gemini-3.8-flash');
+    if (!response.ok && response.status !== 401 && response.status !== 403 && response.status !== 429) {
+      console.warn('gemini-3.8-flash review failed, falling back to gemini-3.5-flash-lite:', response.status);
+      response = await callReviewModel('gemini-3.5-flash-lite');
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       console.error('Gemini question review failed:', response.status, data?.error?.message || 'provider error');
@@ -221,7 +226,23 @@ const resolveTextbookFile = (classLevel, subject) => {
   return `${clsMatch[1]}_${subCode}.json`;
 };
 
-const loadTextbookContext = (classLevel, subject, questionText) => {
+const normalizeTamilTitle = (val) => String(val || '')
+  .toLowerCase()
+  .replace(/[.:,\-–—…"'()\[\]\s]+/g, ' ')
+  .trim();
+
+const extractLessonText = (unit, lesson) => {
+  const blocks = Array.isArray(lesson?.blocks) ? lesson.blocks : [];
+  const textParts = [];
+  for (const b of blocks) {
+    if (b.text) textParts.push(b.text);
+    if (Array.isArray(b.lines)) textParts.push(b.lines.join('\n'));
+  }
+  const header = `${unit?.title || ''} - ${lesson?.title || ''}`.trim();
+  return `${header}\n${textParts.join('\n')}`.trim();
+};
+
+const loadTextbookContext = (classLevel, subject, questionText, { unitNumber, unitName, subUnitName } = {}) => {
   const filename = resolveTextbookFile(classLevel, subject);
   if (!filename) return '';
   try {
@@ -238,34 +259,81 @@ const loadTextbookContext = (classLevel, subject, questionText) => {
       .split(/\s+/)
       .filter(w => w.length >= 3);
 
-    const snippets = [];
     const units = Array.isArray(textbook.units) ? textbook.units : [];
+    const normUnitName = normalizeTamilTitle(unitName);
+    const normSubUnitName = normalizeTamilTitle(subUnitName);
+    const targetUnitNum = Number(unitNumber);
+
+    // 1. Prioritize exact Unit + Sub-Unit match when provided
+    const matchedUnits = (Number.isFinite(targetUnitNum) && targetUnitNum > 0) || normUnitName
+      ? units.filter(u => {
+          if (Number.isFinite(targetUnitNum) && targetUnitNum > 0 && Number(u.unitNumber) === targetUnitNum) return true;
+          const uTitle = normalizeTamilTitle(u.title);
+          return normUnitName && uTitle && (uTitle.includes(normUnitName) || normUnitName.includes(uTitle));
+        })
+      : [];
+
+    if (matchedUnits.length > 0 || normSubUnitName) {
+      const searchUnits = matchedUnits.length > 0 ? matchedUnits : units;
+      const scopedSnippets = [];
+
+      for (const unit of searchUnits) {
+        const subUnits = Array.isArray(unit.subUnits) ? unit.subUnits : [];
+        const matchedSubUnits = normSubUnitName
+          ? subUnits.filter(su => {
+              const suTitle = normalizeTamilTitle(su.title);
+              if (suTitle && (suTitle.includes(normSubUnitName) || normSubUnitName.includes(suTitle))) return true;
+              const lessons = Array.isArray(su.lessons) ? su.lessons : [];
+              return lessons.some(l => {
+                const lTitle = normalizeTamilTitle(l.title || l.rawTitle);
+                return lTitle && (lTitle.includes(normSubUnitName) || normSubUnitName.includes(lTitle));
+              });
+            })
+          : [];
+
+        const targetSubUnits = matchedSubUnits.length > 0 ? matchedSubUnits : subUnits;
+        for (const su of targetSubUnits) {
+          const lessons = Array.isArray(su.lessons) ? su.lessons : [];
+          for (const lesson of lessons) {
+            const combined = extractLessonText(unit, lesson);
+            if (!combined) continue;
+            let score = matchedSubUnits.length > 0 ? 100 : 10;
+            for (const kw of keywords) {
+              if (combined.includes(kw)) score += 1;
+            }
+            scopedSnippets.push({ score, text: combined.slice(0, 3200) });
+          }
+        }
+      }
+
+      if (scopedSnippets.length > 0) {
+        scopedSnippets.sort((a, b) => b.score - a.score);
+        return scopedSnippets.slice(0, 3).map(s => s.text).join('\n\n---\n\n').slice(0, 6500);
+      }
+    }
+
+    // 2. Fallback: keyword search across entire textbook
+    const snippets = [];
     for (const unit of units) {
       const subUnits = Array.isArray(unit.subUnits) ? unit.subUnits : [];
       for (const su of subUnits) {
         const lessons = Array.isArray(su.lessons) ? su.lessons : [];
         for (const lesson of lessons) {
-          const blocks = Array.isArray(lesson.blocks) ? lesson.blocks : [];
-          const textParts = [];
-          for (const b of blocks) {
-            if (b.text) textParts.push(b.text);
-            if (Array.isArray(b.lines)) textParts.push(b.lines.join('\n'));
-          }
-          const combined = `${unit.title || ''} - ${lesson.title || ''}\n${textParts.join('\n')}`.trim();
+          const combined = extractLessonText(unit, lesson);
           if (!combined) continue;
           let score = 0;
           for (const kw of keywords) {
             if (combined.includes(kw)) score += 1;
           }
           if (score > 0) {
-            snippets.push({ score, text: combined.slice(0, 1200) });
+            snippets.push({ score, text: combined.slice(0, 1500) });
           }
         }
       }
     }
 
     snippets.sort((a, b) => b.score - a.score);
-    return snippets.slice(0, 3).map(s => s.text).join('\n\n---\n\n').slice(0, 3600);
+    return snippets.slice(0, 3).map(s => s.text).join('\n\n---\n\n').slice(0, 4500);
   } catch (err) {
     console.warn('Failed to load textbook context:', err.message);
     return '';
@@ -370,6 +438,9 @@ aiRouter.post('/qp-auto-fill', auth, async (req, res) => {
     answerMode,
     discourseId,
     discourseName,
+    unitNumber,
+    unitName,
+    subUnitName,
     mode = 'full'
   } = req.body || {};
 
@@ -391,7 +462,7 @@ aiRouter.post('/qp-auto-fill', auth, async (req, res) => {
     }
 
     const [lessonContext, matchedDiscourse] = await Promise.all([
-      Promise.resolve(loadTextbookContext(classLevel, subject, trimmedQuestion)),
+      Promise.resolve(loadTextbookContext(classLevel, subject, trimmedQuestion, { unitNumber, unitName, subUnitName })),
       findMatchingDiscourse({ discourseId, discourseName, subject, marks, questionText: trimmedQuestion })
     ]);
 
@@ -420,6 +491,8 @@ aiRouter.post('/qp-auto-fill', auth, async (req, res) => {
 ${modeInstruction}
 வகுப்பு: ${classLevel || 'தெரியவில்லை'}
 பாடம்: ${subject || 'தமிழ்'}
+${unitNumber || unitName ? `அலகு (Unit): ${unitNumber ? `அலகு ${unitNumber} ` : ''}${unitName || ''}` : ''}
+${subUnitName ? `துணை அலகு / பாடம் (Sub-unit): ${subUnitName}` : ''}
 தற்போதைய மதிப்பெண்: ${marks ?? 'தானாகப் பரிந்துரை செய்'}
 தற்போதைய வினா வகை (itemFormat): ${itemFormat || 'தானாகத் தீர்மானி'}
 தற்போதைய வினா வடிவம் (questionLayout): ${questionLayout || 'தானாகத் தீர்மானி'}
@@ -454,7 +527,9 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
 5. அட்டவணை (table), பிரித்தெழுதும் பட்டியல் (split_list), அல்லது பத்தி (paragraph) விடையாக இருந்தால்:
    - answerMode: "table" | "split_list" | "paragraph" | "list"
    - tableRows (2D string array, முதல் வரிசை தலைப்பு), splitItems ([{ "label": "...", "text": "..." }]), answerParagraph, answerPoints ஆகியவற்றில் பொருத்தமானதை நிரப்பு.
-6. தமிழில் துல்லியமான, இலக்கணப் பிழையற்ற கல்வி நடையில் எழுது.`;
+6. பாடநூல் சூழலிலுள்ள (அலகு / துணைஅலகு) உண்மையான கருத்துகளையும் சான்றுகளையும் மட்டுமே பயன்படுத்தி விடை அமைக்கவும்.
+7. Discourse வழிகாட்டுதல் (aiPrompt) தரப்பட்டிருந்தால் அதை முதன்மையாகப் பின்பற்றி விடையின் வடிவத்தையும் உள்ளடக்கத்தையும் அமைக்கவும்.
+8. தமிழ் எழுத்துப்பிழை, சந்திப்பிழை (வல்லினம் மிகும்/மிகா இடங்கள்: க், ச், த், ப்), ஒருமை-பன்மை, திணை-பால்-எண்-இடம் ஆகிய இலக்கண விதிகளைத் துல்லியமாகப் பின்பற்றி பிழையற்ற தூய தமிழ் Unicode எழுத்துகளில் மட்டுமே எழுது. ஆங்கிலம் அல்லது பிற மொழி (Korean/Chinese/Hindi போன்ற) எழுத்துகள் ஒருபோதும் வரக்கூடாது.`;
 
     const responseSchema = {
       type: 'OBJECT',
@@ -524,21 +599,65 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
 
     let response;
     try {
-      response = await callModelWithTimeout('gemini-4-hydrogen', 10000);
+      response = await callModelWithTimeout('gemini-3.8-flash', 20000);
     } catch (primaryErr) {
       const classifiedPrimary = classifyGeminiError(primaryErr);
       if (classifiedPrimary.errorCode === 'INVALID_API_KEY' || classifiedPrimary.errorCode === 'QUOTA_EXCEEDED') {
         throw primaryErr;
       }
-      console.warn('gemini-4-hydrogen failed, falling back to gemini-2.5-flash:', primaryErr?.message || primaryErr);
-      response = await callModelWithTimeout('gemini-2.5-flash', 15000);
+      console.warn('gemini-3.8-flash failed, falling back to gemini-3.5-flash-lite:', primaryErr?.message || primaryErr);
+      response = await callModelWithTimeout('gemini-3.5-flash-lite', 15000);
     }
 
     const rawText = typeof response?.text === 'string'
       ? response.text
       : response?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     const jsonText = rawText.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
-    const parsed = JSON.parse(jsonText);
+    let parsed = JSON.parse(jsonText);
+
+    // Dedicated Tamil spelling & grammar cleanup pass on generated answer text
+    if (parsed && typeof parsed === 'object') {
+      const hasAnswerFields = parsed.answerText || parsed.answerParagraph || (Array.isArray(parsed.answerPoints) && parsed.answerPoints.length) || (Array.isArray(parsed.splitItems) && parsed.splitItems.length) || (Array.isArray(parsed.tableRows) && parsed.tableRows.length);
+      if (hasAnswerFields) {
+        try {
+          const proofPrompt = `நீ தமிழ் எழுத்துப்பிழை மற்றும் இலக்கணப் பிழை திருத்தும் நிபுணர்.
+கீழே உள்ள JSON விடையிலுள்ள தமிழ் உரைகளில் (answerTitle, answerText, answerParagraph, answerPoints, splitItems, tableRows) உள்ள எழுத்துப்பிழை, சந்திப்பிழை (வல்லினம் மிகும்/மிகா இடங்கள்), மற்றும் இலக்கணப் பிழைகளை மட்டும் திருத்தி அதே JSON கட்டமைப்பில் திருப்பி அனுப்பு.
+தவறுதலாகப் பிற மொழி எழுத்துகள் (எ.கா. கொரியன், சீனம், ஹிந்தி, ஆங்கிலம்) ஏதேனும் கலந்திருந்தால் அவற்றைச் சரியான தமிழ் Unicode சொற்களாக மாற்று.
+கருத்துகளையும் அமைப்பையும் மாற்றாதே.
+
+JSON:
+${JSON.stringify(parsed)}`;
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 12000);
+          try {
+            const proofRes = await ai.models.generateContent({
+              model: 'gemini-3.8-flash',
+              contents: proofPrompt,
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema,
+                temperature: 0.05,
+                abortSignal: controller.signal
+              }
+            });
+            const proofRaw = typeof proofRes?.text === 'string'
+              ? proofRes.text
+              : proofRes?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+            const proofJson = proofRaw.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+            if (proofJson) {
+              const proofParsed = JSON.parse(proofJson);
+              if (proofParsed && typeof proofParsed === 'object') {
+                parsed = { ...parsed, ...proofParsed };
+              }
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch (proofErr) {
+          console.warn('Tamil proofread pass skipped:', proofErr?.message || proofErr);
+        }
+      }
+    }
 
     return res.json(parsed && typeof parsed === 'object' ? parsed : {});
   } catch (err) {

@@ -1271,15 +1271,15 @@ const AdminQuestionConsolidator = () => {
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                         <button
                             type="button"
                             onClick={handleExportPdf}
                             disabled={!selectedBlueprint || isExportingPdf}
-                            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-rose-600 to-pink-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-rose-700 hover:to-pink-700 transition-all shadow-md shadow-rose-500/20 disabled:opacity-45 disabled:shadow-none"
+                            className="h-8 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-rose-600 to-pink-600 text-white rounded-lg font-bold text-[11px] hover:from-rose-700 hover:to-pink-700 transition-all shadow-xs disabled:opacity-45 disabled:shadow-none cursor-pointer"
                             title="Export question paper as A4 portrait PDF"
                         >
-                            <FileDown size={16} className="shrink-0" />
+                            <FileDown size={13} className="shrink-0" />
                             <span>{isExportingPdf ? 'Exporting…' : 'Export PDF'}</span>
                         </button>
 
@@ -1287,10 +1287,10 @@ const AdminQuestionConsolidator = () => {
                             type="button"
                             onClick={handleExportDocx}
                             disabled={!selectedBlueprint || isExportingDocx}
-                            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-blue-700 hover:to-indigo-700 transition-all shadow-md shadow-blue-500/20 disabled:opacity-45 disabled:shadow-none"
+                            className="h-8 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg font-bold text-[11px] hover:from-blue-700 hover:to-indigo-700 transition-all shadow-xs disabled:opacity-45 disabled:shadow-none cursor-pointer"
                             title="Export question paper as A4 portrait Word (.docx)"
                         >
-                            <FileDown size={16} className="shrink-0" />
+                            <FileDown size={13} className="shrink-0" />
                             <span>{isExportingDocx ? 'Exporting…' : 'Word (.docx)'}</span>
                         </button>
 
@@ -1298,10 +1298,10 @@ const AdminQuestionConsolidator = () => {
                             type="button"
                             onClick={handleDownloadText}
                             disabled={!selectedBlueprint || !workingText}
-                            className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-emerald-700 hover:to-teal-700 transition-all shadow-md shadow-emerald-500/20 disabled:opacity-45 disabled:shadow-none"
+                            className="h-8 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-lg font-bold text-[11px] hover:from-emerald-700 hover:to-teal-700 transition-all shadow-xs disabled:opacity-45 disabled:shadow-none cursor-pointer"
                             title="Download full question paper as plain text (.txt)"
                         >
-                            <Download size={16} className="shrink-0" />
+                            <Download size={13} className="shrink-0" />
                             <span>Text (.txt)</span>
                         </button>
 
@@ -1309,27 +1309,27 @@ const AdminQuestionConsolidator = () => {
                             type="button"
                             onClick={handleCopy}
                             disabled={!workingText}
-                            className={`w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm transition-all disabled:opacity-45 ${
+                            className={`h-8 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all disabled:opacity-45 cursor-pointer ${
                                 copied
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm'
-                                    : 'bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 shadow-sm'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs'
+                                    : 'bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 shadow-xs'
                             }`}
                         >
-                            {copied ? <Check size={16} className="shrink-0" /> : <Copy size={16} className="shrink-0" />}
+                            {copied ? <Check size={13} className="shrink-0" /> : <Copy size={13} className="shrink-0" />}
                             <span>{copied ? 'Copied' : 'Copy Text'}</span>
                         </button>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-2 border-t border-slate-100">
-                    <div className="lg:col-span-3 flex flex-col gap-1.5 min-w-0">
-                        <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
+                <div className="grid grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-slate-100">
+                    <div className="col-span-1 lg:col-span-3 flex flex-col gap-1 min-w-0">
+                        <label className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider px-0.5">
                             Filter Status
                         </label>
                         <select
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'confirmed' | 'unconfirmed')}
-                            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm"
+                            className="w-full h-9 px-2.5 py-1 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-xs font-bold text-slate-700 shadow-xs"
                         >
                             <option value="all">All Papers</option>
                             <option value="confirmed">Confirmed</option>
@@ -1337,14 +1337,14 @@ const AdminQuestionConsolidator = () => {
                         </select>
                     </div>
 
-                    <div className="lg:col-span-3 flex flex-col gap-1.5 min-w-0">
-                        <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
+                    <div className="col-span-1 lg:col-span-3 flex flex-col gap-1 min-w-0">
+                        <label className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider px-0.5">
                             Select Exam
                         </label>
                         <select
                             value={selectedExamKey}
                             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelectedExamKey(e.target.value)}
-                            className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm truncate"
+                            className="w-full min-w-0 h-9 px-2.5 py-1 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-xs font-bold text-slate-700 shadow-xs truncate"
                         >
                             {examOptions.map(option => (
                                 <option key={option.key} value={option.key}>{option.examTerm} ({option.academicYear})</option>
@@ -1352,15 +1352,15 @@ const AdminQuestionConsolidator = () => {
                         </select>
                     </div>
 
-                    <div className="sm:col-span-2 lg:col-span-6 flex flex-col gap-1.5 min-w-0">
-                        <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-1">
+                    <div className="col-span-2 lg:col-span-6 flex flex-col gap-1 min-w-0">
+                        <label className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider px-0.5">
                             Select Question Paper
                         </label>
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0">
                             <select
                                 value={selectedBlueprintId}
                                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelectedBlueprintId(e.target.value)}
-                                className="flex-1 min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-sm font-bold text-slate-700 shadow-sm truncate"
+                                className="w-full sm:flex-1 min-w-0 h-9 px-2.5 py-1 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-400 bg-slate-50/80 text-xs font-bold text-slate-700 shadow-xs truncate"
                             >
                                 <option value="">Select Exam to Load...</option>
                                 {examFilteredBlueprints.map(bp => {
@@ -1382,26 +1382,28 @@ const AdminQuestionConsolidator = () => {
                                     );
                                 })}
                             </select>
-                            <button
-                                type="button"
-                                onClick={handleDownloadAllText}
-                                disabled={examFilteredBlueprints.length === 0 || isDownloadingAllTxt || isDownloadingAllPdf}
-                                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-emerald-700 hover:to-teal-700 transition-all shadow-sm disabled:opacity-45 whitespace-nowrap cursor-pointer"
-                                title="Download all question papers in this exam as .txt into DesignCraft-QP/question txt"
-                            >
-                                <Download size={15} className="shrink-0" />
-                                <span>{isDownloadingAllTxt ? 'Saving…' : `Download All (${examFilteredBlueprints.length})`}</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleDownloadAllPdf}
-                                disabled={examFilteredBlueprints.length === 0 || isDownloadingAllPdf || isDownloadingAllTxt}
-                                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-gradient-to-r from-rose-600 to-pink-600 text-white rounded-xl font-bold text-xs sm:text-sm hover:from-rose-700 hover:to-pink-700 transition-all shadow-sm disabled:opacity-45 whitespace-nowrap cursor-pointer"
-                                title="Merge all question papers in this exam into a single duplex-ready PDF (even pages per paper)"
-                            >
-                                <FileDown size={15} className="shrink-0" />
-                                <span>{isDownloadingAllPdf ? 'Merging…' : `Download PDF All (${examFilteredBlueprints.length})`}</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={handleDownloadAllText}
+                                    disabled={examFilteredBlueprints.length === 0 || isDownloadingAllTxt || isDownloadingAllPdf}
+                                    className="h-8 shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-lg font-bold text-[11px] hover:from-emerald-700 hover:to-teal-700 transition-all shadow-xs disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                                    title="Download all question papers in this exam as .txt into DesignCraft-QP/question txt"
+                                >
+                                    <Download size={13} className="shrink-0" />
+                                    <span>{isDownloadingAllTxt ? 'Saving…' : `Download All (${examFilteredBlueprints.length})`}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleDownloadAllPdf}
+                                    disabled={examFilteredBlueprints.length === 0 || isDownloadingAllPdf || isDownloadingAllTxt}
+                                    className="h-8 shrink-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-rose-600 to-pink-600 text-white rounded-lg font-bold text-[11px] hover:from-rose-700 hover:to-pink-700 transition-all shadow-xs disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                                    title="Merge all question papers in this exam into a single duplex-ready PDF (even pages per paper)"
+                                >
+                                    <FileDown size={13} className="shrink-0" />
+                                    <span>{isDownloadingAllPdf ? 'Merging…' : `Download PDF All (${examFilteredBlueprints.length})`}</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>

@@ -41,12 +41,64 @@ export function decodeEntities(value: string): string {
 const STYLE_ATTRIBUTE = /\sstyle\s*=\s*("([^"]*)"|'([^']*)')/gi;
 const STYLE_BLOCK = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
 const FONT_FAMILY_DECL = /font-family\s*:\s*([^;{}]+)/gi;
+const GRAMMAR_ATTRS = /\sdata-(?:word|index|type|suggestion|reasons|details)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const GRAMMAR_CLASS_TOKENS = /\b(?:tamil-(?:usage|spelling|alert|grammar)-highlight|text-(?:blue|rose|orange|emerald|red|green|amber)-\d{2,3}|border-b-2|border-(?:blue|rose|orange|emerald|red|green|amber)-\d{2,3}|cursor-pointer|bg-(?:blue|rose|orange|emerald|red|green|amber)-\d{2,3}(?:\/\d+)?|px-0\.5|rounded)\b/gi;
+const INLINE_HIGHLIGHT_TAG = /<(span|mark|font|p|div|li|b|strong|i|em|u|a)\b([^>]*)>/gi;
 
 function encodeAttrEntities(value: string, quote: '"' | "'"): string {
   let out = value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   if (quote === '"') out = out.replace(/"/g, '&quot;');
   else out = out.replace(/'/g, '&#39;');
   return out;
+}
+
+/**
+ * Removes GrammarHighlightEditor spell/grammar check classes, data-* attributes,
+ * and inline background/color/highlight styles from text tags so exported
+ * question papers and PDFs never render red/blue/amber error highlights.
+ */
+export function stripGrammarHighlights(html: string): string {
+  if (!html) return html;
+  return html.replace(INLINE_HIGHLIGHT_TAG, (_full, tag: string, attrs: string) => {
+    const isGrammarTag =
+      /tamil-(?:usage|spelling|alert|grammar)-highlight/i.test(attrs) ||
+      /\bdata-(?:word|type|suggestion|reasons|details)\s*=/i.test(attrs);
+
+    let nextAttrs = attrs
+      .replace(GRAMMAR_ATTRS, '')
+      .replace(/\scolor\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
+    nextAttrs = nextAttrs.replace(/\sclass\s*=\s*("([^"]*)"|'([^']*)')/gi, (_c, _q, dVal, sVal) => {
+      const quote: '"' | "'" = dVal !== undefined ? '"' : "'";
+      const raw = (dVal !== undefined ? dVal : sVal) as string;
+      let cleaned = raw.replace(GRAMMAR_CLASS_TOKENS, '');
+      if (isGrammarTag) cleaned = cleaned.replace(/\bfont-bold\b/gi, '');
+      cleaned = cleaned.replace(/\s+/g, ' ').trim();
+      return cleaned ? ` class=${quote}${cleaned}${quote}` : '';
+    });
+
+    nextAttrs = nextAttrs.replace(STYLE_ATTRIBUTE, (_s, _q, dVal, sVal) => {
+      const quote: '"' | "'" = dVal !== undefined ? '"' : "'";
+      const body = (dVal !== undefined ? dVal : sVal) as string;
+      const cleaned = decodeEntities(body)
+        .split(';')
+        .map(part => part.trim())
+        .filter(part => {
+          if (!part) return false;
+          if (/^(?:background(?:-color)?|color|border-bottom(?:-color|-style|-width)?|text-decoration(?:-color|-style)?)\s*:/i.test(part)) {
+            return false;
+          }
+          if (isGrammarTag && /^font-weight\s*:/i.test(part)) {
+            return false;
+          }
+          return true;
+        })
+        .join(';');
+      return cleaned ? ` style=${quote}${encodeAttrEntities(cleaned, quote)}${quote}` : '';
+    });
+
+    return `<${tag}${nextAttrs}>`;
+  });
 }
 
 /**
@@ -62,8 +114,11 @@ function stripFontFamilyFromCss(css: string): string {
 }
 
 export function stripInlineFontFamily(html: string): string {
-  if (!html || (!/style\s*=/i.test(html) && !/<style\b/i.test(html))) return html;
-  return html
+  const withoutHighlights = stripGrammarHighlights(html);
+  if (!withoutHighlights || (!/style\s*=/i.test(withoutHighlights) && !/<style\b/i.test(withoutHighlights))) {
+    return withoutHighlights;
+  }
+  return withoutHighlights
     .replace(STYLE_ATTRIBUTE, (full, _quoted, doubleValue, singleValue) => {
       const quote: '"' | "'" = doubleValue !== undefined ? '"' : "'";
       const body = (doubleValue !== undefined ? doubleValue : singleValue) as string;
