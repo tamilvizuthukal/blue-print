@@ -1,0 +1,69 @@
+{
+  "skill": "qp-header-notes",
+  "learned_from": [
+    "Std10_Tamil_AT_Set-A.indd",
+    "Std10_Tamil_BT_Set-A.indd",
+    "Std9_Tamil_AT_Set-A.indd",
+    "Std8_Tamil_AT_Set-A.indd",
+    "வகுப்பு 2-A.designcraft"
+  ],
+  "templates": {
+    "samagra_exam": {
+      "set_badge": {
+        "box_size_pt": [29.0, 29.0],
+        "fill": "[Black]",
+        "text_color": "[Paper]",
+        "font_family": "Times New Roman",
+        "font_style": "Bold",
+        "size_pt": 18.0
+      },
+      "code_badge": {
+        "box_size_pt": [63.5, 29.0],
+        "fill": "[Black]",
+        "text_color": "[Paper]",
+        "font_family": "Times New Roman",
+        "font_style": "Bold",
+        "size_pt": 15.0,
+        "code_rule": "T-{class}02 for AT, T-{class}12 for BT, T-{class}01 for LP"
+      },
+      "title_lines": [
+        { "role": "board", "font": "TAU-Marutham Bold", "style": "Unicode", "size_pt": 20.0, "leading_pt": 22.0 },
+        { "role": "exam", "font": "TAU-Marutham Bold", "style": "Unicode", "size_pt": 14.0, "leading_pt": 20.0, "num_font": "Times New Roman", "num_size_pt": 15.0 },
+        { "role": "subject_ta", "font": "TAU-Marutham Bold", "style": "Unicode", "size_pt": 14.0, "leading_pt": 19.0 },
+        { "role": "subject_en", "font": "Times New Roman", "style": "Regular", "size_pt": 12.0, "leading_pt": 16.0 }
+      ],
+      "meta_rows": {
+        "font": "TAU-Paalai",
+        "style": "Unicode",
+        "size_pt": 14.0,
+        "num_font": "Times New Roman",
+        "num_size_pt": 14.0,
+        "leading_pt": 19.0,
+        "right_tab_full_width": true
+      },
+      "notes_box": {
+        "corner_shape": "rounded",
+        "corner_size_pt": 8.503937007874017,
+        "stroke_weight_pt": 1.0,
+        "stroke_swatch": "[Black]",
+        "padding_pt": [5.0, 8.0, 5.0, 8.0],
+        "heading_font": "TAU-Paalai",
+        "heading_size_pt": 13.5,
+        "bullet_glyph": "\uf076",
+        "bullet_font": "Wingdings",
+        "bullet_fallback": "❖",
+        "bullet_left_indent_pt": 42.5,
+        "bullet_first_line_indent_pt": -24.0,
+        "bullet_tabs_pt": [19.8, 42.5],
+        "body_size_pt": 13.0,
+        "leading_pt": 18.0
+      }
+    },
+    "gonzaga_box": {
+      "corner_shape": "rounded",
+      "corner_size_pt": 7.0,
+      "stroke_weight_pt": 1.0,
+      "set_badge_outlined": true
+    }
+  }
+}

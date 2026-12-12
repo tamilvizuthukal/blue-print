@@ -1,0 +1,50 @@
+file.new {"preset": "A4", "intent": "print", "units": "points", "facingPages": false, "margins": 42.52}
+style.paragraph.create {"name": "QP_WordSun_Holder", "para": {"align": "center", "spaceBefore": 6.0, "spaceAfter": 8.0, "keepWithNext": 0, "hyphenate": false}, "chars": {"fontFamily": "Times New Roman", "fontStyle": "Regular", "size": 12.0, "leading": {"kind": "auto"}}}
+frame.create {"rect": [42.52, 60, 552.76, 780], "content": "text", "text": "5. பின்வரும் சொற்சூரியனைப் பூர்த்தி செய்க.\n\n6. அடுத்த வினா."}
+line.create {"a": [180.0, 49.0], "b": [120.0, 18.0]}
+object.stroke {"ids": ["$3.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+line.create {"a": [220.0, 49.0], "b": [280.0, 18.0]}
+object.stroke {"ids": ["$5.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+line.create {"a": [180.0, 65.0], "b": [120.0, 96.0]}
+object.stroke {"ids": ["$7.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+line.create {"a": [220.0, 65.0], "b": [280.0, 96.0]}
+object.stroke {"ids": ["$9.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+frame.create {"rect": [0, 0, 118.0, 28.0], "content": "text", "text": ""}
+object.fill {"ids": ["$11.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$11.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$11.id"], "shape": "rounded", "size": 10.4}
+object.textFrameOptions {"ids": ["$11.id"], "verticalJustification": "center", "inset": [3, 6, 3, 6]}
+frame.create {"rect": [282.0, 0, 400.0, 28.0], "content": "text", "text": "நான்முகனார்"}
+object.fill {"ids": ["$16.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$16.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$16.id"], "shape": "rounded", "size": 10.4}
+object.textFrameOptions {"ids": ["$16.id"], "verticalJustification": "center", "inset": [3, 6, 3, 6]}
+text.selectStory {"frame": "$16.id"}
+type.alignCenter {}
+type.char {"attrs": {"fontFamily": "TAU-Paalai", "fontStyle": "Unicode", "size": 13.0, "leading": {"kind": "points", "value": 16.0}}}
+frame.create {"rect": [0, 86.0, 118.0, 114.0], "content": "text", "text": "செந்நாப்போதார்"}
+object.fill {"ids": ["$24.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$24.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$24.id"], "shape": "rounded", "size": 10.4}
+object.textFrameOptions {"ids": ["$24.id"], "verticalJustification": "center", "inset": [3, 6, 3, 6]}
+text.selectStory {"frame": "$24.id"}
+type.alignCenter {}
+type.char {"attrs": {"fontFamily": "TAU-Paalai", "fontStyle": "Unicode", "size": 13.0, "leading": {"kind": "points", "value": 16.0}}}
+frame.create {"rect": [282.0, 86.0, 400.0, 114.0], "content": "text", "text": ""}
+object.fill {"ids": ["$32.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$32.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$32.id"], "shape": "rounded", "size": 10.4}
+object.textFrameOptions {"ids": ["$32.id"], "verticalJustification": "center", "inset": [3, 6, 3, 6]}
+frame.create {"rect": [124.0, 37.0, 276.0, 77.0], "content": "text", "text": "திருவள்ளுவரின்\nவேறு பெயர்கள்"}
+object.fill {"ids": ["$37.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$37.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$37.id"], "shape": "rounded", "size": 10.4}
+object.textFrameOptions {"ids": ["$37.id"], "verticalJustification": "center", "inset": [3, 6, 3, 6]}
+text.selectStory {"frame": "$37.id"}
+type.alignCenter {}
+type.char {"attrs": {"fontFamily": "TAU-Paalai", "fontStyle": "Unicode", "size": 13.0, "leading": {"kind": "points", "value": 16.0}}}
+object.group {"ids": ["$3.id", "$5.id", "$7.id", "$9.id", "$11.id", "$16.id", "$24.id", "$32.id", "$37.id"]}
+anchored.insert {"ids": ["$45.id"], "story": "$2.story", "pos": 113, "position": "inline"}
+text.select {"story": "$2.story", "anchor": 113, "focus": 116}
+style.paragraph.apply {"name": "QP_WordSun_Holder"}
+story.get {"story": "$2.story"}

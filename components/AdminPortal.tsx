@@ -18,6 +18,7 @@ import AdminAssignmentManager from './AdminAssignmentManager';
 import AdminTeacherDetailsView from './AdminTeacherDetailsView';
 import AdminAppSettingsManager from './AdminAppSettingsManager';
 import AdminDictionaryManager from './AdminDictionaryManager';
+import { AdminGrammarRulesManager } from './AdminGrammarRulesManager';
 import AdminManageExams from './AdminManageExams';
 import TextbookViewer from './TextbookViewer';
 import { getCurriculum, getQuestionPaperTypes, saveBlueprint, getDB, initDB, filterCurriculumByTerm, getDiscourses, getBlueprintById, generateBlueprintTemplate } from '../services/db';
@@ -31,7 +32,7 @@ const GraduationCap = ({ size, className }: { size: number, className?: string }
 
 const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) => {
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'curriculum' | 'config' | 'papertype' | 'users' | 'discourses' | 'blueprints' | 'consolidated' | 'assignment' | 'teacher_details' | 'settings' | 'dictionary' | 'manage_exams' | 'textbook'>(() => {
+    const [activeTab, setActiveTab] = useState<'dashboard' | 'curriculum' | 'config' | 'papertype' | 'users' | 'discourses' | 'blueprints' | 'consolidated' | 'assignment' | 'teacher_details' | 'settings' | 'dictionary' | 'grammar_rules' | 'manage_exams' | 'textbook'>(() => {
         const saved = localStorage.getItem('admin_active_tab');
         // Migrate old 'reports' tab to dashboard
         if (saved === 'reports') return 'dashboard';
@@ -349,6 +350,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
             case 'teacher_details': return <AdminTeacherDetailsView />;
             case 'settings': return <AdminAppSettingsManager />;
             case 'dictionary': return <AdminDictionaryManager />;
+            case 'grammar_rules': return <AdminGrammarRulesManager onBack={() => setActiveTab('dashboard')} />;
             case 'manage_exams': return <AdminManageExams />;
             case 'textbook': return <TextbookViewer />;
         }
@@ -365,6 +367,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
         { id: 'papertype', label: 'Question Types', icon: FileType },
         { id: 'discourses', label: 'Discourses', icon: List },
         ...(user.role === 'WEBMASTER' ? [{ id: 'dictionary', label: 'Tamil Dictionary', icon: Book }] : []),
+        { id: 'grammar_rules', label: 'Grammar Rules', icon: CheckCircle },
         { id: 'assignment', label: 'QP Assignments', icon: RefreshCw },
         ...(user.role === 'WEBMASTER' ? [{ id: 'teacher_details', label: 'Teacher DB', icon: GraduationCap }] : []),
         { id: 'users', label: 'Users', icon: Users },

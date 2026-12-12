@@ -275,7 +275,7 @@ const AdminAppSettingsManager = () => {
 
                     <div className="space-y-3">
                         <label className="flex items-center gap-2 text-sm font-black text-gray-800 uppercase tracking-wider"><Key size={16} className="text-indigo-600"/> Gemini API Key</label>
-                        <p className="text-xs text-gray-500 font-medium leading-relaxed">வினா எழுத்து, வாக்கியம் மற்றும் கருத்தை ஆய்வு செய்யும் Gemini சேவைக்கான key. பாதுகாப்புக்காக key சேவையகத்தில் மட்டும் சேமிக்கப்படும்.</p>
+                        <p className="text-xs text-gray-500 font-medium leading-relaxed">வினாத்தாள் ஆட்டோ-நிரப்பு (Auto-fill), வினா எழுத்து, வாக்கியம் மற்றும் கருத்தை ஆய்வு செய்யும் Gemini சேவைக்கான உள் திட்ட key (Admin / Webmaster மட்டும்). பாதுகாப்புக்காக key சேவையகத்தில் மட்டும் சேமிக்கப்படும்.</p>
                         <div className="flex gap-2">
                             <input type={showKey ? 'text' : 'password'} value={settings.geminiApiKey || ''} onChange={e => setSettings({ ...settings, geminiApiKey: e.target.value, clearGeminiApiKey: false })} placeholder={settings.geminiApiKeyConfigured ? 'ஏற்கனவே key அமைக்கப்பட்டுள்ளது; மாற்ற வேண்டுமெனில் புதிய key' : 'Gemini API key'} autoComplete="new-password" className="w-full px-4 py-3 border-2 border-slate-100 rounded-xl focus:border-indigo-500 outline-none text-sm font-medium"/>
                             <button type="button" aria-label={showKey ? 'மறை' : 'காட்டு'} onClick={() => setShowKey(value => !value)} className="px-3 rounded-xl border border-slate-200 text-slate-600">{showKey ? <EyeOff size={18}/> : <Eye size={18}/>}</button>

@@ -452,3 +452,26 @@ test('முழுமையான ஒற்று மிகும் & மிக
   assert.equal(checkFirstWord('தமிழர் திருநாள்').status, 'correct');
   assert.equal(checkFirstWord('கபிலர் பாட்டு').status, 'correct');
 });
+
+test('வல்லினம் மிகா: இயற்பெயர் + பெயர் மற்றும் நூல் பெயர் + போன்றவை', () => {
+  const nameIntro = runTamilGrammarCheck('இயற்பெயர் பி.வி அகிலாண்டம்');
+  assert.equal(nameIntro[0].status, 'correct');
+  assert.equal(nameIntro[0].ruleId, 'name_intro_migaathu');
+
+  const nameIntro2 = checkFirstWord('இயற்பெயர் கண்ணன்');
+  assert.equal(nameIntro2.status, 'correct');
+  assert.equal(nameIntro2.ruleId, 'name_intro_migaathu');
+
+  const nameIntroErr = checkFirstWord('இயற்பெயர்க் கண்ணன்');
+  assert.equal(nameIntroErr.status, 'grammar-del');
+  assert.equal(nameIntroErr.suggestion, 'இயற்பெயர்');
+
+  const bookLike = runTamilGrammarCheck('பாவை விளக்கு போன்றவை.');
+  assert.equal(bookLike[0].status, 'correct');
+  assert.equal(bookLike[1].status, 'correct');
+  assert.equal(bookLike[1].ruleId, 'next_idaichol_migaathu');
+
+  const bookLikeErr = runTamilGrammarCheck('பாவை விளக்குப் போன்றவை.');
+  assert.equal(bookLikeErr[1].status, 'grammar-del');
+  assert.equal(bookLikeErr[1].suggestion, 'விளக்கு');
+});

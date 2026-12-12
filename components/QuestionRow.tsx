@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Columns, Plus, Trash2, Sparkles, Loader2 } from 'lucide-react';
+import { Bold, Italic, Underline, List, ListOrdered, Image, Table as TableIcon, Columns, Plus, Trash2, Sparkles, Loader2, Eye } from 'lucide-react';
 import Swal from 'sweetalert2';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import StructuredAnswerEditor from './StructuredAnswerEditor';
@@ -67,7 +67,7 @@ const normalizeHalfMarkInput = (raw: string): string => {
     return raw;
 };
 
-export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, section, sectionItems, allItems, totalBlueprintMarks, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false }: any) => {
+export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, section, sectionItems, allItems, totalBlueprintMarks, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false, onAutoAnswer, autoAnswerBusySide = null, onPreviewQuestion }: any) => {
     const stripLeadingNbsp = (value?: string): string => {
         if (!value) return '';
         let result = value.replace(/^(?:\s|&amp;nbsp;|&nbsp;|\u00a0)+/gi, '');
@@ -1175,6 +1175,21 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 </div>
                             </div>
 
+                            {onPreviewQuestion && (
+                                <div className="flex justify-end">
+                                    <button
+                                        type="button"
+                                        data-testid="qp-preview-btn"
+                                        onClick={onPreviewQuestion}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                                        title="வினா பிரிவியூ"
+                                    >
+                                        <Eye size={14} />
+                                        <span>பிரிவியூ</span>
+                                    </button>
+                                </div>
+                            )}
+
                             {item.hasInternalChoice && (
                                 <div className="tamil-font font-bold text-purple-600 flex items-center gap-2">
                                     <span className="bg-purple-600 text-white px-1.5 py-0.5 rounded text-[10px]">அல்லது</span>
@@ -1267,21 +1282,62 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 const isTitleFilled = !requiresAnswerTitle || promptValue.trim().length > 0;
                                 const furtherEnabled = !!(optionB ? item.enableFurtherInfoB : item.enableFurtherInfo);
                                 const furtherText = (optionB ? item.furtherInfoB : item.furtherInfo) || '';
+                                const answerBusy = autoAnswerBusySide === (optionB ? 'b' : 'a');
                                 return (
                                     <div key={optionB ? 'ans-b' : 'ans-a'} className={optionB ? 'space-y-2 pt-2 border-t font-sans mt-2' : 'space-y-2 pt-2 border-t border-slate-100'}>
-                                        {!item.hasInternalChoice && (
-                                            <div className="text-xs font-bold text-emerald-700">விடை</div>
+                                        {isThreeToSix ? (
+                                            <div className="flex items-center justify-between gap-2">
+                                                <label className={`inline-flex items-center gap-2 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${showAnswerInput ? (optionB ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-emerald-300 bg-emerald-50 text-emerald-800') : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={showAnswerInput}
+                                                        onChange={(e) => onUpdateItem(item.id, optionB ? 'enableInputAnswerB' : 'enableInputAnswer', e.target.checked)}
+                                                        className={`h-4 w-4 rounded ${optionB ? 'accent-purple-600' : 'accent-emerald-600'}`}
+                                                    />
+                                                    <span>விடை உள்ளீடு (Answer Input)</span>
+                                                </label>
+                                                {showAnswerInput && onAutoAnswer && (
+                                                    <button
+                                                        type="button"
+                                                        data-testid="qp-auto-answer"
+                                                        disabled={answerBusy}
+                                                        onClick={() => onAutoAnswer(optionB)}
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                                                    >
+                                                        {answerBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                                                        <span>Auto Answer</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center justify-between gap-2">
+                                                {!item.hasInternalChoice ? (
+                                                    <div className="text-xs font-bold text-emerald-700">விடை</div>
+                                                ) : (
+                                                    <div className="text-xs font-bold text-slate-700">{optionB ? 'விடை B' : 'விடை A'}</div>
+                                                )}
+                                                {onAutoAnswer && (
+                                                    <button
+                                                        type="button"
+                                                        data-testid="qp-auto-answer"
+                                                        disabled={answerBusy}
+                                                        onClick={() => onAutoAnswer(optionB)}
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                                                    >
+                                                        {answerBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                                                        <span>Auto Answer</span>
+                                                    </button>
+                                                )}
+                                            </div>
                                         )}
-                                        {isThreeToSix && (
-                                            <label className={`inline-flex items-center gap-2 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${showAnswerInput ? (optionB ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-emerald-300 bg-emerald-50 text-emerald-800') : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={showAnswerInput}
-                                                    onChange={(e) => onUpdateItem(item.id, optionB ? 'enableInputAnswerB' : 'enableInputAnswer', e.target.checked)}
-                                                    className={`h-4 w-4 rounded ${optionB ? 'accent-purple-600' : 'accent-emerald-600'}`}
-                                                />
-                                                <span>விடை உள்ளீடு (Answer Input)</span>
-                                            </label>
+                                        {showAnswerInput && answerBusy && (
+                                            <div
+                                                data-testid="qp-auto-answer-loading"
+                                                className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 animate-pulse"
+                                            >
+                                                <Loader2 size={13} className="animate-spin" />
+                                                <span>AI வினா-விடை தயாராகிறது...</span>
+                                            </div>
                                         )}
                                         {showAnswerInput && (
                                             <div className="space-y-2">

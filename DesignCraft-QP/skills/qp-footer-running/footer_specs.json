@@ -1,0 +1,61 @@
+{
+  "skill": "qp-footer-running",
+  "learned_from": [
+    "Std10_Tamil_AT_Set-A.indd",
+    "Std10_Tamil_BT_Set-A.indd",
+    "Std9_Tamil_AT_Set-A.indd",
+    "Std8_Tamil_AT_Set-A.indd",
+    "வகுப்பு 2-A.designcraft"
+  ],
+  "modes": {
+    "samagra_master": {
+      "running_header": {
+        "enabled": true,
+        "text_pattern": "{subject_short}",
+        "font": "TAU-Paalai",
+        "style": "Unicode",
+        "size_pt": 13.0,
+        "latin_font": "Times New Roman",
+        "y_top_pt": 23.0,
+        "y_bottom_pt": 43.0,
+        "align": "right",
+        "top_rule_y_pt": 46.5,
+        "top_rule_weight_pt": 1.0,
+        "top_rule_swatch": "[Black]",
+        "page2_body_top_y_pt": 62.0,
+        "page2_rule_gap_pt": 15.5,
+        "page1_cover_rect": true,
+        "page1_cover_note": "On Page 1, place a locked [Paper] white rectangle over y=0..55pt so the A-Master running header and top horizontal rule appear cleanly only on Pages 2+, with 15.5pt spacing before questions begin."
+      },
+      "footer": {
+        "rule_y_from_bottom_pt": 46.0,
+        "rule_weight_pt": 1.0,
+        "rule_swatch": "[Black]",
+        "left_text": "{paper_code}",
+        "right_text": "\ue000/<LastPageNumber>",
+        "font": "Times New Roman",
+        "size_pt": 12.5,
+        "right_tab_full_width": true
+      }
+    },
+    "dash_page": {
+      "running_header": {
+        "enabled": false,
+        "top_rule_y_pt": 26.0,
+        "top_rule_weight_pt": 0.75,
+        "top_rule_swatch": "[Black]",
+        "page2_body_top_y_pt": 38.0,
+        "page2_rule_gap_pt": 12.0,
+        "page1_cover_rect": true
+      },
+      "footer": {
+        "rule_y_from_bottom_pt": 32.0,
+        "rule_weight_pt": 0.75,
+        "rule_swatch": "[Black]",
+        "center_text": "- \ue000 -",
+        "font": "Times New Roman",
+        "size_pt": 10.5
+      }
+    }
+  }
+}

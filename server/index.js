@@ -211,6 +211,347 @@ ${reviewText}`;
   }
 });
 
+const textbookCache = new Map();
+
+const resolveTextbookFile = (classLevel, subject) => {
+  const clsMatch = String(classLevel || '').match(/\b(8|9|10)\b/);
+  if (!clsMatch) return null;
+  const subRaw = String(subject || '').toLowerCase();
+  const subCode = subRaw.includes('bt') || subRaw.includes('அடிப்படை') ? 'bt' : 'at';
+  return `${clsMatch[1]}_${subCode}.json`;
+};
+
+const loadTextbookContext = (classLevel, subject, questionText) => {
+  const filename = resolveTextbookFile(classLevel, subject);
+  if (!filename) return '';
+  try {
+    let textbook = textbookCache.get(filename);
+    if (!textbook) {
+      const filePath = path.resolve(__dirname, '../public/textbooks/data', filename);
+      if (!fs.existsSync(filePath)) return '';
+      textbook = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      textbookCache.set(filename, textbook);
+    }
+
+    const keywords = String(questionText || '')
+      .replace(/[^\u0B80-\u0BFFa-zA-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 3);
+
+    const snippets = [];
+    const units = Array.isArray(textbook.units) ? textbook.units : [];
+    for (const unit of units) {
+      const subUnits = Array.isArray(unit.subUnits) ? unit.subUnits : [];
+      for (const su of subUnits) {
+        const lessons = Array.isArray(su.lessons) ? su.lessons : [];
+        for (const lesson of lessons) {
+          const blocks = Array.isArray(lesson.blocks) ? lesson.blocks : [];
+          const textParts = [];
+          for (const b of blocks) {
+            if (b.text) textParts.push(b.text);
+            if (Array.isArray(b.lines)) textParts.push(b.lines.join('\n'));
+          }
+          const combined = `${unit.title || ''} - ${lesson.title || ''}\n${textParts.join('\n')}`.trim();
+          if (!combined) continue;
+          let score = 0;
+          for (const kw of keywords) {
+            if (combined.includes(kw)) score += 1;
+          }
+          if (score > 0) {
+            snippets.push({ score, text: combined.slice(0, 1200) });
+          }
+        }
+      }
+    }
+
+    snippets.sort((a, b) => b.score - a.score);
+    return snippets.slice(0, 3).map(s => s.text).join('\n\n---\n\n').slice(0, 3600);
+  } catch (err) {
+    console.warn('Failed to load textbook context:', err.message);
+    return '';
+  }
+};
+
+const classifyGeminiError = (err) => {
+  const msg = String(err?.message || err || '');
+  const lower = msg.toLowerCase();
+  const status = Number(err?.status || err?.code || 0);
+
+  if (err?.name === 'AbortError' || lower.includes('aborted') || lower.includes('timeout')) {
+    return {
+      httpStatus: 504,
+      errorCode: 'TIMEOUT',
+      message: 'Gemini AI பதில் தாமதமாகிறது (20 வினாடிகள்). கைமுறையாகத் தொடரவும்.'
+    };
+  }
+  if (status === 429 || lower.includes('quota') || lower.includes('resource_exhausted') || lower.includes('rate limit')) {
+    return {
+      httpStatus: 429,
+      errorCode: 'QUOTA_EXCEEDED',
+      message: 'Gemini API பயன்பாட்டு வரம்பு முடிந்துள்ளது. கைமுறையாகத் தொடரவும்.'
+    };
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    lower.includes('api key not valid') ||
+    lower.includes('invalid api key') ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission denied')
+  ) {
+    return {
+      httpStatus: 401,
+      errorCode: 'INVALID_API_KEY',
+      message: 'Gemini API key தவறானது அல்லது அனுமதி இல்லை. Admin அமைப்பில் சரிபார்க்கவும்.'
+    };
+  }
+  return {
+    httpStatus: 502,
+    errorCode: 'AI_ERROR',
+    message: 'Gemini AI வினா நிரப்ப முடியவில்லை. கைமுறையாகத் தொடரவும்.'
+  };
+};
+
+const findMatchingDiscourse = async ({ discourseId, discourseName, subject, marks, questionText }) => {
+  try {
+    if (discourseId) {
+      const query = mongoose.Types.ObjectId.isValid(discourseId)
+        ? { $or: [{ id: discourseId }, { _id: discourseId }] }
+        : { id: discourseId };
+      const byId = await Discourse.findOne(query).lean();
+      if (byId) return byId;
+    }
+
+    const filter = {};
+    if (subject) filter.subject = subject;
+    if (marks !== undefined && marks !== null && marks !== '') {
+      const numericMarks = Number(marks);
+      if (Number.isFinite(numericMarks)) filter.marks = numericMarks;
+    }
+
+    let candidates = await Discourse.find(filter).lean();
+    if (!candidates.length && (filter.subject || filter.marks !== undefined)) {
+      candidates = await Discourse.find(filter.subject ? { subject: filter.subject } : {}).lean();
+    }
+    if (!candidates.length) return null;
+
+    const normalizedName = String(discourseName || '').trim().toLowerCase();
+    if (normalizedName) {
+      const exactOrPartial = candidates.find(d => String(d.name || '').trim().toLowerCase() === normalizedName)
+        || candidates.find(d => String(d.name || '').trim().toLowerCase().includes(normalizedName));
+      if (exactOrPartial) return exactOrPartial;
+    }
+
+    const normalizedQuestion = String(questionText || '').trim().toLowerCase();
+    if (normalizedQuestion) {
+      const sortedByNameLen = [...candidates].sort((a, b) => String(b.name || '').length - String(a.name || '').length);
+      const matched = sortedByNameLen.find(d => {
+        const name = String(d.name || '').trim().toLowerCase();
+        return name.length >= 2 && normalizedQuestion.includes(name);
+      });
+      if (matched) return matched;
+    }
+
+    return null;
+  } catch (err) {
+    console.warn('Failed to query Discourse for qp-auto-fill:', err.message);
+    return null;
+  }
+};
+
+aiRouter.post('/qp-auto-fill', auth, async (req, res) => {
+  const {
+    questionText = '',
+    classLevel = '',
+    subject = '',
+    marks,
+    itemFormat,
+    questionLayout,
+    answerMode,
+    discourseId,
+    discourseName,
+    mode = 'full'
+  } = req.body || {};
+
+  const trimmedQuestion = String(questionText || '').trim();
+  if (!trimmedQuestion) {
+    return res.status(400).json({
+      error: 'வினா உரை காலியாக உள்ளது.',
+      message: 'வினா உரை காலியாக உள்ளது.',
+      errorCode: 'AI_ERROR'
+    });
+  }
+
+  try {
+    const settings = await AppSettings.findOne().select('geminiApiKey').lean();
+    const apiKey = String(settings?.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      const message = 'Admin / Webmaster அமைப்புகளில் Gemini API key-ஐ முதலில் அமைக்கவும்.';
+      return res.status(503).json({ error: message, message, errorCode: 'NO_API_KEY' });
+    }
+
+    const [lessonContext, matchedDiscourse] = await Promise.all([
+      Promise.resolve(loadTextbookContext(classLevel, subject, trimmedQuestion)),
+      findMatchingDiscourse({ discourseId, discourseName, subject, marks, questionText: trimmedQuestion })
+    ]);
+
+    const rubricLines = Array.isArray(matchedDiscourse?.rubrics)
+      ? matchedDiscourse.rubrics
+        .filter(r => r && (r.point || r.text || r.criteria))
+        .map((r, idx) => `${idx + 1}. ${r.point || r.text || r.criteria}${r.marks !== undefined ? ` (${r.marks} மதிப்பெண்)` : ''}`)
+      : [];
+
+    const discourseContext = matchedDiscourse
+      ? `\nபொருந்திய கட்டுரை / மொழித்திறன் வகை (Discourse): ${matchedDiscourse.name || ''}` +
+        (matchedDiscourse.marks !== undefined ? ` (${matchedDiscourse.marks} மதிப்பெண்)` : '') +
+        (matchedDiscourse.description ? `\nவிளக்கம்: ${matchedDiscourse.description}` : '') +
+        (matchedDiscourse.aiPrompt ? `\nAI வழிகாட்டுதல் (aiPrompt): ${matchedDiscourse.aiPrompt}` : '') +
+        (rubricLines.length ? `\nமதிப்பீட்டுக் கூறுகள் (Rubrics):\n${rubricLines.join('\n')}` : '') +
+        '\n'
+      : '';
+
+    const modeInstruction = mode === 'answer-only'
+      ? 'பணி முறை: answer-only. வினா அமைப்பை மாற்றாமல், விடைத் தலைப்பு (answerTitle), விடை முறை (answerMode), விடை உள்ளடக்கம் (answerParagraph / answerPoints / splitItems / tableRows), மற்றும் மதிப்பீட்டுக் கூறுகளுக்கு ஏற்ப suggestedMarks ஆகியவற்றை மட்டும் துல்லியமாக உருவாக்கு.'
+      : 'பணி முறை: full. வினா மற்றும் விடைக்கான அனைத்துப் பொருத்தமான புலங்களையும் உருவாக்கு.';
+
+    const prompt = `நீ தமிழ் வினாத்தாள் உருவாக்கத்திற்கான நிபுணர் உதவியாளர்.
+கீழே தரப்பட்ட தமிழ் வினா, பாடநூல் சூழல் மற்றும் Discourse வழிகாட்டுதலைக் கொண்டு, வினாத்தாள் வடிவமைப்பிற்கான கட்டமைக்கப்பட்ட JSON பதிலை மட்டும் உருவாக்கு.
+
+${modeInstruction}
+வகுப்பு: ${classLevel || 'தெரியவில்லை'}
+பாடம்: ${subject || 'தமிழ்'}
+தற்போதைய மதிப்பெண்: ${marks ?? 'தானாகப் பரிந்துரை செய்'}
+தற்போதைய வினா வகை (itemFormat): ${itemFormat || 'தானாகத் தீர்மானி'}
+தற்போதைய வினா வடிவம் (questionLayout): ${questionLayout || 'தானாகத் தீர்மானி'}
+தற்போதைய விடை முறை (answerMode): ${answerMode || 'தானாகத் தீர்மானி'}
+
+வினா உரை:
+${trimmedQuestion}
+${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (குறிப்பு):\n${lessonContext}\n` : ''}
+விதிகள்:
+1. வினாவில் MCQ விருப்பங்கள் (அ, ஆ, இ, ஈ அல்லது a, b, c, d) இருந்தால்:
+   - options[] (சரியான விருப்பங்களின் பட்டியல், எழுத்துக் குறியீடுகள் இன்றி சுத்தமான உரை)
+   - correctIndex (0-ல் தொடங்கும் எண்)
+   - answerText (சரியான விடை உரை)
+   - suggestedMarks (பொதுவாக 1)
+2. "சிறுகுறிப்பு" வினாவாக இருந்தால்:
+   - answerTitle (வினாவிலிருந்து விடைத் தலைப்பு)
+   - answerMode ("list" அல்லது "paragraph")
+   - answerPoints[] (list எனில்) அல்லது answerParagraph (paragraph எனில்)
+   - suggestedMarks (பொதுவாக 2 அல்லது 3)
+3. "வாழ்க்கைக் குறிப்பு" வினாவாக இருந்தால்:
+   - itemFormat: "CRS2 - SA"
+   - questionLayout: "profile"
+   - bioRows: [{ "label": "...", "value": "..." }] (பெயர், பிறப்பு, பெற்றோர், படைப்புகள், சிறப்புகள், விருதுகள் போன்றவை)
+   - suggestedMarks (பொதுவாக 3 அல்லது 4)
+4. "சொற்சூரியன்" வினாவாக இருந்தால்:
+   - questionLayout: "word_sun"
+   - answerMode: "list"
+   - wordSunCenter (மையச் சொல்)
+   - wordSunNodes[] (சுற்றியுள்ள சொற்கள்)
+   - answerPoints[] (பட்டியல் விடைகள்)
+   - suggestedMarks (பொதுவாக 2 அல்லது 3)
+5. அட்டவணை (table), பிரித்தெழுதும் பட்டியல் (split_list), அல்லது பத்தி (paragraph) விடையாக இருந்தால்:
+   - answerMode: "table" | "split_list" | "paragraph" | "list"
+   - tableRows (2D string array, முதல் வரிசை தலைப்பு), splitItems ([{ "label": "...", "text": "..." }]), answerParagraph, answerPoints ஆகியவற்றில் பொருத்தமானதை நிரப்பு.
+6. தமிழில் துல்லியமான, இலக்கணப் பிழையற்ற கல்வி நடையில் எழுது.`;
+
+    const responseSchema = {
+      type: 'OBJECT',
+      properties: {
+        itemFormat: { type: 'STRING' },
+        questionLayout: { type: 'STRING' },
+        options: { type: 'ARRAY', items: { type: 'STRING' } },
+        correctIndex: { type: 'INTEGER' },
+        answerText: { type: 'STRING' },
+        answerTitle: { type: 'STRING' },
+        answerMode: { type: 'STRING', enum: ['paragraph', 'list', 'split_list', 'table'] },
+        answerParagraph: { type: 'STRING' },
+        answerPoints: { type: 'ARRAY', items: { type: 'STRING' } },
+        splitItems: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              label: { type: 'STRING' },
+              text: { type: 'STRING' }
+            },
+            required: ['text']
+          }
+        },
+        tableRows: {
+          type: 'ARRAY',
+          items: { type: 'ARRAY', items: { type: 'STRING' } }
+        },
+        bioRows: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              label: { type: 'STRING' },
+              value: { type: 'STRING' }
+            },
+            required: ['label', 'value']
+          }
+        },
+        wordSunCenter: { type: 'STRING' },
+        wordSunNodes: { type: 'ARRAY', items: { type: 'STRING' } },
+        suggestedMarks: { type: 'NUMBER' }
+      }
+    };
+
+    const { GoogleGenAI } = require('@google/genai');
+    const ai = new GoogleGenAI({ apiKey });
+
+    const callModelWithTimeout = async (modelName, timeoutMs) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await ai.models.generateContent({
+          model: modelName,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema,
+            temperature: 0.2,
+            abortSignal: controller.signal
+          }
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let response;
+    try {
+      response = await callModelWithTimeout('gemini-4-hydrogen', 10000);
+    } catch (primaryErr) {
+      const classifiedPrimary = classifyGeminiError(primaryErr);
+      if (classifiedPrimary.errorCode === 'INVALID_API_KEY' || classifiedPrimary.errorCode === 'QUOTA_EXCEEDED') {
+        throw primaryErr;
+      }
+      console.warn('gemini-4-hydrogen failed, falling back to gemini-2.5-flash:', primaryErr?.message || primaryErr);
+      response = await callModelWithTimeout('gemini-2.5-flash', 15000);
+    }
+
+    const rawText = typeof response?.text === 'string'
+      ? response.text
+      : response?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    const jsonText = rawText.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+    const parsed = JSON.parse(jsonText);
+
+    return res.json(parsed && typeof parsed === 'object' ? parsed : {});
+  } catch (err) {
+    console.error('Gemini qp-auto-fill error:', err?.message || err);
+    const classified = classifyGeminiError(err);
+    return res.status(classified.httpStatus).json({
+      error: classified.message,
+      message: classified.message,
+      errorCode: classified.errorCode
+    });
+  }
+});
+
 const callOllama = async (prompt, jsonMode = false, temperature = 0.2) => {
   let settings = null;
   try {
@@ -618,6 +959,16 @@ app.put(['/system-words', '/api/system-words'], auth, adminAuth, async (req, res
   try {
     const { oldWord, newWord, type, note } = req.body;
     const result = await updateSystemWord(oldWord, newWord, type, note || '');
+    res.json({ success: true, ...result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete(['/system-words', '/api/system-words'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const word = req.body?.word || req.query?.word;
+    const result = await deleteSystemWord(word);
     res.json({ success: true, ...result });
   } catch (error) {
     next(error);
@@ -1399,8 +1750,8 @@ app.get(['/public-settings', '/api/public-settings'], async (req, res, next) => 
   } catch (err) { next(err); }
 });
 
-// AppSettings Routes (restricted to Admins for both reading and writing)
-app.get('/admin/app-settings', auth, webmasterAuth, async (req, res, next) => {
+// AppSettings Routes (restricted to Admins & Webmasters for both reading and writing)
+app.get(['/admin/app-settings', '/api/admin/app-settings'], auth, adminAuth, async (req, res, next) => {
   try {
     let settings = await AppSettings.findOne().lean();
     if (!settings) {
@@ -1412,7 +1763,7 @@ app.get('/admin/app-settings', auth, webmasterAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-app.post('/admin/app-settings', auth, webmasterAuth, async (req, res, next) => {
+const updateAppSettingsHandler = async (req, res, next) => {
   try {
     const { ollamaEndpoint, ollamaModel, academicYear, enablePublicSpellCheck, geminiApiKey, clearGeminiApiKey } = req.body;
     const patch = { ollamaEndpoint, ollamaModel, academicYear, enablePublicSpellCheck };
@@ -1426,7 +1777,10 @@ app.post('/admin/app-settings', auth, webmasterAuth, async (req, res, next) => {
     const { geminiApiKey: storedKey, ...safeSettings } = settings.toObject();
     res.json({ success: true, settings: { ...safeSettings, geminiApiKeyConfigured: Boolean(storedKey) } });
   } catch (err) { next(err); }
-});
+};
+
+app.post(['/admin/app-settings', '/api/admin/app-settings'], auth, adminAuth, updateAppSettingsHandler);
+app.put(['/admin/app-settings', '/api/admin/app-settings'], auth, adminAuth, updateAppSettingsHandler);
 
 // --- Managed Exams Routes (Admin & Webmaster) ---
 const STANDARD_EXAM_TERMS = [

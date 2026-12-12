@@ -1,0 +1,46 @@
+{
+  "skill": "qp-page-setup",
+  "learned_from": [
+    "Std10_Tamil_AT_Set-A.indd",
+    "Std10_Tamil_BT_Set-A.indd",
+    "Std9_Tamil_AT_Set-A.indd",
+    "Std8_Tamil_AT_Set-A.indd",
+    "வகுப்பு 2-A.designcraft",
+    "வகுப்பு 3-B.designcraft"
+  ],
+  "presets": {
+    "samagra_a4": {
+      "paper": "A4",
+      "width_pt": 595.275590551,
+      "height_pt": 841.889763778,
+      "units": "millimeters",
+      "facingPages": false,
+      "margins": { "top": 56.69291338582678, "bottom": 56.69291338582678, "inside": 42.51968503937008, "outside": 42.51968503937008 },
+      "content_width_pt": 510.23622047244095,
+      "columns": 1,
+      "gutter_pt": 12.0
+    },
+    "gonzaga_a5": {
+      "paper": "A5",
+      "width_pt": 419.52755905511816,
+      "height_pt": 595.2755905511812,
+      "units": "millimeters",
+      "facingPages": false,
+      "margins": { "top": 36.0, "bottom": 44.0, "inside": 36.0, "outside": 36.0 },
+      "content_width_pt": 347.52755905511816,
+      "columns": 1,
+      "gutter_pt": 12.0
+    },
+    "gonzaga_a4": {
+      "paper": "A4",
+      "width_pt": 595.275590551,
+      "height_pt": 841.889763778,
+      "units": "millimeters",
+      "facingPages": false,
+      "margins": { "top": 36.0, "bottom": 44.0, "inside": 36.0, "outside": 36.0 },
+      "content_width_pt": 523.275590551,
+      "columns": 1,
+      "gutter_pt": 12.0
+    }
+  }
+}

@@ -1,0 +1,22 @@
+Exam Status Report : Annual Summative - III (2026-27)
+Updated            : 2026-12-11 14:13:10
+Summary            : Total = 12 | Completed = 11 | Pending = 1
+========================================================================
+
+Completed Question Papers (முடிந்த வினாத்தாள்கள்) [11]
+------------------------------------------------------------------------
+ 1. Agnel Dominic R (PEN: 224114) | Class 8 (Tamil AT) | Type 1 | Set A -> A\8\Tamil AT\Agnel Dominic R_224114_Class 8_Tamil AT_Type 1_SET GENERAL.designcraft
+ 2. Shailaja S (PEN: 786290) | Class 8 (Tamil AT) | Type 2 | Set B -> B\8\Tamil AT\Shailaja S_786290_Class 8_Tamil AT_Type 2_SET GENERAL.designcraft
+ 3. Dilshad Begum A (PEN: 286972) | Class 8 (Tamil AT) | Type 3 | Set C -> C\8\Tamil AT\Dilshad Begum A_286972_Class 8_Tamil AT_Type 3_SET GENERAL.designcraft
+ 4. Vijaya Kumar (PEN: 942905) | Class 8 (Tamil BT) | Type 1 | Set A -> A\8\Tamil BT\Vijayakumar_942905_Class 8_Tamil BT_Type 1_SET GENERAL.designcraft
+ 5. Bindhu V (PEN: 225421) | Class 8 (Tamil BT) | Type 2 | Set B -> B\8\Tamil BT\Bindhu V_225421_Class 8_Tamil BT_Type 2_SET GENERAL.designcraft
+ 6. Maheswari P (PEN: 816729) | Class 8 (Tamil BT) | Type 3 | Set C -> C\8\Tamil BT\Maheswari P_816729_Class 8_Tamil BT_Type 3_SET GENERAL.designcraft
+ 7. Vijila Rani M (PEN: 440136) | Class 9 (Tamil AT) | Type 1 | Set A -> A\9\Tamil AT\Vijila Rani M_440136_Class 9_Tamil AT_Type 1_SET GENERAL.designcraft
+ 9. Dominic Savio J (PEN: 225806) | Class 9 (Tamil AT) | Type 3 | Set C -> C\9\Tamil AT\Dominic Savio J_225806_Class 9_Tamil AT_Type 3_SET GENERAL.designcraft
+10. Nagaraj G (PEN: 775216) | Class 9 (Tamil BT) | Type 1 | Set A -> A\9\Tamil BT\Nagaraj G_775216_Class 9_Tamil BT_Type 1_SET GENERAL.designcraft
+11. Sowmiya S (PEN: 456453) | Class 9 (Tamil BT) | Type 2 | Set B -> B\9\Tamil BT\Sowmiya S_456453_Class 9_Tamil BT_Type 2_SET GENERAL.designcraft
+12. Velkuthalam P (PEN: 849467) | Class 9 (Tamil BT) | Type 3 | Set C -> C\9\Tamil BT\Velkuthalam P_849467_Class 9_Tamil BT_Type 3_SET GENERAL.designcraft
+
+Pending Question Papers (முடியாத வினாத்தாள்கள்) [1]
+------------------------------------------------------------------------
+ 8. Pushpalatha. P (PEN: 775275) | Class 9 (Tamil AT) | Type 2 | Set B | 1 Mark = 2, 2 Mark = 2, 3 Mark = 6, 5 Mark = 2, 6 Mark = 1

@@ -561,6 +561,106 @@ export const reviewQuestionWithGemini = async (input: QuestionReviewInput): Prom
   return await handleResponse(res);
 };
 
+export type AutoFillErrorCode =
+  | 'NO_API_KEY'
+  | 'INVALID_API_KEY'
+  | 'QUOTA_EXCEEDED'
+  | 'TIMEOUT'
+  | 'AI_ERROR';
+
+export interface AutoFillQuestionRequest {
+  questionText: string;
+  classLevel?: string;
+  subject?: string;
+  marks?: number;
+  itemFormat?: string;
+  questionLayout?: string;
+  answerMode?: 'paragraph' | 'list' | 'split_list' | 'table';
+  discourseId?: string;
+  discourseName?: string;
+  mode?: 'full' | 'answer-only';
+}
+
+export interface AutoFillQuestionResponse {
+  errorCode?: AutoFillErrorCode;
+  error?: string;
+  message?: string;
+  itemFormat?: string;
+  questionLayout?: string;
+  options?: string[];
+  correctIndex?: number;
+  answerText?: string;
+  answerTitle?: string;
+  answerMode?: 'paragraph' | 'list' | 'split_list' | 'table';
+  answerParagraph?: string;
+  answerPoints?: string[];
+  splitItems?: Array<{ label?: string; text: string }>;
+  tableRows?: string[][];
+  bioRows?: Array<{ label: string; value: string }>;
+  wordSunCenter?: string;
+  wordSunNodes?: string[];
+  suggestedMarks?: number;
+}
+
+export const autoFillQuestionWithAI = async (
+  input: AutoFillQuestionRequest
+): Promise<AutoFillQuestionResponse> => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch(`${API_URL}/ai/qp-auto-fill`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(input),
+      signal: controller.signal
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.toLowerCase().includes('application/json');
+    const data = isJson ? await res.json().catch(() => ({})) : {};
+
+    if (res.status === 401 && !data?.errorCode) {
+      if (localStorage.getItem('blueprint_token')) {
+        localStorage.removeItem('blueprint_token');
+        localStorage.removeItem('currentUser');
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('auth-unauthorized'));
+      }
+      return {
+        errorCode: 'AI_ERROR',
+        error: data?.message || data?.error || 'Unauthorized',
+        message: data?.message || data?.error || 'Unauthorized'
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        errorCode: (data?.errorCode as AutoFillErrorCode) || 'AI_ERROR',
+        error: data?.error || data?.message || `HTTP ${res.status}`,
+        message: data?.message || data?.error || `HTTP ${res.status}`
+      };
+    }
+
+    return data as AutoFillQuestionResponse;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return {
+        errorCode: 'TIMEOUT',
+        error: 'Gemini AI பதில் தாமதமாகிறது. கைமுறையாகத் தொடரவும்.',
+        message: 'Gemini AI பதில் தாமதமாகிறது. கைமுறையாகத் தொடரவும்.'
+      };
+    }
+    return {
+      errorCode: 'AI_ERROR',
+      error: err?.message || 'AI error',
+      message: err?.message || 'AI error'
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
 export const checkConceptualAndSentenceImprovements = async (text: string): Promise<{ suggestions: ConceptualSuggestion[] }> => {
   const res = await fetch(`${API_URL}/ai/conceptual-check`, {
     method: 'POST',

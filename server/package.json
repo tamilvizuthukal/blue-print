@@ -4,6 +4,7 @@
   "main": "index.js",
   "type": "commonjs",
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@sparticuz/chromium-min": "^131.0.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",

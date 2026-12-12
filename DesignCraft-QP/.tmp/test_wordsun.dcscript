@@ -1,0 +1,48 @@
+file.new {"preset": "A4", "intent": "print", "units": "points", "facingPages": false, "margins": 42.52}
+frame.create {"rect": [42.52, 60, 552.76, 780], "content": "text", "text": "5. பின்வரும் சொற்சூரியனைப் பூர்த்தி செய்க.\n\n6. அடுத்த வினா இங்கே உள்ளது."}
+line.create {"a": [210, 55], "b": [120, 22]}
+object.stroke {"ids": ["$2.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+line.create {"a": [210, 55], "b": [300, 22]}
+object.stroke {"ids": ["$4.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+line.create {"a": [210, 55], "b": [120, 88]}
+object.stroke {"ids": ["$6.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+line.create {"a": [210, 55], "b": [300, 88]}
+object.stroke {"ids": ["$8.id"], "swatch": "[Black]", "weight": 0.9, "end": "curved"}
+frame.create {"rect": [10, 6, 125, 34], "content": "text", "text": ""}
+object.fill {"ids": ["$10.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$10.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$10.id"], "shape": "rounded", "size": 10.0}
+object.textFrameOptions {"ids": ["$10.id"], "verticalJustification": "center"}
+frame.create {"rect": [295, 6, 410, 34], "content": "text", "text": "நான்முகனார்"}
+object.fill {"ids": ["$15.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$15.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$15.id"], "shape": "rounded", "size": 10.0}
+object.textFrameOptions {"ids": ["$15.id"], "verticalJustification": "center"}
+text.selectStory {"frame": "$15.id"}
+type.alignCenter {}
+type.char {"attrs": {"fontFamily": "TAU-Paalai", "fontStyle": "Unicode", "size": 13.0}}
+frame.create {"rect": [10, 74, 125, 102], "content": "text", "text": "செந்நாப்போதார்"}
+object.fill {"ids": ["$23.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$23.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$23.id"], "shape": "rounded", "size": 10.0}
+object.textFrameOptions {"ids": ["$23.id"], "verticalJustification": "center"}
+text.selectStory {"frame": "$23.id"}
+type.alignCenter {}
+type.char {"attrs": {"fontFamily": "TAU-Paalai", "fontStyle": "Unicode", "size": 13.0}}
+frame.create {"rect": [295, 74, 410, 102], "content": "text", "text": ""}
+object.fill {"ids": ["$31.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$31.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$31.id"], "shape": "rounded", "size": 10.0}
+object.textFrameOptions {"ids": ["$31.id"], "verticalJustification": "center"}
+frame.create {"rect": [140, 35, 280, 75], "content": "text", "text": "திருவள்ளுவரின்\nவேறு பெயர்கள்"}
+object.fill {"ids": ["$36.id"], "swatch": "[Paper]"}
+object.stroke {"ids": ["$36.id"], "swatch": "[Black]", "weight": 1.6}
+object.cornerOptions {"ids": ["$36.id"], "shape": "rounded", "size": 10.0}
+object.textFrameOptions {"ids": ["$36.id"], "verticalJustification": "center"}
+text.selectStory {"frame": "$36.id"}
+type.alignCenter {}
+type.char {"attrs": {"fontFamily": "TAU-Paalai", "fontStyle": "Unicode", "size": 13.0}}
+object.group {"ids": ["$2.id", "$4.id", "$6.id", "$8.id", "$10.id", "$15.id", "$23.id", "$31.id", "$36.id"]}
+anchored.insert {"ids": ["$44.id"], "story": "$1.story", "pos": 113, "position": "inline", "spaceBefore": 6, "spaceAfter": 6}
+text.select {"story": "$1.story", "anchor": 113, "focus": 114}
+type.alignCenter {}

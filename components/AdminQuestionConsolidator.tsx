@@ -384,7 +384,7 @@ const AdminQuestionConsolidator = () => {
             screenPreview: false,
             standalone: false,
         });
-        const text = extractPlainTextFromQuestionPaperDoc(paperDoc, false);
+        const text = extractPlainTextFromQuestionPaperDoc(paperDoc, true);
         await navigator.clipboard.writeText(text);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
@@ -408,9 +408,55 @@ const AdminQuestionConsolidator = () => {
                 return s;
             };
 
+            const INLINE_TAGS = new Set([
+                'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'INS',
+                'SUB', 'SUP', 'A', 'FONT', 'MARK', 'CODE', 'SMALL', 'BIG', 'ABBR', 'LABEL',
+            ]);
+
+            const walkChildren = (parent: Node) => {
+                let inlineBuf = '';
+                const flushInline = () => {
+                    if (!inlineBuf) return;
+                    inlineBuf
+                        .replace(/\u00a0/g, ' ')
+                        .replace(/\r?\n/g, '\n')
+                        .split('\n')
+                        .map(l => l.replace(/ {2,}/g, ' ').trim())
+                        .filter(Boolean)
+                        .forEach(l => out.push(l));
+                    inlineBuf = '';
+                };
+
+                parent.childNodes.forEach(node => {
+                    if (node.nodeType === Node.TEXT_NODE) {
+                        inlineBuf += node.textContent || '';
+                        return;
+                    }
+                    if (node.nodeType !== Node.ELEMENT_NODE) return;
+                    const el = node as HTMLElement;
+                    if (el.tagName === 'BR') {
+                        flushInline();
+                        return;
+                    }
+                    if (INLINE_TAGS.has(el.tagName) && !el.classList.contains('qp-q__choice')) {
+                        const hasNestedBlock = Array.from(el.querySelectorAll('*')).some(
+                            c => !INLINE_TAGS.has(c.tagName) && c.tagName !== 'BR'
+                        );
+                        if (!hasNestedBlock) {
+                            inlineBuf += extractInline(el);
+                            return;
+                        }
+                    }
+                    flushInline();
+                    walk(el);
+                });
+
+                flushInline();
+            };
+
             const walk = (node: Node) => {
                 if (node.nodeType === Node.TEXT_NODE) {
-                    const t = (node.textContent || '').replace(/\u00a0/g, ' ').trim();
+                    const t = (node.textContent || '').replace(/\u00a0/g, ' ').replace(/ {2,}/g, ' ').trim();
                     if (t) out.push(t);
                     return;
                 }
@@ -553,10 +599,10 @@ const AdminQuestionConsolidator = () => {
                     }
                 }
 
-                el.childNodes.forEach(walk);
+                walkChildren(el);
             };
 
-            root.childNodes.forEach(walk);
+            walkChildren(root);
             return out
                 .map(line => line.replace(/\u00a0/g, ' ').replace(/([^\n])\s*([◆•])\s*/g, '$1\n$2 ').trim())
                 .filter(Boolean);
@@ -568,13 +614,21 @@ const AdminQuestionConsolidator = () => {
             if (block.kind === 'header') {
                 const headerEl = document.createElement('div');
                 headerEl.innerHTML = block.html;
-                const badges = Array.from(headerEl.querySelectorAll('.qp-header__badge')).map(b => b.textContent?.trim()).filter(Boolean);
+                const badges = Array.from(headerEl.querySelectorAll('.qp-code-box, .qp-header__badge')).map(b => b.textContent?.trim()).filter(Boolean);
                 if (badges.length) lines.push(badges.join(' '));
-                ['.qp-header__board', '.qp-header__exam', '.qp-header__subject-ta', '.qp-header__subject-en'].forEach(sel => {
+                [
+                    '.qp-header__title',
+                    '.qp-header__board',
+                    '.qp-header__term',
+                    '.qp-header__exam',
+                    '.qp-header__subject',
+                    '.qp-header__subject-ta',
+                    '.qp-header__subject-en',
+                ].forEach(sel => {
                     const t = headerEl.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim();
                     if (t) lines.push(t);
                 });
-                headerEl.querySelectorAll('.qp-header__meta-col > div').forEach(metaLine => {
+                headerEl.querySelectorAll('.qp-header__meta-block > div, .qp-header__meta-col > div').forEach(metaLine => {
                     const t = metaLine.textContent?.replace(/\s+/g, ' ').trim();
                     if (t) lines.push(t);
                 });
@@ -593,13 +647,13 @@ const AdminQuestionConsolidator = () => {
             }
 
             if (block.kind === 'question') {
-                const qHtml = block.fragments.map(f => f.html).join('') || block.html;
-                const qEl = document.createElement('div');
-                qEl.innerHTML = qHtml;
-                const numEl = qEl.querySelector('.qp-q__num');
-                const qNum = numEl?.textContent?.trim() || '';
+                const fullEl = document.createElement('div');
+                fullEl.innerHTML = block.html || '';
+                const numEl = fullEl.querySelector('.qp-q__number, .qp-q__num');
+                const qNum = numEl?.textContent?.trim() || (block.questionNumber ? `${block.questionNumber}.` : '');
                 if (numEl) numEl.remove();
-                const qLines = htmlToLines(qEl.innerHTML);
+                const qHtml = block.fragments.length > 0 ? block.fragments.map(f => f.html).join('') : fullEl.innerHTML;
+                const qLines = htmlToLines(qHtml);
                 if (qLines.length > 0) {
                     lines.push(qNum ? `${qNum} ${qLines[0]}` : qLines[0]);
                     qLines.slice(1).forEach(l => lines.push(l));

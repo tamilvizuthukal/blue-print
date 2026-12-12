@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Swal from 'sweetalert2';
 import {
-  ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Image as ImageIcon, List, ListOrdered,
-  Info, LockKeyhole, Columns2, SpellCheck2, Table2, Plus, Trash2, X, Save, CircleHelp, Undo2, Redo2
+  ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Clipboard, Copy, Eye, Image as ImageIcon, List, ListOrdered,
+  Info, LockKeyhole, Columns2, RefreshCw, Sparkles, SpellCheck2, Table2, Plus, Trash2, X, Save, CircleHelp, Undo2, Redo2
 } from 'lucide-react';
 import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import {
@@ -10,8 +10,10 @@ import {
   Discourse, ItemFormat, QuestionPaperType, StructuredQuestionContent
 } from '../types';
 import { reviewQuestionWithGemini, QuestionReviewSuggestion } from '../services/db';
+import { applyLocalAutoDetection, executeQpAutoFill, parseQuestionOptionsFromText, stripHtmlPlain } from '../utils/qpAutoFill';
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
+import { QuestionPreviewModal } from './QuestionPreviewModal';
 import { convertAnswerBlocksToHtml, parseDisplayMark } from './UniversalAnswerBuilder';
 import { GrammarHighlightEditor } from './GrammarHighlightEditor';
 import {
@@ -783,12 +785,88 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
   );
   const [activeQuestionId, setActiveQuestionId] = useState<string>(() => sortedItems[0]?.id || '');
   const [showInfo, setShowInfo] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [spellBusy, setSpellBusy] = useState(false);
   const [spellTarget, setSpellTarget] = useState<SpellTarget>('question');
   const [spellIssues, setSpellIssues] = useState<QuestionReviewSuggestion[]>([]);
   const [highlightMissingMarkKeys, setHighlightMissingMarkKeys] = useState<Set<string>>(new Set());
   const formatDraftCacheRef = useRef<Record<string, Partial<BlueprintItem>>>({});
   const [hasPendingEdits, setHasPendingEdits] = useState(false);
+  const [autoFillEnabledByKey, setAutoFillEnabledByKey] = useState<Record<string, boolean>>({});
+  const [autoFillBusyKey, setAutoFillBusyKey] = useState<string | null>(null);
+  const autoFillTimerRef = useRef<number | null>(null);
+
+  const getAutoKey = (itemId: string, optionB: boolean) => `${itemId}:${optionB ? 'b' : 'a'}`;
+  const isAutoEnabled = (itemId: string, optionB: boolean) => !!autoFillEnabledByKey[getAutoKey(itemId, optionB)];
+
+  useEffect(() => {
+    return () => {
+      if (autoFillTimerRef.current) window.clearTimeout(autoFillTimerRef.current);
+    };
+  }, []);
+
+  const runAutoFillForSide = async (
+    item: BlueprintItem,
+    optionB: boolean,
+    overrides?: { questionText?: string; layout?: string }
+  ) => {
+    const key = getAutoKey(item.id, optionB);
+    const dId = optionB ? item.discourseIdB : item.discourseId;
+    const dName = discourses.find(d => d.id === dId)?.name;
+    await executeQpAutoFill({
+      item,
+      optionB,
+      blueprint,
+      questionTextOverride: overrides?.questionText,
+      layoutOverride: overrides?.layout,
+      discourseId: dId,
+      discourseName: dName,
+      updateItem,
+      setBusy: busy => setAutoFillBusyKey(busy ? key : null)
+    });
+  };
+
+  const runAutoAnswerForSide = async (item: BlueprintItem, optionB: boolean) => {
+    const key = `ans:${getAutoKey(item.id, optionB)}`;
+    const dId = optionB ? item.discourseIdB : item.discourseId;
+    const dName = discourses.find(d => d.id === dId)?.name;
+    await executeQpAutoFill({
+      item,
+      optionB,
+      blueprint,
+      discourseId: dId,
+      discourseName: dName,
+      mode: 'answer-only',
+      updateItem,
+      setBusy: busy => setAutoFillBusyKey(busy ? key : null)
+    });
+  };
+
+  const scheduleAutoFill = (item: BlueprintItem, optionB: boolean, questionText: string) => {
+    if (autoFillTimerRef.current) window.clearTimeout(autoFillTimerRef.current);
+    const plain = stripHtmlPlain(questionText);
+    if (plain.length < 8) return;
+    autoFillTimerRef.current = window.setTimeout(() => {
+      void runAutoFillForSide(item, optionB, { questionText });
+    }, 1200);
+  };
+
+  const toggleAutoMode = (item: BlueprintItem, optionB: boolean) => {
+    const key = getAutoKey(item.id, optionB);
+    const next = !autoFillEnabledByKey[key];
+    setAutoFillEnabledByKey(prev => ({ ...prev, [key]: next }));
+    if (next) {
+      const text = optionB
+        ? (item.questionPromptB || stripHtmlPlain(item.questionTextB))
+        : (item.questionPrompt || stripHtmlPlain(item.questionText));
+      if (text.trim()) {
+        void runAutoFillForSide(item, optionB, { questionText: text });
+      }
+    } else if (autoFillTimerRef.current) {
+      window.clearTimeout(autoFillTimerRef.current);
+      autoFillTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (sortedItems.length > 0 && !sortedItems.some(i => i.id === activeQuestionId)) {
@@ -1071,17 +1149,44 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     const block = blocks?.find((entry: any) => entry.type === mode) || emptyContentBlock(mode);
     if (mode === 'paragraph') block.content = value;
     const html = mode === 'paragraph' ? blockHTML(block, mode) : `${value ? `<p>${value}</p>` : ''}${blockHTML(block, mode)}`;
-    if (optionB) { updateItem(activeItem.id, { questionPromptB: value, questionTextB: html, questionBlocksB: [block] }); return; }
+    if (optionB) {
+      const basePatch: Partial<BlueprintItem> = { questionPromptB: value, questionTextB: html, questionBlocksB: [block] };
+      if (isAutoEnabled(activeItem.id, true)) {
+        const local = applyLocalAutoDetection({ ...activeItem, ...basePatch }, value, true);
+        if (local) Object.assign(basePatch, local);
+        scheduleAutoFill({ ...activeItem, ...basePatch }, true, value);
+      }
+      updateItem(activeItem.id, basePatch);
+      return;
+    }
     const patch: Partial<BlueprintItem> = { questionPrompt: value, questionText: html, questionBlocks: [block] };
     if (activeItem.questionContent?.type === 'multiple_choice') patch.questionContent = { ...activeItem.questionContent, multipleChoice: { ...activeItem.questionContent.multipleChoice!, prompt: value } };
     if (activeItem.questionContent?.type === 'match_pairs') patch.questionContent = { ...activeItem.questionContent, matchPairs: { ...activeItem.questionContent.matchPairs!, prompt: value } };
     if (isSR2(activeItem.itemFormat) && activeItem.mobileQuestionMode === 'choose_statements' && (!activeItem.answerPrompt || activeItem.answerPrompt === activeItem.questionText)) patch.answerPrompt = stripHtml(value);
+    if (isAutoEnabled(activeItem.id, false)) {
+      const local = applyLocalAutoDetection({ ...activeItem, ...patch }, value, false);
+      if (local) Object.assign(patch, local);
+      scheduleAutoFill({ ...activeItem, ...patch }, false, value);
+    }
     updateItem(activeItem.id, patch);
   };
 
   const updateMC = (item: BlueprintItem, patch: Partial<MCData>, kind: 'single' | 'multi', optionB = false) => {
     const current = getMC(item, optionB);
     const next: MCData = { ...current, ...patch };
+    if (patch.prompt !== undefined && isAutoEnabled(item.id, optionB)) {
+      const parsed = parseQuestionOptionsFromText(stripHtmlPlain(patch.prompt));
+      if (parsed && parsed.options.length >= 2) {
+        const mcOpts = parsed.options.map(text => ({ id: idOf(), text }));
+        const correctOpt = parsed.correctIndex >= 0 && parsed.correctIndex < mcOpts.length ? mcOpts[parsed.correctIndex] : undefined;
+        next.prompt = parsed.prompt;
+        next.options = mcOpts;
+        if (correctOpt) {
+          next.correctOptionId = correctOpt.id;
+          next.correctOptionIds = [correctOpt.id];
+        }
+      }
+    }
     syncMC(item, next, kind, optionB);
   };
 
@@ -1336,15 +1441,29 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     const questionText = optionB ? activeItem.questionTextB : activeItem.questionText;
     const prompt = optionB ? activeItem.questionPromptB ?? stripHtml(questionText) : activeItem.questionPrompt ?? stripHtml(questionText);
     const chooseLayout = (next: 'text' | 'word_sun' | 'profile_table') => {
+      const autoOn = isAutoEnabled(activeItem.id, optionB);
       if (next === 'text') {
         updateItem(activeItem.id, { [contentField]: { type: 'text' }, [textField]: questionText || '', [promptField]: prompt || '' } as Partial<BlueprintItem>);
       } else if (next === 'word_sun') {
         const nextContent: StructuredQuestionContent = { type: 'word_sun', wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 6 }, (_, index) => ({ id: idOf(), text: '', position: index, isBlank: true })) } };
-        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent) } as Partial<BlueprintItem>);
+        const extraPatch: Partial<BlueprintItem> = autoOn
+          ? { [optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode']: 'list', [optionB ? 'enableInputAnswerB' : 'enableInputAnswer']: true, [optionB ? 'enableWriteContentB' : 'enableWriteContent']: true }
+          : {};
+        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), ...extraPatch } as Partial<BlueprintItem>);
+        if (autoOn && (prompt || questionText)) {
+          void runAutoFillForSide({ ...activeItem, [contentField]: nextContent, ...extraPatch }, optionB, { questionText: prompt || questionText, layout: 'word_sun' });
+        }
       } else {
         const nextContent: StructuredQuestionContent = { type: 'profile_table', profileTable: { prompt: '', rows: [{ id: idOf(), label: '', value: '' }, { id: idOf(), label: '', value: '' }], bordered: true } };
         const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
-        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), [answerModeField]: 'paragraph' } as Partial<BlueprintItem>);
+        const formatField = optionB ? 'itemFormatB' : 'itemFormat';
+        const extraPatch: Partial<BlueprintItem> = autoOn
+          ? { [formatField]: ItemFormat.CRS2, [optionB ? 'enableInputAnswerB' : 'enableInputAnswer']: true, [optionB ? 'enableWriteContentB' : 'enableWriteContent']: true }
+          : {};
+        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), [answerModeField]: 'paragraph', ...extraPatch } as Partial<BlueprintItem>);
+        if (autoOn && (prompt || questionText)) {
+          void runAutoFillForSide({ ...activeItem, [contentField]: nextContent, ...extraPatch }, optionB, { questionText: prompt || questionText, layout: 'profile_table' });
+        }
       }
     };
     const sr1Mode: 'single' | 'multi' =
@@ -1690,9 +1809,56 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
 
           {activeItem ? <>
             <section className="tm-editor-card tm-question-card">
-              <div className="tm-card-heading"><div><span className="tm-step-chip">01</span><h2>வினா பகுதி</h2></div><button className="tm-info-button" onClick={() => setShowInfo(true)}><Info size={16}/> தகவல்</button></div>
+              <div className="tm-card-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap' }}><span className="tm-step-chip">01</span><h2 style={{ whiteSpace: 'nowrap' }}>{formatMobileMark(activeItem.marksPerQuestion)} Mark</h2></div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+                  {!blueprint.isLocked && (
+                    <>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isAutoEnabled(activeItem.id, false)}
+                        data-testid="qp-auto-toggle"
+                        onClick={() => toggleAutoMode(activeItem, false)}
+                        className="tm-info-button"
+                        style={isAutoEnabled(activeItem.id, false)
+                          ? { background: '#4f46e5', color: '#fff', borderColor: '#4f46e5', whiteSpace: 'nowrap' }
+                          : { background: '#f1f5f9', color: '#475569', borderColor: '#cbd5e1', whiteSpace: 'nowrap' }}
+                        title="ஆட்டோ (Auto) முறையை இயக்க / நிறுத்த"
+                      >
+                        <Sparkles size={14} /> AI: {isAutoEnabled(activeItem.id, false) ? 'ON' : 'OFF'}
+                      </button>
+                      {isAutoEnabled(activeItem.id, false) && (
+                        <button
+                          type="button"
+                          data-testid="qp-auto-run"
+                          disabled={autoFillBusyKey === getAutoKey(activeItem.id, false)}
+                          onClick={() => void runAutoFillForSide(activeItem, false)}
+                          className="tm-info-button"
+                          style={{ background: '#059669', color: '#fff', borderColor: '#059669', whiteSpace: 'nowrap' }}
+                        >
+                          {autoFillBusyKey === getAutoKey(activeItem.id, false) ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />} AI நிரப்பு
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button className="tm-info-button" style={{ whiteSpace: 'nowrap' }} onClick={() => setShowInfo(true)}><Info size={16}/> தகவல்</button>
+                </div>
+              </div>
+              {autoFillBusyKey === getAutoKey(activeItem.id, false) && (
+                <div
+                  data-testid="qp-auto-loading"
+                  style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', marginBottom: '10px', borderRadius: '8px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#4338ca', fontSize: '12px', fontWeight: 700 }}
+                >
+                  <RefreshCw size={14} className="animate-spin" />
+                  <span>AI வினா-விடை தயாராகிறது...</span>
+                </div>
+              )}
               {blueprint.isLocked ? <p className="tm-lock-note"><LockKeyhole size={15}/> இந்தத் தேர்வு பூட்டப்பட்டுள்ளது.</p> : <>
                 <div className={activeItem.hasInternalChoice ? 'tm-choice-side tm-choice-side-a' : ''}>{activeItem.hasInternalChoice && <strong>வினா A</strong>}{renderQuestionMetadata(false)}{renderQuestionBody(false)}</div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px', marginBottom: '4px' }}>
+                  <button type="button" data-testid="qp-preview-btn" className="tm-info-button" style={{ background: '#eef2ff', color: '#4338ca', borderColor: '#c7d2fe', whiteSpace: 'nowrap' }} onClick={() => setShowPreviewModal(true)}><Eye size={15}/> பிரிவியூ</button>
+                </div>
                 {activeItem.marksPerQuestion > 2 && (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) > 2 && (() => {
                   const otherChoiceExists = !activeItem.hasInternalChoice && blueprint.items.some(
                     other => other.id !== activeItem.id && Number(other.marksPerQuestion) === Number(activeItem.marksPerQuestion) && other.hasInternalChoice
@@ -1722,20 +1888,74 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
                 const furtherText = (optionB ? activeItem.furtherInfoB : activeItem.furtherInfo) || '';
                 const promptVal = (optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '';
                 const furtherReady = optionB ? isQuestionMetaComplete(activeItem, true) : questionMetaReady;
+                const answerBusy = autoFillBusyKey === `ans:${getAutoKey(activeItem.id, optionB)}`;
                 return (
                   <div key={optionB ? 'ans-b' : 'ans-a'} className={activeItem.hasInternalChoice ? (optionB ? 'tm-choice-side tm-choice-answer-b' : 'tm-choice-side tm-choice-answer-a') : ''}>
-                    {activeItem.hasInternalChoice && <strong>{optionB ? 'விடை B' : 'விடை A'}</strong>}
+                    {activeItem.hasInternalChoice && !isThreeToSix && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                        <strong>{optionB ? 'விடை B' : 'விடை A'}</strong>
+                        {!blueprint.isLocked && (
+                          <button
+                            type="button"
+                            data-testid="qp-auto-answer"
+                            disabled={answerBusy}
+                            onClick={() => void runAutoAnswerForSide(activeItem, optionB)}
+                            className="tm-info-button"
+                            style={{ background: '#059669', color: '#fff', borderColor: '#059669', whiteSpace: 'nowrap' }}
+                          >
+                            {answerBusy ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />} Auto Answer
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {!activeItem.hasInternalChoice && !isThreeToSix && !blueprint.isLocked && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginBottom: '8px' }}>
+                        <button
+                          type="button"
+                          data-testid="qp-auto-answer"
+                          disabled={answerBusy}
+                          onClick={() => void runAutoAnswerForSide(activeItem, optionB)}
+                          className="tm-info-button"
+                          style={{ background: '#059669', color: '#fff', borderColor: '#059669', whiteSpace: 'nowrap' }}
+                        >
+                          {answerBusy ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />} Auto Answer
+                        </button>
+                      </div>
+                    )}
                     {isThreeToSix ? (
                       <>
-                        <label className="tm-further-info-toggle">
-                          <input
-                            type="checkbox"
-                            checked={answerFormatEnabled}
-                            disabled={!ready}
-                            onChange={e => updateItem(activeItem.id, optionB ? { enableWriteContentB: e.target.checked } : { enableWriteContent: e.target.checked })}
-                          />
-                          <span>விடை வடிவம்</span>
-                        </label>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                          <label className="tm-further-info-toggle" style={{ margin: 0 }}>
+                            <input
+                              type="checkbox"
+                              checked={answerFormatEnabled}
+                              disabled={!ready}
+                              onChange={e => updateItem(activeItem.id, optionB ? { enableWriteContentB: e.target.checked } : { enableWriteContent: e.target.checked })}
+                            />
+                            <span>விடை வடிவம்</span>
+                          </label>
+                          {answerFormatEnabled && !blueprint.isLocked && (
+                            <button
+                              type="button"
+                              data-testid="qp-auto-answer"
+                              disabled={answerBusy}
+                              onClick={() => void runAutoAnswerForSide(activeItem, optionB)}
+                              className="tm-info-button"
+                              style={{ background: '#059669', color: '#fff', borderColor: '#059669', whiteSpace: 'nowrap' }}
+                            >
+                              {answerBusy ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />} Auto Answer
+                            </button>
+                          )}
+                        </div>
+                        {answerFormatEnabled && answerBusy && (
+                          <div
+                            data-testid="qp-auto-answer-loading"
+                            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', marginBottom: '8px', borderRadius: '8px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#4338ca', fontSize: '12px', fontWeight: 700 }}
+                          >
+                            <RefreshCw size={14} className="animate-spin" />
+                            <span>AI வினா-விடை தயாராகிறது...</span>
+                          </div>
+                        )}
                         {answerFormatEnabled && (
                           <div className="tm-answer-format-box">
                             <label className="tm-field-label" style={{ marginTop: 0 }}>
@@ -1856,6 +2076,12 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       </div>
 
       {showInfo && activeItem && <div className="tm-drawer-backdrop" role="presentation" onClick={() => setShowInfo(false)}><aside className="tm-info-drawer" role="dialog" aria-modal="true" aria-label="வினா தகவல்" onClick={e => e.stopPropagation()}><div className="tm-drawer-head"><div><span>QUESTION DETAILS</span><h2>வினா விவரங்கள்</h2></div><button className="tm-icon-button" onClick={() => setShowInfo(false)} aria-label="மூடு"><X size={21}/></button></div><div className="tm-drawer-scroll"><div className="tm-info-qno"><span>{activeItem.qNo || 'வினா'}</span><b>{formatMobileMark(activeItem.marksPerQuestion)} Markகள்</b></div><InfoRow label="தேர்வு" value={blueprint.questionPaperTypeName}/><InfoRow label="பாடம்" value={blueprint.subject}/><InfoRow label="வகுப்பு" value={String(blueprint.classLevel)}/><InfoRow label="Term" value={blueprint.examTerm}/><InfoRow label="Unit" value={curriculum.units.find(u => u.id === activeItem.unitId)?.name || '—'}/><InfoRow label="பாடப்பகுதி" value={curriculum.units.flatMap(u => u.subUnits).find(s => s.id === activeItem.subUnitId)?.name || '—'}/><InfoRow label="Knowledge Level" value={activeItem.knowledgeLevel}/><InfoRow label="Cognitive Process" value={activeItem.cognitiveProcess}/><InfoRow label="வினா Type" value={activeItem.itemFormat}/><InfoRow label="Question count" value={String(activeItem.questionCount)}/><InfoRow label="மொத்த Mark" value={formatMobileMark(activeItem.totalMarks)}/><InfoRow label="Section" value={currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.instruction || currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.id || '—'}/><InfoRow label="Learning outcome" value={curriculum.units.find(u => u.id === activeItem.unitId)?.subUnits.find(s => s.id === activeItem.subUnitId)?.learningOutcomes || curriculum.units.find(u => u.id === activeItem.unitId)?.learningOutcomes || '—'}/><InfoRow label="Discourse" value={discourses.find(d => d.id === activeItem.discourseId)?.name || 'தேர்வு செய்யப்படவில்லை'}/><InfoRow label="உறுதி நிலை" value={activeQuestionComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்'}/></div><button className="tm-primary-action tm-drawer-done" onClick={() => setShowInfo(false)}>முடிந்தது</button></aside></div>}
+      <QuestionPreviewModal
+        isOpen={showPreviewModal}
+        onClose={() => setShowPreviewModal(false)}
+        item={activeItem}
+        questionNumber={activeItem?.qNo}
+      />
     </div>
   );
 };

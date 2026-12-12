@@ -1,0 +1,227 @@
+{
+  "skill": "qp-content-styles",
+  "learned_from": [
+    "Std10_Tamil_AT_Set-A.indd",
+    "Std10_Tamil_BT_Set-A.indd",
+    "Std9_Tamil_AT_Set-A.indd",
+    "Std8_Tamil_AT_Set-A.indd"
+  ],
+  "character_styles": {
+    "Times New Roman": {
+      "fontFamily": "Times New Roman",
+      "fontStyle": "Regular",
+      "size": 13.0,
+      "leading": { "kind": "points", "value": 18.0 },
+      "ligatures": false,
+      "noBreak": false,
+      "grep_pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+"
+    },
+    "Times New Roman Bold": {
+      "fontFamily": "Times New Roman",
+      "fontStyle": "Bold",
+      "size": 14.0,
+      "leading": { "kind": "points", "value": 18.0 },
+      "ligatures": false,
+      "noBreak": false,
+      "grep_pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+"
+    }
+  },
+  "paragraph_styles": {
+    "01 Section_Header": {
+      "fontFamily": "TAU-Marutham Bold",
+      "fontStyle": "Unicode",
+      "fontPath": "E:\\Tamil Vizuthukal App\\blueprint V2\\public\\fonts\\TAU-Marutham Bold.ttf",
+      "size": 14.0,
+      "leading_pt": 18.0,
+      "align": "left",
+      "spaceBefore": 5.669291338582678,
+      "spaceAfter": 5.669291338582678,
+      "keepWithNext": 1,
+      "keepLinesTogether": true,
+      "keepAllLines": true,
+      "tabs_a4_510": [{ "position": 510.236, "align": "right" }],
+      "grep_char_style": "Times New Roman Bold"
+    },
+    "02 Question_Content": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size_hs": 13.0,
+      "size_lp_up": 14.0,
+      "leading_pt": 18.0,
+      "align": "leftJustified",
+      "leftIndent": 28.34645669291339,
+      "firstLineIndent": -28.34645669291339,
+      "spaceBefore": 5.669291338582678,
+      "spaceAfter": 5.669291338582678,
+      "keepLinesTogether": true,
+      "keepFirst": 2,
+      "keepLast": 2,
+      "tabs_a4_510": [
+        { "position": 28.34645669291339, "align": "left" },
+        { "position": 510.236, "align": "right" }
+      ],
+      "grep_char_style": "Times New Roman"
+    },
+    "02 Question_Internal_chooise": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size_hs": 13.0,
+      "size_lp_up": 14.0,
+      "leading_pt": 18.0,
+      "align": "leftJustified",
+      "leftIndent": 56.0,
+      "firstLineIndent": -28.346456692913392,
+      "spaceBefore": 3.0,
+      "spaceAfter": 4.0,
+      "keepLinesTogether": true,
+      "keepFirst": 2,
+      "keepLast": 2,
+      "tabs_a4_510": [
+        { "position": 56.0, "align": "left" },
+        { "position": 510.236, "align": "right" }
+      ],
+      "grep_char_style": "Times New Roman"
+    },
+    "03 Answer_Option": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size_hs": 13.0,
+      "size_lp_up": 14.0,
+      "leading_pt": 18.0,
+      "align": "left",
+      "spaceBefore": 2.0,
+      "spaceAfter": 3.0,
+      "tabs_a4_510": [
+        { "position": 28.34645669291339, "align": "left" },
+        { "position": 58.0, "align": "left" },
+        { "position": 257.0, "align": "left" },
+        { "position": 285.0, "align": "left" },
+        { "position": 510.236, "align": "right" }
+      ],
+      "grep_char_style": "Times New Roman"
+    },
+    "04 Word_Bank": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size": 13.0,
+      "leading_pt": 18.0,
+      "align": "center",
+      "borderOn": true,
+      "borderCorners_pt": 5.0,
+      "shadingTint": 0.04,
+      "grep_char_style": "Times New Roman"
+    },
+    "05 Choice_Or": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size": 13.0,
+      "leading_pt": 18.0,
+      "align": "center",
+      "spaceBefore": 4.0,
+      "spaceAfter": 4.0,
+      "grep_char_style": "Times New Roman"
+    },
+    "06 Poem_Quote": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size": 13.0,
+      "leading_pt": 16.5,
+      "align": "left",
+      "leftIndent": 48.0,
+      "spaceBefore": 1.5,
+      "spaceAfter": 2.0,
+      "joinConsecutiveWithSoftBreak": true,
+      "grep_char_style": "Times New Roman"
+    },
+    "07 Bio_Box": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size": 13.0,
+      "leading_pt": 18.0,
+      "align": "left",
+      "box_left_a4": 42.0,
+      "rightIndent": 10.0,
+      "borderOn": true,
+      "borderMerge": true,
+      "borderWeight_pt": 0.9,
+      "borderOffsets_pt": [5.0, 12.0, 5.0, 10.0],
+      "borderCorners_pt": 8.5,
+      "dynamic_tabs": {
+        "separator_chars": [":", "-"],
+        "min_label_width_pt": 84.0,
+        "max_label_width_pt": 185.0,
+        "sep_to_val_gap_pt": 16.0,
+        "hanging_indent_matches_val_tab": true
+      },
+      "grep_char_style": "Times New Roman"
+    },
+    "09 Bio_Paragraph_Title": {
+      "fontFamily": "TAU-Marutham Bold",
+      "fontStyle": "Unicode",
+      "size": 14.0,
+      "leading_pt": 18.0,
+      "align": "center",
+      "leftIndent": 54.0,
+      "rightIndent": 26.0,
+      "borderOn": true,
+      "borderMerge": true,
+      "borderWeight_pt": 0.9,
+      "borderOffsets_pt": [6.0, 12.0, 6.0, 12.0],
+      "borderCorners_pt": 6.0,
+      "keepWithNext": 1,
+      "grep_char_style": "Times New Roman Bold"
+    },
+    "09 Bio_Paragraph_Body": {
+      "fontFamily": "TAU-Paalai",
+      "fontStyle": "Unicode",
+      "size": 14.0,
+      "leading_pt": 18.0,
+      "align": "leftJustified",
+      "leftIndent": 54.0,
+      "rightIndent": 26.0,
+      "borderOn": true,
+      "borderMerge": true,
+      "borderWeight_pt": 0.9,
+      "borderOffsets_pt": [6.0, 12.0, 6.0, 12.0],
+      "borderCorners_pt": 6.0,
+      "keepLinesTogether": true,
+      "keepAllLines": true,
+      "grep_char_style": "Times New Roman"
+    },
+    "QP_WordSun_Holder": {
+      "fontFamily": "Times New Roman",
+      "fontStyle": "Regular",
+      "size": 12.0,
+      "leading": "auto",
+      "align": "center",
+      "spaceBefore": 6.0,
+      "spaceAfter": 8.0
+    },
+    "08 End_Ornament": {
+      "fontFamily": "Times New Roman",
+      "fontStyle": "Regular",
+      "size": 12.0,
+      "align": "center",
+      "spaceBefore": 10.0,
+      "spaceAfter": 4.0
+    }
+  },
+  "word_sun_spec": {
+    "learned_from": [
+      "Std10_Tamil_AT_Set-A.pdf",
+      "Std8_Tamil_AT_Set-A.pdf",
+      "Std9_Tamil_AT_Set-A.pdf",
+      "Std10_Tamil_BT_Set-A.pdf",
+      "Std10_Tamil_BT_Set-B.pdf",
+      "Std8_Tamil_BT_Set-C.pdf",
+      "Std9_Tamil_BT_Set-C.pdf"
+    ],
+    "layouts": ["radial4", "tree3", "radial6"],
+    "box_corner_radius_pt": 10.0,
+    "box_stroke_pt": 1.55,
+    "box_fill": "[Paper]",
+    "arrow_stroke_pt": 0.9,
+    "arrow_end": "curved",
+    "two_clue_default_slots_radial4": ["TR", "BL"]
+  }
+}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import { runTamilGrammarCheck, WordAnalysis, GrammarExplanation, WordPosInfo } from '../utils/tamilChecker';
-import { checkTamilSpelling, addTamilWord, deleteDictionaryWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot } from '../services/db';
+import { checkTamilSpelling, addTamilWord, deleteDictionaryWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot, addSystemWord, addCustomSandhiRule } from '../services/db';
 import { Sparkles, Check, Plus, AlertCircle, X, Trash2 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
@@ -149,6 +149,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   const [contextMenu, setContextMenu] = useState<{
     visible: boolean;
     word: string;
+    nextWord?: string;
+    errorType?: 'grammar' | 'database';
     x: number;
     y: number;
     inDatabase: boolean;
@@ -156,11 +158,28 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   }>({
     visible: false,
     word: '',
+    nextWord: '',
+    errorType: 'database',
     x: 0,
     y: 0,
     inDatabase: false,
     deleting: false,
   });
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const isAdminUser = (() => {
+    try {
+      const raw = localStorage.getItem('currentUser');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      const role = String(parsed?.role || '').toUpperCase();
+      return role === 'ADMIN' || role === 'WEBMASTER';
+    } catch {
+      return false;
+    }
+  })();
 
   useEffect(() => {
     if (!contextMenu.visible) return;
@@ -968,15 +987,53 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     return text.slice(start, end).trim();
   };
 
-  const handleEditorContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!editorRef.current) return;
-    const target = e.target as HTMLElement;
+  const findNextWordAfter = (word: string, spanEl: HTMLElement | null): string => {
+    if (!editorRef.current) return '';
+    const fullText = getRawTextFromElement(editorRef.current);
+    const words = fullText.split(/\s+/).map(w => w.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim()).filter(Boolean);
+    const dataIdxAttr = spanEl?.getAttribute('data-index');
+    if (dataIdxAttr !== null && dataIdxAttr !== undefined) {
+      const idx = Number(dataIdxAttr);
+      if (!Number.isNaN(idx) && words[idx + 1]) return words[idx + 1];
+    }
+    const foundIdx = words.indexOf(word);
+    return foundIdx >= 0 && words[foundIdx + 1] ? words[foundIdx + 1] : '';
+  };
+
+  const openContextMenuAt = (clientX: number, clientY: number, target: HTMLElement): boolean => {
+    if (!editorRef.current) return false;
+    const grammarSpan = target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight') as HTMLElement | null;
     const spanWord = target.closest('[data-word]')?.getAttribute('data-word');
-    const rawWord = spanWord || extractWordAtPoint(e.clientX, e.clientY);
+    const rawWord = spanWord || extractWordAtPoint(clientX, clientY);
     const cleanWord = rawWord.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim();
     if (!cleanWord) {
       setContextMenu(prev => ({ ...prev, visible: false }));
-      return;
+      return false;
+    }
+
+    const menuWidth = 260;
+    const margin = 12;
+    const x = Math.max(margin, Math.min(clientX, window.innerWidth - menuWidth - margin));
+    const y = Math.max(margin, Math.min(clientY, window.innerHeight - 160));
+
+    // Admin-only context menu on grammar errors (Desktop Right-Click & Mobile Long-Press)
+    if (grammarSpan) {
+      if (!isAdminUser) {
+        return false;
+      }
+      const nextWord = findNextWordAfter(cleanWord, grammarSpan);
+      setTooltip(prev => ({ ...prev, visible: false }));
+      setContextMenu({
+        visible: true,
+        word: cleanWord,
+        nextWord,
+        errorType: 'grammar',
+        x,
+        y,
+        inDatabase: false,
+        deleting: false,
+      });
+      return true;
     }
 
     // சாதாரண (கருப்பு நிற) வார்த்தைகள் மற்றும் டேட்டாபேசில் உள்ள வார்த்தைகளுக்கு ரைட்-கிளிக் மெனு காட்டும்
@@ -986,24 +1043,131 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
     if (!inDatabase) {
       setContextMenu(prev => ({ ...prev, visible: false }));
-      return;
+      return false;
     }
-
-    e.preventDefault();
-    const menuWidth = 240;
-    const margin = 12;
-    const x = Math.max(margin, Math.min(e.clientX, window.innerWidth - menuWidth - margin));
-    const y = Math.max(margin, Math.min(e.clientY, window.innerHeight - 120));
 
     setTooltip(prev => ({ ...prev, visible: false }));
     setContextMenu({
       visible: true,
       word: cleanWord,
+      nextWord: '',
+      errorType: 'database',
       x,
       y,
       inDatabase: true,
       deleting: false,
     });
+    return true;
+  };
+
+  const handleEditorContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const opened = openContextMenuAt(e.clientX, e.clientY, e.target as HTMLElement);
+    if (opened) {
+      e.preventDefault();
+    }
+  };
+
+  const handleExcludeFromGrammar = async () => {
+    if (!contextMenu.word || contextMenu.deleting) return;
+    const targetWord = contextMenu.word;
+    setContextMenu(prev => ({ ...prev, deleting: true }));
+    try {
+      await addSystemWord(targetWord, 'correct_grammar', 'Admin grammar exclusion');
+      await getSystemWordsSnapshot(true);
+      setCorrectGrammarWords(prev => new Set(prev).add(targetWord));
+      window.dispatchEvent(new CustomEvent('custom-words-updated'));
+      if (editorRef.current) {
+        const text = getRawTextFromElement(editorRef.current);
+        triggerHighlight(text, misspelled, true);
+      }
+      setContextMenu(prev => ({ ...prev, visible: false, deleting: false }));
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: `'${targetWord}' இலக்கணப் பிழையிலிருந்து தவிர்க்கப்பட்டது`,
+        showConfirmButton: false,
+        timer: 2000,
+      });
+    } catch (err: any) {
+      setContextMenu(prev => ({ ...prev, deleting: false }));
+      Swal.fire('பிழை', err?.message || 'தவிர்க்க முடியவில்லை.', 'error');
+    }
+  };
+
+  const handleAddRuleFromContext = async () => {
+    const preWord = contextMenu.word;
+    const sucWord = contextMenu.nextWord || '*';
+    setContextMenu(prev => ({ ...prev, visible: false }));
+
+    const { value: formValues } = await Swal.fire({
+      title: 'புதிய சந்தி விதி சேர்',
+      html: `
+        <div style="text-align:left; display:flex; flex-direction:column; gap:10px; font-size:13px;">
+          <div>
+            <label style="font-weight:700; display:block; margin-bottom:4px;">நிலைமொழி (முதல் சொல்)</label>
+            <input id="swal-sandhi-prev" class="swal2-input" style="margin:0; width:100%;" value="${preWord.replace(/"/g, '&quot;')}" />
+          </div>
+          <div>
+            <label style="font-weight:700; display:block; margin-bottom:4px;">வருமொழி (அடுத்த சொல் அல்லது *)</label>
+            <input id="swal-sandhi-next" class="swal2-input" style="margin:0; width:100%;" value="${sucWord.replace(/"/g, '&quot;')}" />
+          </div>
+          <div>
+            <label style="font-weight:700; display:block; margin-bottom:4px;">சந்தி விதி</label>
+            <select id="swal-sandhi-behavior" class="swal2-select" style="margin:0; width:100%;">
+              <option value="no-double" selected>ஒற்று மிகாது (No Doubling)</option>
+              <option value="double">ஒற்று மிகும் (Double Otru)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-weight:700; display:block; margin-bottom:4px;">காரணம் (விருப்பம்)</label>
+            <input id="swal-sandhi-reason" class="swal2-input" style="margin:0; width:100%;" placeholder="எ.கா: பெயர்ச்சொல் / நூல் பெயர்" />
+          </div>
+        </div>
+      `,
+      focusConfirm: false,
+      showCancelButton: true,
+      confirmButtonText: 'விதியைச் சேர்',
+      cancelButtonText: 'ரத்து',
+      preConfirm: () => {
+        const p = (document.getElementById('swal-sandhi-prev') as HTMLInputElement)?.value?.trim();
+        const s = (document.getElementById('swal-sandhi-next') as HTMLInputElement)?.value?.trim();
+        const b = (document.getElementById('swal-sandhi-behavior') as HTMLSelectElement)?.value as 'double' | 'no-double';
+        const r = (document.getElementById('swal-sandhi-reason') as HTMLInputElement)?.value?.trim() || '';
+        if (!p || !s) {
+          Swal.showValidationMessage('நிலைமொழி மற்றும் வருமொழி தேவை.');
+          return false;
+        }
+        return { p, s, b, r };
+      },
+    });
+
+    if (!formValues) return;
+    try {
+      const res = await addCustomSandhiRule(formValues.p, formValues.s, formValues.b, formValues.r);
+      await getSystemWordsSnapshot(true);
+      if (res?.rule) {
+        setCustomSandhiRules(prev => {
+          const filtered = prev.filter(x => !(x.precedingWord === res.rule.precedingWord && x.succeedingWord === res.rule.succeedingWord));
+          return [...filtered, res.rule];
+        });
+      }
+      window.dispatchEvent(new CustomEvent('custom-words-updated'));
+      if (editorRef.current) {
+        const text = getRawTextFromElement(editorRef.current);
+        triggerHighlight(text, misspelled, true);
+      }
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: 'புதிய சந்தி விதி சேர்க்கப்பட்டது!',
+        showConfirmButton: false,
+        timer: 2000,
+      });
+    } catch (err: any) {
+      Swal.fire('பிழை', err?.message || 'விதியைச் சேர்க்க முடியவில்லை.', 'error');
+    }
   };
 
   const handleRemoveFromDatabase = async () => {
@@ -1277,6 +1441,10 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           if (restProps.onPaste) restProps.onPaste(e as any);
         }}
         onClick={(e) => {
+          if (longPressTriggeredRef.current) {
+            longPressTriggeredRef.current = false;
+            return;
+          }
           setContextMenu(prev => ({ ...prev, visible: false }));
           handleEditorClick(e);
           if (restProps.onClick) restProps.onClick(e);
@@ -1284,6 +1452,48 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         onContextMenu={(e) => {
           handleEditorContextMenu(e);
           if (restProps.onContextMenu) restProps.onContextMenu(e);
+        }}
+        onTouchStart={(e) => {
+          if (isAdminUser && e.touches.length === 1) {
+            const touch = e.touches[0];
+            const target = e.target as HTMLElement;
+            const grammarSpan = target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight');
+            if (grammarSpan) {
+              longPressStartRef.current = { x: touch.clientX, y: touch.clientY };
+              longPressTriggeredRef.current = false;
+              if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+              longPressTimerRef.current = window.setTimeout(() => {
+                longPressTriggeredRef.current = true;
+                openContextMenuAt(touch.clientX, touch.clientY, target);
+              }, 500);
+            }
+          }
+          if (restProps.onTouchStart) restProps.onTouchStart(e);
+        }}
+        onTouchMove={(e) => {
+          if (longPressTimerRef.current && longPressStartRef.current && e.touches.length === 1) {
+            const dx = Math.abs(e.touches[0].clientX - longPressStartRef.current.x);
+            const dy = Math.abs(e.touches[0].clientY - longPressStartRef.current.y);
+            if (dx > 10 || dy > 10) {
+              window.clearTimeout(longPressTimerRef.current);
+              longPressTimerRef.current = null;
+            }
+          }
+          if (restProps.onTouchMove) restProps.onTouchMove(e);
+        }}
+        onTouchEnd={(e) => {
+          if (longPressTimerRef.current) {
+            window.clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+          }
+          if (restProps.onTouchEnd) restProps.onTouchEnd(e);
+        }}
+        onTouchCancel={(e) => {
+          if (longPressTimerRef.current) {
+            window.clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+          }
+          if (restProps.onTouchCancel) restProps.onTouchCancel(e);
         }}
         onKeyDown={(e) => {
           if (!isComposingRef.current && !(e.nativeEvent as any)?.isComposing && (e.key === ' ' || e.key === 'Enter' || e.key === '.' || e.key === '?' || e.key === '!')) {
@@ -1309,31 +1519,58 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         data-placeholder={placeholder}
       />
 
-      {/* Right-click Context Menu for Database Words */}
+      {/* Right-click / Long-press Context Menu */}
       {contextMenu.visible && mounted && document.body && createPortal(
         <div
           id="tamil-editor-context-menu"
           onMouseDown={e => e.preventDefault()}
-          className="fixed z-[10000] bg-white border border-slate-200 rounded-xl shadow-2xl p-1.5 sm:p-2 w-[210px] sm:w-[240px] flex flex-col gap-1 sm:gap-1.5 animate-scale-in"
+          className="fixed z-[10000] bg-white border border-slate-200 rounded-xl shadow-2xl p-1.5 sm:p-2 w-[235px] sm:w-[260px] flex flex-col gap-1 sm:gap-1.5 animate-scale-in"
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
         >
           <div className="px-2 py-1 border-b border-slate-100 flex items-center justify-between gap-2">
             <span className="text-xs font-black text-slate-900 truncate" title={contextMenu.word}>
               {contextMenu.word}
             </span>
-            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
-              டேட்டாபேஸ்
+            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+              contextMenu.errorType === 'grammar'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-700'
+            }`}>
+              {contextMenu.errorType === 'grammar' ? 'இலக்கணப் பிழை' : 'டேட்டாபேஸ்'}
             </span>
           </div>
-          <button
-            type="button"
-            disabled={contextMenu.deleting}
-            onClick={handleRemoveFromDatabase}
-            className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-rose-700 hover:bg-rose-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
-          >
-            <Trash2 size={14} className="shrink-0" />
-            <span>{contextMenu.deleting ? 'நீக்கப்படுகிறது...' : 'டேட்டாபேசில் இருந்து நீக்கவும்'}</span>
-          </button>
+          {contextMenu.errorType === 'grammar' ? (
+            <>
+              <button
+                type="button"
+                disabled={contextMenu.deleting}
+                onClick={handleAddRuleFromContext}
+                className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-indigo-700 hover:bg-indigo-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
+              >
+                <Plus size={14} className="shrink-0" />
+                <span>புதிய விதியைச் சேர்</span>
+              </button>
+              <button
+                type="button"
+                disabled={contextMenu.deleting}
+                onClick={handleExcludeFromGrammar}
+                className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-emerald-700 hover:bg-emerald-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
+              >
+                <Check size={14} className="shrink-0" />
+                <span>{contextMenu.deleting ? 'சேமிக்கிறது...' : 'இலக்கணப் பிழையிலிருந்து தவிர்க்கவும்'}</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={contextMenu.deleting}
+              onClick={handleRemoveFromDatabase}
+              className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-rose-700 hover:bg-rose-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
+            >
+              <Trash2 size={14} className="shrink-0" />
+              <span>{contextMenu.deleting ? 'நீக்கப்படுகிறது...' : 'டேட்டாபேசில் இருந்து நீக்கவும்'}</span>
+            </button>
+          )}
         </div>,
         document.body
       )}

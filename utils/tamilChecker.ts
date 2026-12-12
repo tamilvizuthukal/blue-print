@@ -193,6 +193,15 @@ const NOUN_COMPOUND_MIGAATHU_WORDS = new Set([
   'உணவு', 'வேளாண்மை', 'வளமை', 'உற்பத்தி', 'கட்டுரை', 'உரை', 'குறிப்பு', 'சொற்பொழிவுரை', 'தயார்',
 ]);
 
+const NAME_INTRO_MIGAATHU_WORDS = new Set([
+  'இயற்பெயர்', 'புனைபெயர்', 'சிறப்புப்பெயர்', 'முழுப்பெயர்', 'பட்டப்பெயர்',
+]);
+
+const NEXT_IDAICHOL_MIGAATHU_WORDS = new Set([
+  'போன்றவை', 'போன்றன', 'போன்ற', 'போன்று', 'போல்',
+  'முதலியவை', 'முதலியன', 'ஆகியவை', 'ஆகியன',
+]);
+
 const TRADITIONAL_UYIRMEY_PAIRS: Array<{ beforeConsonant: string; beforeVowel: string }> = [
   { beforeConsonant: 'ஒரு', beforeVowel: 'ஓர்' },
   { beforeConsonant: 'இரு', beforeVowel: 'ஈர்' },
@@ -343,7 +352,8 @@ function evaluateSandhiPair(
   // 1. Custom Sandhi Rules (Admin/User overrides)
   if (Array.isArray(customSandhiRules) && customSandhiRules.length > 0) {
     for (const rule of customSandhiRules) {
-      if (prevBase === rule.precedingWord && nextBase.startsWith(rule.succeedingWord)) {
+      const succeedsMatch = rule.succeedingWord === '*' || nextBase.startsWith(rule.succeedingWord);
+      if (prevBase === rule.precedingWord && succeedsMatch) {
         const isDouble = rule.behavior === 'double';
         return {
           decision: isDouble ? 'migum' : 'migathu',
@@ -399,6 +409,38 @@ function evaluateSandhiPair(
         curr,
         next,
         `${prevBase} ${nextBase}`
+      ),
+    };
+  }
+
+  // 3a-1. இயற்பெயர் / புனைபெயர் போன்றவற்றை அடுத்து வரும் பெயர்
+  if (NAME_INTRO_MIGAATHU_WORDS.has(prevBase)) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'name_intro_migaathu',
+        'பெயர் அறிமுகத் தொடர் (வல்லினம் மிகா இடம்)',
+        'மிகா',
+        `'${prevBase}' என்ற சொல்லுக்கு அடுத்து வருவது பெயர்ச்சொல் ('${nextBase}') என்பதால் வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'இயற்பெயர் பி.வி அகிலாண்டம், புனைபெயர் கண்ணன்'
+      ),
+    };
+  }
+
+  // 3a-2. நூல் / பொருள் பெயரை அடுத்து 'போன்றவை', 'போன்ற', 'முதலியவை' வரும்போது
+  if (NEXT_IDAICHOL_MIGAATHU_WORDS.has(nextBase)) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'next_idaichol_migaathu',
+        `'${nextBase}' இடைச்சொல் தொடர் (வல்லினம் மிகா இடம்)`,
+        'மிகா',
+        `'${prevBase}' என்ற பெயர்ச்சொல்லைத் தொடர்ந்து '${nextBase}' என்ற இடைச்சொல்/ஒப்புமைச் சொல் வரும்போது வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'பாவை விளக்கு போன்றவை, திருக்குறள் போன்ற'
       ),
     };
   }

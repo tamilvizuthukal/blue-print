@@ -1,0 +1,746 @@
+{
+  "version": 1,
+  "learned_sources": [
+    "9 Tamil AT - set C.designcraft",
+    "Class 2-Tamil-Set A.pdf",
+    "Class 2-Tamil-Set B.pdf",
+    "Class 2-Tamil.pdf",
+    "Class 3-Tamil-Set A.pdf",
+    "Class 3-Tamil-Set B.pdf",
+    "QUESTION_PAPER_1.pdf",
+    "QUESTION_PAPER_2.pdf",
+    "Std 2 Tamil MidTerm Set A.designcraft",
+    "Std 2 Tamil MidTerm Set A.pdf",
+    "Std 2-B Set.designcraft",
+    "Std10_Tamil_AT_Set-A.indd",
+    "Std10_Tamil_AT_Set-A.pdf",
+    "Std10_Tamil_AT_Set-B.designcraft",
+    "Std10_Tamil_AT_Set-B.indd",
+    "Std10_Tamil_AT_Set-B.pdf",
+    "Std10_Tamil_AT_Set-C.indd",
+    "Std10_Tamil_AT_Set-C.pdf",
+    "Std10_Tamil_BT_Set-A.indd",
+    "Std10_Tamil_BT_Set-A.pdf",
+    "Std10_Tamil_BT_Set-B.indd",
+    "Std10_Tamil_BT_Set-B.pdf",
+    "Std10_Tamil_BT_Set-C.indd",
+    "Std10_Tamil_BT_Set-C.pdf",
+    "Std8_Tamil_AT_Set-A.indd",
+    "Std8_Tamil_AT_Set-A.pdf",
+    "Std8_Tamil_AT_Set-B.indd",
+    "Std8_Tamil_AT_Set-B.pdf",
+    "Std8_Tamil_AT_Set-C.indd",
+    "Std8_Tamil_AT_Set-C.pdf",
+    "Std8_Tamil_BT_Set-A.indd",
+    "Std8_Tamil_BT_Set-A.pdf",
+    "Std8_Tamil_BT_Set-B.indd",
+    "Std8_Tamil_BT_Set-B.pdf",
+    "Std8_Tamil_BT_Set-C.indd",
+    "Std8_Tamil_BT_Set-C.pdf",
+    "Std9_Tamil_AT_Set-A.indd",
+    "Std9_Tamil_AT_Set-A.pdf",
+    "Std9_Tamil_AT_Set-B.indd",
+    "Std9_Tamil_AT_Set-B.pdf",
+    "Std9_Tamil_AT_Set-C.indd",
+    "Std9_Tamil_AT_Set-C.pdf",
+    "Std9_Tamil_BT_Set-A.indd",
+    "Std9_Tamil_BT_Set-A.pdf",
+    "Std9_Tamil_BT_Set-B.indd",
+    "Std9_Tamil_BT_Set-B.pdf",
+    "Std9_Tamil_BT_Set-C.indd",
+    "Std9_Tamil_BT_Set-C.pdf",
+    "T-201 STD 2 TAMIL II TERM DAY 1 SET A.pdf",
+    "தமிழினமே தலைநிமிர்ந்து நில்.pdf",
+    "நல்லேபிள்ளியில் மிகச் சிறப்பான முறையில் நடந்துவரும் ஐயப்பன் விளக்கு திருவிழா 75 வது ஆண்டை எட்டியுள்ளது.pdf",
+    "வகுப்பு 2-A.designcraft",
+    "வகுப்பு 2-B - Copy.designcraft",
+    "வகுப்பு 2-B.designcraft",
+    "வகுப்பு 3-A.designcraft",
+    "வகுப்பு 3-B.designcraft"
+  ],
+  "observed_styles": {
+    "tamil_title_fonts": [
+      "TAU-Marutham Bold",
+      "TAU-Urai Bold"
+    ],
+    "tamil_instruction_fonts": [
+      "TAU-Urai Bold",
+      "TAU-Marutham Bold"
+    ],
+    "tamil_body_fonts": [
+      "TAU-Marutham Bold",
+      "TAU-Paalai",
+      "TAU-Paalai Bold",
+      "TAU-Urai Bold"
+    ],
+    "grep_latin_numerals": {
+      "style": "Times New Roman",
+      "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]]+"
+    }
+  },
+  "layout_patterns": {
+    "gonzaga_box": {
+      "description": "Rounded header frame containing centered school name, exam type + year, subject, Name line with right-aligned Marks, Class line, plus top-right Set box [A]/[B]/[C].",
+      "corner_radius_pt": 8,
+      "border_weight_pt": 1.0,
+      "set_box": true
+    },
+    "samagra_exam": {
+      "description": "Top-left black pill/box Set badge (A/B/C), top-right paper code badge (e.g. T-1002), centered board/exam/subject titles, metadata rows (Time, Cool-off Time, Class, Marks), thickThin double rule, optional Instructions/Notes box.",
+      "rule_type": "thickThin",
+      "rule_weight_pt": 2.0,
+      "set_box": true
+    },
+    "clean_rule": {
+      "description": "Unboxed centered header block with top-right Set box if present, metadata row, and thickThin double horizontal rule separating header from questions.",
+      "rule_type": "thickThin",
+      "rule_weight_pt": 2.0,
+      "set_box": true
+    }
+  },
+  "learned_improvements": [
+    "Use paragraph borderOn + shadingOn for Word Bank ([...]) and Notes/Instructions boxes so they reflow naturally across pages without overlapping floating boxes.",
+    "Use right-aligned tab stop at full content width on Instruction paragraphs so mark allocations like (5 × 2 = 10) snap flush right.",
+    "Pair 4-option MCQs (அ, ஆ, இ, ஈ or a, b, c, d) into neat 2-column tab-stopped rows to save vertical space cleanly.",
+    "Calculate UTF-8 byte offsets in Python before calling text.select + style.paragraph.apply in DesignCraft CLI.",
+    "Always verify overset=false after placing story text, and automatically insert + thread continuation pages until overset=false.",
+    "On A5 Gonzaga header boxes, set first tab inside header to cw-12pt and limit name blank to 17 underscores; set QP_Instruction first tab stop to 28pt so Roman numerals III./IV. never overflow into the right-aligned mark tab.",
+    "Extracted Samagra Shiksha Kerala HS INDD standards (Std 8-10 AT/BT): 20mm top/bottom & 15mm left/right A4 margins (510.24pt content width); Times New Roman GREP character style for all digits/English; 01 Section_Header (TAU-Paalai 14pt), 02 Question_Content (13pt justified, 28.35pt hanging indent), 02 Question_Internal_chooise (56pt indent), 03 Answer_Option (4-tab 2-col grid); top-left/right solid black Set & Code badges; rounded 8.5pt Notes box; A-Master running header hidden on Page 1 via [Paper] mask; and 1/N footer.",
+    "Use 03 Answer_Option 2-column grid only for short MCQ options (<=30 chars); route long statement options, sub-questions ending with (marks), and single alternatives before (அல்லது) to 02 Question_Internal_chooise; use U+2022 bullet in Times New Roman GREP to guarantee zero missing-glyph boxes.",
+    "Join split Roman numeral section lines (II./III./IV./V.) with trailing (N x M = T) marks; use soft line break before right-aligned marks when heading+marks > 77 chars; support 2-column match_subpair (அ..ஈ + 1..4), non-bulleted Page-1 குறிப்புகள் lines, and indented Q-level குறிப்பு bullets at TAU-Paalai 14pt/18pt leading.",
+    "வினா பிரிவின் குறிப்புகள் தனியாக வரக்கூடாது: enforce keepWithNext=1, keepLinesTogether=true, keepAllLines=true on 01 Section_Header, QP_Instruction, QP_SubInstruction, QP_QuestionNoteHeading, and QP_NoteHeading so section instructions never orphan or split across pages.",
+    "காலி பக்கத்தில் எதையும் அமைக்க வேண்டாம் (never leave blank or ornament-only trailing pages; tighten spacing if <=24 chars spill); fit Page-1 குறிப்புகள் box with object.fit fitFrameToContent + inset [6,9,6,9] + spaceAfter=0 on final bullet for exact symmetric bottom padding.",
+    "வினாவில் ஒரு வரி மட்டும் ஒரு பக்கத்தில் அமையும் சூழல் வந்தால் அதை அடுத்தப் பக்கத்திற்கு அமைக்கவேண்டும்: enforce keepLinesTogether=true, keepFirst=2, keepLast=2 on 02 Question_Content, 02 Question_Internal_chooise, 06 Poem_Quote, and QP_Body, plus keepWithNext=1 on stem questions followed by subquestions/options/poems.",
+    "Pages 2+ Top Horizontal Rule & Breathing Room: add a 1.0pt [Black] horizontal rule on A-Master at y=46.5pt (0.75pt at y=26pt for dash_page), masked on Page 1 via [Paper] cover rect, and start Page 2+ body frames at y=62.0pt (15.5pt gap below rule) / y=38.0pt (12pt gap) so questions never crowd the top rule.",
+    "Section Instructions Bold Font Rule: format all section header instructions starting with I., II., III., IV., V. (01 Section_Header, QP_Instruction, QP_SubInstruction) in TAU-Marutham Bold (E:\\Tamil Vizuthukal App\\blueprint V2\\public\\fonts\\TAU-Marutham Bold.ttf) with Times New Roman Bold GREP character style for Roman numerals, numbers, and marks.",
+    "2-Column Bio/Catalog Box (நூலடைவு, தன்விவரப்பட்டியல், நிகழ்ச்சி நிரல்): format key-value pairs in two aligned columns with - or : in the middle inside a rounded 8.5pt merged-border 07 Bio_Box (dynamic sep_tab & val_tab + hanging indent so multi-line values wrap cleanly under column 2).",
+    "Word Sun (சொற்சூரியன்) Diagram: render radial4, tree3, and radial6 Word Sun questions as grouped vector diagrams (rounded 10pt [Paper]-filled boxes + 0.9pt curved-arrowhead lines) anchored inline below the question stem (keepWithNext=1, QP_WordSun_Holder leading=auto), matching D:\\\\DesignCraft-QP\\\\assets\\\\Summative II - 2026.",
+    "பகுதி குறிப்புகள் தனியாக வரக்கூடாது + வினாக்கள் பிரிந்து வரக்கூடாது + அதிக காலி இடம் அமைக்கூடாது: enforce keepAllLines=true on question/poem/bio/body styles and chain keepWithNext=1 across whole question groups (<=16 paras / <=1150 chars); run adaptive spacing compaction + non-final-frame verticalJustification=justify (paragraphSpacingLimit=32pt) via _measure_page_gaps so non-final pages never end with large empty gaps.",
+    "வாழ்க்கைக் குறிப்பு Box Rule (09 Bio_Paragraph_Title + 09 Bio_Paragraph_Body): place வாழ்க்கைக் குறிப்பு prose questions inside a rounded merged-border box with increased left/right indents (54pt / 26pt) and centered bold 'வாழ்க்கைக் குறிப்பு' (TAU-Marutham Bold) on the first line inside the box.",
+    "Section Header 2-Line Mark Tab Rule (9 tamil at.pdf 100% match): only insert soft line break before right-aligned (marks) when the last wrapped line would collide with marks (> 60 chars), keeping (N x M = T) right-aligned on line 2 cleanly."
+  ],
+  "learned_style_catalog": {
+    "Instrucation": {
+      "name": "Instrucation",
+      "fontFamily": "TAU-Marutham Bold",
+      "size": 14.0,
+      "align": "leftJustified",
+      "tabs": [
+        {
+          "position": 29.5,
+          "align": "left"
+        },
+        {
+          "position": 523.0,
+          "align": "right"
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "style": "Times New Roman",
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$]+"
+        }
+      ]
+    },
+    "Questions": {
+      "name": "Questions",
+      "fontFamily": "TAU-Paalai",
+      "size": 12.0,
+      "align": "left",
+      "tabs": [
+        {
+          "position": 29.5,
+          "align": "left"
+        },
+        {
+          "position": 140.0,
+          "align": "left"
+        },
+        {
+          "position": 182.5,
+          "align": "left"
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "style": "Times New Roman",
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$]+"
+        }
+      ]
+    },
+    "Instruction": {
+      "name": "Instruction",
+      "fontFamily": "TAU-Urai Bold",
+      "size": 12.0,
+      "align": "left",
+      "tabs": [
+        {
+          "position": 14.0,
+          "align": "left"
+        },
+        {
+          "position": 347.0,
+          "align": "right"
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "style": "Times New Roman",
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$]+"
+        }
+      ]
+    },
+    "Question": {
+      "name": "Question",
+      "fontFamily": "TAU-Paalai",
+      "size": 13.0,
+      "align": "left",
+      "tabs": [
+        {
+          "position": 28.5,
+          "align": "left"
+        },
+        {
+          "position": 107.5,
+          "align": "left"
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "style": "Times New Roman",
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$]+"
+        }
+      ]
+    },
+    "QP_HeaderCenter": {
+      "name": "QP_HeaderCenter",
+      "fontFamily": "TAU-Marutham Bold",
+      "size": 14.0,
+      "align": "center",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_HeaderMeta": {
+      "name": "QP_HeaderMeta",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_Instruction": {
+      "name": "QP_Instruction",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 28.0
+        },
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_SubInstruction": {
+      "name": "QP_SubInstruction",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 46.0
+        },
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_Question": {
+      "name": "QP_Question",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 24.0
+        },
+        {
+          "align": "right",
+          "position": 347.52755905511816
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]]+",
+          "style": "TimesNum"
+        }
+      ]
+    },
+    "QP_SubQuestion": {
+      "name": "QP_SubQuestion",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 42.0
+        },
+        {
+          "align": "right",
+          "position": 347.52755905511816
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]]+",
+          "style": "TimesNum"
+        }
+      ]
+    },
+    "QP_Match": {
+      "name": "QP_Match",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 24.0
+        },
+        {
+          "align": "left",
+          "position": 204.1
+        },
+        {
+          "align": "left",
+          "position": 224.5
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_MCQ": {
+      "name": "QP_MCQ",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 180.7
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]]+",
+          "style": "TimesNum"
+        }
+      ]
+    },
+    "QP_WordBank": {
+      "name": "QP_WordBank",
+      "fontFamily": "TAU-Paalai",
+      "size": 13.0,
+      "align": "center",
+      "tabs": null,
+      "borderOn": true,
+      "shadingOn": true,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]]+",
+          "style": "TimesNum"
+        }
+      ]
+    },
+    "QP_NotesBox": {
+      "name": "QP_NotesBox",
+      "fontFamily": "TAU-Paalai",
+      "size": 13.0,
+      "align": "left",
+      "tabs": null,
+      "borderOn": true,
+      "shadingOn": true,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_ChoiceOr": {
+      "name": "QP_ChoiceOr",
+      "fontFamily": "TAU-Urai Bold",
+      "size": 13.0,
+      "align": "center",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]]+",
+          "style": "TimesNum"
+        }
+      ]
+    },
+    "QP_Body": {
+      "name": "QP_Body",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "01 Section_Header": {
+      "name": "01 Section_Header",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "02 Question_Content": {
+      "name": "02 Question_Content",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "leftJustified",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 28.34645669291339
+        },
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "02 Question_Internal_chooise": {
+      "name": "02 Question_Internal_chooise",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "leftJustified",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 56.0
+        },
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "03 Answer_Option": {
+      "name": "03 Answer_Option",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 28.3
+        },
+        {
+          "align": "left",
+          "position": 57.9
+        },
+        {
+          "align": "left",
+          "position": 257.0
+        },
+        {
+          "align": "left",
+          "position": 285.0
+        },
+        {
+          "align": "right",
+          "position": 510.2362204722599
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_HeaderSubtitle": {
+      "name": "QP_HeaderSubtitle",
+      "fontFamily": "Times New Roman",
+      "size": 12.0,
+      "align": "center",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": []
+    },
+    "QP_NoteHeading": {
+      "name": "QP_NoteHeading",
+      "fontFamily": "TAU-Paalai",
+      "size": 13.0,
+      "align": "left",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_NoteBullet": {
+      "name": "QP_NoteBullet",
+      "fontFamily": "TAU-Paalai",
+      "size": 13.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 16.0
+        },
+        {
+          "align": "left",
+          "position": 36.0
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "04 Word_Bank": {
+      "name": "04 Word_Bank",
+      "fontFamily": "TAU-Paalai",
+      "size": 13.5,
+      "align": "center",
+      "tabs": null,
+      "borderOn": true,
+      "shadingOn": true,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "05 Choice_Or": {
+      "name": "05 Choice_Or",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "center",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "06 Poem_Quote": {
+      "name": "06 Poem_Quote",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "08 End_Ornament": {
+      "name": "08 End_Ornament",
+      "fontFamily": "Times New Roman",
+      "size": 12.0,
+      "align": "center",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": []
+    },
+    "QP_MatchSub": {
+      "name": "QP_MatchSub",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 56.0
+        },
+        {
+          "align": "left",
+          "position": 255.1
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_QuestionNoteHeading": {
+      "name": "QP_QuestionNoteHeading",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_QuestionNoteBullet": {
+      "name": "QP_QuestionNoteBullet",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": [
+        {
+          "align": "left",
+          "position": 84.0
+        }
+      ],
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    },
+    "QP_QuestionNoteBody": {
+      "name": "QP_QuestionNoteBody",
+      "fontFamily": "TAU-Paalai",
+      "size": 14.0,
+      "align": "left",
+      "tabs": null,
+      "borderOn": false,
+      "shadingOn": false,
+      "grepStyles": [
+        {
+          "pattern": "[A-Za-z0-9.,;:()/%!@#&*-_=+*^#$×÷\\[\\]–—+]+",
+          "style": "Times New Roman"
+        }
+      ]
+    }
+  },
+  "last_trained_at": "2026-12-08T22:43:53"
+}

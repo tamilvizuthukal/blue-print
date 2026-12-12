@@ -89,10 +89,11 @@ ${pageBox}}
 .qp-q__stem ul, .qp-q__stem ol { margin: 0 0 1mm 6mm; padding-left: 4mm; }
 .qp-q__stem img, .qp-q__body img { max-width: 100%; height: auto; }
 .qp-q__continued { font-style: italic; margin-bottom: 1mm; }
-.qp-q__choice-prompt { font-weight: 700; }
-.qp-q__choice { display: grid; grid-template-columns: 7mm minmax(0, 1fr); align-items: start; text-align: justify; }
+.qp-q__choice-prompt { font-weight: 400; margin-bottom: 2.2mm; }
+.qp-q__choice { display: grid; grid-template-columns: 9.5mm minmax(0, 1fr); column-gap: 1.5mm; align-items: start; text-align: justify; }
+.qp-q__choice .qp-option-label { font-weight: 400; }
 .qp-q__choice-text { min-width: 0; }
-.qp-q__choice-or { text-align: center; font-weight: 700; margin: 1mm 0; }
+.qp-q__choice-or { text-align: center; font-weight: 400; margin: 1mm 0; }
 .qp-assertion-grid { display: grid; grid-template-columns: 20mm 4mm minmax(0, 1fr); row-gap: 1.5mm; align-items: start; margin: 1mm 0 2mm 0; text-align: justify; }
 .qp-assertion-label { font-weight: 400; text-align: left; white-space: nowrap; }
 .qp-assertion-colon { font-weight: 400; text-align: center; }

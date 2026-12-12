@@ -1,13 +1,15 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight, Check } from 'lucide-react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight, Check, Sparkles } from 'lucide-react';
 import Swal from 'sweetalert2';
-import { Blueprint, BlueprintItem, QuestionPaperType, SystemSettings, Discourse, Curriculum } from '../types';
+import { Blueprint, BlueprintItem, ItemFormat, QuestionPaperType, SystemSettings, Discourse, Curriculum } from '../types';
 import { getSettings, getDiscourses, getCurriculum, getDB, initDB, filterCurriculumByTerm } from '../services/db';
 import QuestionRow from './QuestionRow';
+import { QuestionPreviewModal } from './QuestionPreviewModal';
 import { computeQuestionNumbersMap } from './BlueprintMatrix';
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import { getDiscoursesForBlueprintItem } from '../utils/discourseFilters';
 import { evaluateShortResponseQuota } from '../utils/weightageValidation';
+import { applyLocalAutoDetection, executeQpAutoFill, stripHtmlPlain } from '../utils/qpAutoFill';
 
 
 export const QuestionEntryForm = ({ 
@@ -41,6 +43,88 @@ export const QuestionEntryForm = ({
     const [hasChanges, setHasChanges] = useState(false);
     const [localSaving, setLocalSaving] = useState(false);
     const [showQuestionInfo, setShowQuestionInfo] = useState(false);
+    const [showPreviewModal, setShowPreviewModal] = useState(false);
+    const [autoFillEnabledByKey, setAutoFillEnabledByKey] = useState<Record<string, boolean>>({});
+    const [autoFillBusyKey, setAutoFillBusyKey] = useState<string | null>(null);
+    const autoFillTimerRef = useRef<number | null>(null);
+
+    const getAutoKey = (itemId: string, optionB = false) => `${itemId}:${optionB ? 'b' : 'a'}`;
+    const isAutoEnabled = (itemId: string, optionB = false) => !!autoFillEnabledByKey[getAutoKey(itemId, optionB)];
+
+    useEffect(() => {
+        return () => {
+            if (autoFillTimerRef.current) window.clearTimeout(autoFillTimerRef.current);
+        };
+    }, []);
+
+    const runAutoFillForItem = async (
+        item: BlueprintItem,
+        optionB = false,
+        overrides?: { questionText?: string; layout?: string }
+    ) => {
+        const key = getAutoKey(item.id, optionB);
+        const dId = optionB ? item.discourseIdB : item.discourseId;
+        const dName = discourses.find(d => d.id === dId)?.name;
+        await executeQpAutoFill({
+            item,
+            optionB,
+            blueprint,
+            questionTextOverride: overrides?.questionText,
+            layoutOverride: overrides?.layout,
+            discourseId: dId,
+            discourseName: dName,
+            updateItem: (id, patch) => {
+                setHasChanges(true);
+                onUpdateItem(id, patch);
+            },
+            setBusy: busy => setAutoFillBusyKey(busy ? key : null)
+        });
+    };
+
+    const runAutoAnswerForItem = async (item: BlueprintItem, optionB = false) => {
+        const key = `ans:${getAutoKey(item.id, optionB)}`;
+        const dId = optionB ? item.discourseIdB : item.discourseId;
+        const dName = discourses.find(d => d.id === dId)?.name;
+        await executeQpAutoFill({
+            item,
+            optionB,
+            blueprint,
+            discourseId: dId,
+            discourseName: dName,
+            mode: 'answer-only',
+            updateItem: (id, patch) => {
+                setHasChanges(true);
+                onUpdateItem(id, patch);
+            },
+            setBusy: busy => setAutoFillBusyKey(busy ? key : null)
+        });
+    };
+
+    const scheduleAutoFill = (item: BlueprintItem, optionB: boolean, questionText: string) => {
+        if (autoFillTimerRef.current) window.clearTimeout(autoFillTimerRef.current);
+        const plain = stripHtmlPlain(questionText);
+        if (plain.length < 8) return;
+        autoFillTimerRef.current = window.setTimeout(() => {
+            void runAutoFillForItem(item, optionB, { questionText });
+        }, 1200);
+    };
+
+    const toggleAutoMode = (item: BlueprintItem, optionB = false) => {
+        const key = getAutoKey(item.id, optionB);
+        const next = !autoFillEnabledByKey[key];
+        setAutoFillEnabledByKey(prev => ({ ...prev, [key]: next }));
+        if (next) {
+            const text = optionB
+                ? (item.questionPromptB || stripHtmlPlain(item.questionTextB))
+                : (item.questionPrompt || stripHtmlPlain(item.questionText));
+            if (text.trim()) {
+                void runAutoFillForItem(item, optionB, { questionText: text });
+            }
+        } else if (autoFillTimerRef.current) {
+            window.clearTimeout(autoFillTimerRef.current);
+            autoFillTimerRef.current = null;
+        }
+    };
 
     // ─── Answer Key Validation Helpers ─────────────────────────────────────
     const isAnswerOptionFilled = (item: BlueprintItem, isB: boolean) => {
@@ -120,6 +204,31 @@ export const QuestionEntryForm = ({
 
     const handleLocalUpdate = (id: string, field: keyof BlueprintItem | Partial<BlueprintItem>, val?: any) => {
         setHasChanges(true);
+        if (typeof field === 'object' && field !== null) {
+            const patch: Partial<BlueprintItem> = { ...field };
+            const currentItem = blueprint.items.find(it => it.id === id);
+            if (currentItem) {
+                if (isAutoEnabled(id, false)) {
+                    if (patch.questionContent?.type === 'profile_table' && currentItem.questionContent?.type !== 'profile_table') {
+                        patch.itemFormat = ItemFormat.CRS2;
+                        patch.enableInputAnswer = true;
+                        patch.enableWriteContent = true;
+                    } else if (patch.questionContent?.type === 'word_sun' && currentItem.questionContent?.type !== 'word_sun') {
+                        patch.mobileAnswerMode = 'list';
+                        patch.enableInputAnswer = true;
+                        patch.enableWriteContent = true;
+                    }
+                    const nextQText = patch.questionPrompt ?? patch.questionText;
+                    if (nextQText !== undefined) {
+                        const local = applyLocalAutoDetection({ ...currentItem, ...patch }, String(nextQText), false);
+                        if (local) Object.assign(patch, local);
+                        scheduleAutoFill({ ...currentItem, ...patch }, false, String(nextQText));
+                    }
+                }
+            }
+            onUpdateItem(id, patch);
+            return;
+        }
         onUpdateItem(id, field, val);
     };
     const handleSave = async () => {
@@ -266,6 +375,15 @@ export const QuestionEntryForm = ({
                 activeEntryCategory={activeEntryCategory}
                 onChangeEntryCategory={onChangeEntryCategory}
                 desktopCombinedFlow
+                onPreviewQuestion={() => setShowPreviewModal(true)}
+                onAutoAnswer={!blueprint.isLocked ? (optionB: boolean) => void runAutoAnswerForItem(item, optionB) : undefined}
+                autoAnswerBusySide={
+                    autoFillBusyKey === `ans:${getAutoKey(item.id, false)}`
+                        ? 'a'
+                        : autoFillBusyKey === `ans:${getAutoKey(item.id, true)}`
+                            ? 'b'
+                            : null
+                }
             />
         );
     };
@@ -511,7 +629,7 @@ export const QuestionEntryForm = ({
                                                             <span className={`block mt-0.5 text-[10px] ${isActive ? 'text-blue-100' : 'text-slate-500'}`}>{item.hasInternalChoice ? 'அ / ஆ தேர்வு' : `${item.questionCount} பகுதி`}</span>
                                                         </span>
                                                         {(isComplete || isSaved) ? (
-                                                            <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${isComplete ? 'bg-emerald-600 text-white' : 'bg-sky-600 text-white'}`} title={isComplete ? 'விடை முடிந்தது' : 'சேமிக்கப்பட்டது'}>
+                                                            <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${isComplete ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`} title={isComplete ? 'விடை முடிந்தது' : 'விடை முழுமையடையவில்லை'}>
                                                                 <Check size={10} strokeWidth={3} />
                                                             </span>
                                                         ) : (
@@ -527,17 +645,48 @@ export const QuestionEntryForm = ({
                         </nav>
                     </aside>
                     <main className="min-w-0 space-y-2">
-                        <div className="flex items-center justify-between gap-3 px-0.5">
-                            <h3 className="text-base font-bold text-slate-900">வினா {questionNumbersMap.get(activeItem.id) || 'Q'}</h3>
-                            <div className="flex items-center gap-1.5">
-                                <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activeItem.marksPerQuestion} மதிப்பெண்கள்</span>
-                                <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${isAnswerOptionFilled(activeItem, false) && (!activeItem.hasInternalChoice || isAnswerOptionFilled(activeItem, true)) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                                    {isAnswerOptionFilled(activeItem, false) && (!activeItem.hasInternalChoice || isAnswerOptionFilled(activeItem, true)) ? 'விடை முடிந்தது' : 'விடை எழுத வேண்டும்'}
-                                </span>
+                        <div className="flex items-center justify-between gap-2 px-0.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <h3 className="text-base font-bold text-slate-900 whitespace-nowrap">வினா {questionNumbersMap.get(activeItem.id) || 'Q'}</h3>
+                                <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 whitespace-nowrap">{activeItem.marksPerQuestion} Mark</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-nowrap shrink-0 whitespace-nowrap">
+                                {!blueprint.isLocked && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={isAutoEnabled(activeItem.id, false)}
+                                            data-testid="qp-auto-toggle"
+                                            onClick={() => toggleAutoMode(activeItem, false)}
+                                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap ${
+                                                isAutoEnabled(activeItem.id, false)
+                                                    ? 'border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700'
+                                                    : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                            }`}
+                                            title="ஆட்டோ (Auto) முறையை இயக்க / நிறுத்த"
+                                        >
+                                            <Sparkles size={13} />
+                                            <span>AI: {isAutoEnabled(activeItem.id, false) ? 'ON' : 'OFF'}</span>
+                                        </button>
+                                        {isAutoEnabled(activeItem.id, false) && (
+                                            <button
+                                                type="button"
+                                                data-testid="qp-auto-run"
+                                                disabled={autoFillBusyKey === getAutoKey(activeItem.id, false)}
+                                                onClick={() => void runAutoFillForItem(activeItem, false)}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                                            >
+                                                {autoFillBusyKey === getAutoKey(activeItem.id, false) ? <RefreshCw size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                                                <span>AI நிரப்பு</span>
+                                            </button>
+                                        )}
+                                    </>
+                                )}
                                 <button
                                     type="button"
                                     onClick={() => setShowQuestionInfo(true)}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-sm transition-colors whitespace-nowrap"
                                     title="வினா விவரங்கள் (தகவல்)"
                                 >
                                     <Info size={14} className="text-indigo-600" />
@@ -545,6 +694,15 @@ export const QuestionEntryForm = ({
                                 </button>
                             </div>
                         </div>
+                        {autoFillBusyKey === getAutoKey(activeItem.id, false) && (
+                            <div
+                                data-testid="qp-auto-loading"
+                                className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 animate-pulse"
+                            >
+                                <RefreshCw size={13} className="animate-spin" />
+                                <span>AI வினா-விடை தயாராகிறது...</span>
+                            </div>
+                        )}
                         <div className="animate-fade-in">{renderQuestionRow(activeItem)}</div>
                         {(() => {
                             const currentIndex = sortedItems.findIndex(it => it.id === activeItem.id);
@@ -597,7 +755,49 @@ export const QuestionEntryForm = ({
                     </main>
                 </div>
             ) : collapseQuestionTabs && activeItem ? (
-                <div className="animate-fade-in">{renderQuestionRow(activeItem)}</div>
+                <div className="animate-fade-in">
+                    {!blueprint.isLocked && (
+                        <div className="mb-2 flex items-center justify-end gap-1.5 no-print">
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isAutoEnabled(activeItem.id, false)}
+                                data-testid="qp-auto-toggle"
+                                onClick={() => toggleAutoMode(activeItem, false)}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold shadow-sm transition-colors cursor-pointer ${
+                                    isAutoEnabled(activeItem.id, false)
+                                        ? 'border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700'
+                                        : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                }`}
+                            >
+                                <Sparkles size={13} />
+                                <span>AI: {isAutoEnabled(activeItem.id, false) ? 'ON' : 'OFF'}</span>
+                            </button>
+                            {isAutoEnabled(activeItem.id, false) && (
+                                <button
+                                    type="button"
+                                    data-testid="qp-auto-run"
+                                    disabled={autoFillBusyKey === getAutoKey(activeItem.id, false)}
+                                    onClick={() => void runAutoFillForItem(activeItem, false)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 shadow-sm transition-colors cursor-pointer"
+                                >
+                                    {autoFillBusyKey === getAutoKey(activeItem.id, false) ? <RefreshCw size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                                    <span>AI நிரப்பு</span>
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    {autoFillBusyKey === getAutoKey(activeItem.id, false) && (
+                        <div
+                            data-testid="qp-auto-loading"
+                            className="mb-2 flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 animate-pulse"
+                        >
+                            <RefreshCw size={13} className="animate-spin" />
+                            <span>AI வினா-விடை தயாராகிறது...</span>
+                        </div>
+                    )}
+                    {renderQuestionRow(activeItem)}
+                </div>
             ) : !collapseQuestionTabs && activeMark !== null && (groupedByMarks[activeMark]?.length || 0) > 0 ? (
                 <div className="space-y-5">
                     {(groupedByMarks[activeMark] || []).map(item => renderQuestionRow(item))}
@@ -666,6 +866,12 @@ export const QuestionEntryForm = ({
                     </div>
                 );
             })()}
+            <QuestionPreviewModal
+                isOpen={showPreviewModal}
+                onClose={() => setShowPreviewModal(false)}
+                item={activeItem}
+                questionNumber={activeItem ? (questionNumbersMap.get(activeItem.id) || activeItem.qNo) : undefined}
+            />
         </div>
     );
 };

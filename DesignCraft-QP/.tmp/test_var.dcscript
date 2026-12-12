@@ -1,0 +1,5 @@
+file.new {"preset": "A4"}
+frame.create {"spread": {"kind": "parent", "index": 0}, "rect": [42, 795, 552, 815], "content": "text", "text": "T-1002\t\ue000/"}
+text.select {"story": "$1.story", "anchor": 11, "focus": 11}
+variables.insert {"name": "Last Page Number"}
+story.get {"story": "$1.story"}

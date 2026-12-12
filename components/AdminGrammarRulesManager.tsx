@@ -8,7 +8,8 @@ import Swal from 'sweetalert2';
 import { GrammarRule, CustomSandhiRule } from '../types';
 import { 
     getGrammarRules, toggleGlobalGrammar, toggleCategoryGrammar, toggleRuleGrammar,
-    getCustomSandhiRules, addCustomSandhiRule, updateCustomSandhiRule, deleteCustomSandhiRule
+    getCustomSandhiRules, addCustomSandhiRule, updateCustomSandhiRule, deleteCustomSandhiRule,
+    getSystemWords, addSystemWord, updateSystemWord, deleteSystemWord, getSystemWordsSnapshot
 } from '../services/db';
 
 interface AdminGrammarRulesManagerProps {
@@ -42,10 +43,79 @@ export const AdminGrammarRulesManager: React.FC<AdminGrammarRulesManagerProps> =
     const [reasonInput, setReasonInput] = useState('');
     const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
 
+    // Grammar Exclusions (correct_grammar words)
+    const [exclusions, setExclusions] = useState<Array<{ _id?: string; word: string; note?: string }>>([]);
+    const [loadingExclusions, setLoadingExclusions] = useState(false);
+    const [exclusionSearch, setExclusionSearch] = useState('');
+    const [exclusionWordInput, setExclusionWordInput] = useState('');
+    const [exclusionNoteInput, setExclusionNoteInput] = useState('');
+    const [editingExclusionOldWord, setEditingExclusionOldWord] = useState<string | null>(null);
+
     useEffect(() => {
         loadSettings();
         loadCustomSandhiRulesList();
+        loadExclusions();
     }, []);
+
+    const loadExclusions = async (query = exclusionSearch) => {
+        setLoadingExclusions(true);
+        try {
+            const res = await getSystemWords({ type: 'correct_grammar', query: query.trim(), limit: 200 });
+            setExclusions(res.words || []);
+        } catch (err) {
+            console.error("Failed to load grammar exclusions:", err);
+        } finally {
+            setLoadingExclusions(false);
+        }
+    };
+
+    const handleSaveExclusion = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const word = exclusionWordInput.trim();
+        if (!word) {
+            Swal.fire("Warning", "தவிர்க்க வேண்டிய வார்த்தையை உள்ளிடவும்.", "warning");
+            return;
+        }
+        try {
+            if (editingExclusionOldWord) {
+                await updateSystemWord(editingExclusionOldWord, word, 'correct_grammar', exclusionNoteInput.trim());
+                Swal.fire({ icon: 'success', title: 'வார்த்தை திருத்தப்பட்டது!', toast: true, position: 'top-end', showConfirmButton: false, timer: 2000 });
+                setEditingExclusionOldWord(null);
+            } else {
+                await addSystemWord(word, 'correct_grammar', exclusionNoteInput.trim());
+                Swal.fire({ icon: 'success', title: 'வார்த்தை சேர்க்கப்பட்டது!', toast: true, position: 'top-end', showConfirmButton: false, timer: 2000 });
+            }
+            setExclusionWordInput('');
+            setExclusionNoteInput('');
+            await getSystemWordsSnapshot(true);
+            await loadExclusions();
+            window.dispatchEvent(new CustomEvent('custom-words-updated'));
+        } catch (err: any) {
+            Swal.fire("Error", err?.message || "சேமிக்க முடியவில்லை.", "error");
+        }
+    };
+
+    const handleDeleteExclusion = async (word: string) => {
+        const result = await Swal.fire({
+            title: `'${word}' நீக்கவா?`,
+            text: "இந்த வார்த்தை மீண்டும் இலக்கணப் பிழை சரிபார்ப்பில் வரும்.",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#ef4444',
+            confirmButtonText: 'ஆம், நீக்குக',
+            cancelButtonText: 'ரத்து'
+        });
+        if (!result.isConfirmed) return;
+        try {
+            await deleteSystemWord(word);
+            await getSystemWordsSnapshot(true);
+            await loadExclusions();
+            window.dispatchEvent(new CustomEvent('custom-words-updated'));
+            Swal.fire({ icon: 'success', title: 'நீக்கப்பட்டது!', toast: true, position: 'top-end', showConfirmButton: false, timer: 2000 });
+        } catch (err: any) {
+            Swal.fire("Error", err?.message || "நீக்க முடியவில்லை.", "error");
+        }
+    };
 
     const loadCustomSandhiRulesList = async () => {
         setLoadingSandhiRules(true);
@@ -639,6 +709,134 @@ export const AdminGrammarRulesManager: React.FC<AdminGrammarRulesManagerProps> =
                                     )}
                                 </div>
                             )}
+
+                            {/* Grammar Exclusions (Ignored Words) Manager Section */}
+                            <div className="mt-10 border-t border-slate-100 pt-8">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                                    <div className="flex items-center gap-2">
+                                        <CheckCircle size={20} className="text-emerald-600" />
+                                        <h3 className="text-sm font-black text-slate-800">
+                                            இலக்கணப் பிழைகளிலிருந்து தவிர்க்கப்பட்ட வார்த்தைகள் (Grammar Exclusions)
+                                        </h3>
+                                    </div>
+                                    <input
+                                        type="text"
+                                        value={exclusionSearch}
+                                        onChange={(e) => {
+                                            setExclusionSearch(e.target.value);
+                                            loadExclusions(e.target.value);
+                                        }}
+                                        placeholder="வார்த்தை தேடு..."
+                                        className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold focus:outline-none focus:border-emerald-500 w-full sm:w-56"
+                                    />
+                                </div>
+                                <p className="text-xs font-semibold text-slate-400 mb-6 leading-relaxed">
+                                    இலக்கணப் பிழைகளாகக் காட்டப்படக் கூடாத வார்த்தைகளை இங்கு சேர்க்கலாம், திருத்தலாம் அல்லது நீக்கலாம்.
+                                </p>
+
+                                <form onSubmit={handleSaveExclusion} className="bg-slate-50 border border-slate-150 rounded-2xl p-5 mb-6 flex flex-col md:flex-row gap-4 items-end">
+                                    <div className="flex-1 min-w-[180px]">
+                                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">தவிர்க்க வேண்டிய வார்த்தை (Word)</label>
+                                        <input
+                                            type="text"
+                                            value={exclusionWordInput}
+                                            onChange={(e) => setExclusionWordInput(e.target.value)}
+                                            placeholder="எ.கா: அகிலாண்டம்"
+                                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-emerald-500"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="flex-1 min-w-[180px]">
+                                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">குறிப்பு (Note)</label>
+                                        <input
+                                            type="text"
+                                            value={exclusionNoteInput}
+                                            onChange={(e) => setExclusionNoteInput(e.target.value)}
+                                            placeholder="காரணம் / குறிப்பு (விருப்பம்)"
+                                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-emerald-500"
+                                        />
+                                    </div>
+                                    {editingExclusionOldWord ? (
+                                        <div className="flex gap-2">
+                                            <button
+                                                type="submit"
+                                                className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-4 py-2 text-xs font-black transition shadow-sm shrink-0 flex items-center gap-1.5 h-[34px]"
+                                            >
+                                                <Check size={14} />
+                                                Update
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditingExclusionOldWord(null);
+                                                    setExclusionWordInput('');
+                                                    setExclusionNoteInput('');
+                                                }}
+                                                className="bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl px-4 py-2 text-xs font-black transition shadow-sm shrink-0 flex items-center gap-1.5 h-[34px]"
+                                            >
+                                                <X size={14} />
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            type="submit"
+                                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-4 py-2 text-xs font-black transition shadow-sm shrink-0 flex items-center gap-1.5 h-[34px]"
+                                        >
+                                            <Plus size={14} />
+                                            Add
+                                        </button>
+                                    )}
+                                </form>
+
+                                {loadingExclusions ? (
+                                    <div className="text-center py-6 text-slate-400 text-xs font-bold">வார்த்தைகள் ஏற்றப்படுகின்றன...</div>
+                                ) : exclusions.length === 0 ? (
+                                    <div className="text-center py-8 text-slate-400 text-xs font-bold border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+                                        தவிர்க்கப்பட்ட வார்த்தைகள் எதுவும் இல்லை.
+                                    </div>
+                                ) : (
+                                    <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white shadow-sm">
+                                        <table className="w-full text-left border-collapse text-xs">
+                                            <thead>
+                                                <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 font-black">
+                                                    <th className="p-3">வார்த்தை</th>
+                                                    <th className="p-3">குறிப்பு</th>
+                                                    <th className="p-3 text-center">செயல்</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {exclusions.map((item) => (
+                                                    <tr key={item._id || item.word} className="border-b border-slate-50 hover:bg-slate-50/50 transition">
+                                                        <td className="p-3 font-bold text-slate-800">{item.word}</td>
+                                                        <td className="p-3 font-semibold text-slate-500">{item.note || '-'}</td>
+                                                        <td className="p-3 text-center flex items-center justify-center gap-1.5">
+                                                            <button
+                                                                onClick={() => {
+                                                                    setEditingExclusionOldWord(item.word);
+                                                                    setExclusionWordInput(item.word);
+                                                                    setExclusionNoteInput(item.note || '');
+                                                                }}
+                                                                className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-emerald-50 transition"
+                                                                title="திருத்து"
+                                                            >
+                                                                <Edit size={14} />
+                                                            </button>
+                                                            <button
+                                                                onClick={() => handleDeleteExclusion(item.word)}
+                                                                className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition"
+                                                                title="நீக்கு"
+                                                            >
+                                                                <Trash2 size={14} />
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     )}
                 </div>

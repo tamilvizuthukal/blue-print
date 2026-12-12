@@ -254,22 +254,23 @@ function checkWordInDb(word) {
 
 function getWordCandidateRoots(w) {
   const candidates = new Set();
-  candidates.add(w);
+  const baseForms = [w];
 
-  // Suffix matching
-  const matchedSuffixes = TAMIL_SUFFIXES.filter(suffix => w.endsWith(suffix) && w.length > suffix.length + 1);
-  for (const suffix of matchedSuffixes) {
-    const root = w.slice(0, -suffix.length);
-    candidates.add(root);
-    candidates.add(root + 'ம்');
+  // Note: Tamil consonant+pulli ('க்', 'ச்', 'த்', 'ப்') is 2 UTF-16 code units!
+  const lastTwo = w.slice(-2);
+  if (['க்', 'ச்', 'த்', 'ப்'].includes(lastTwo) && w.length > 3) {
+    baseForms.push(w.slice(0, -2));
   }
 
-  // Trailing consonant stripping for the word and its variations
-  const currentCandidates = Array.from(candidates);
-  for (const cand of currentCandidates) {
-    const lastChar = cand.slice(-1);
-    if (['க்', 'ச்', 'த்', 'ப்'].includes(lastChar) && cand.length > 2) {
-      candidates.add(cand.slice(0, -1));
+  for (const form of baseForms) {
+    candidates.add(form);
+
+    // Suffix matching on both original word and sandhi-stripped word
+    const matchedSuffixes = TAMIL_SUFFIXES.filter(suffix => form.endsWith(suffix) && form.length > suffix.length + 1);
+    for (const suffix of matchedSuffixes) {
+      const root = form.slice(0, -suffix.length);
+      candidates.add(root);
+      candidates.add(root + 'ம்');
     }
   }
 

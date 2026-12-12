@@ -214,8 +214,9 @@
 .tm-question-picker button .tm-q-or-badge { position: absolute; top: 3px; left: 3px; padding: 1px 4px; border-radius: 5px; background: #14532d; color: #ffffff; font-size: 7.5px; font-weight: 900; letter-spacing: 0.03em; line-height: 1.2; }
 .tm-question-picker button.active .tm-q-or-badge { background: #ffffff; color: #1d4ed8; }
 .tm-question-picker button .tm-q-tick { position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border-radius: 999px; background: #16a34a; color: #ffffff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16); }
-.tm-question-picker button.saved:not(.done) .tm-q-tick { background: #0284c7; }
-.tm-question-picker button.active .tm-q-tick { background: #22c55e; border: 1.5px solid #ffffff; }
+.tm-question-picker button.saved:not(.done) .tm-q-tick { background: #dc2626; }
+.tm-question-picker button.active.done .tm-q-tick { background: #22c55e; border: 1.5px solid #ffffff; }
+.tm-question-picker button.active.saved:not(.done) .tm-q-tick { background: #dc2626; border: 1.5px solid #ffffff; }
 /* Unstarted questions stay white with mark-colored pill */
 .tm-question-picker button.tm-mark-1:not(.done):not(.saved):not(.active) small.tm-q-mark-pill { background: #e0f2fe; color: #0369a1; }
 .tm-question-picker button.tm-mark-2:not(.done):not(.saved):not(.active) small.tm-q-mark-pill { background: #e0e7ff; color: #4338ca; }
