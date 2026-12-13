@@ -20,6 +20,7 @@ import type { SequenceItem, SequenceSection } from './questionSequence';
 import { TYPOGRAPHY_CLASSES } from './typography';
 import type { QuestionPaperLayout } from './layoutTypes';
 import { resolvePaperCode, resolveSetLabel } from './layoutTypes';
+import { matchLabelText } from './matchLabels';
 
 const MM_PER_INCH = 25.4;
 const PX_PER_MM = 96 / MM_PER_INCH;
@@ -364,6 +365,8 @@ export interface QuestionRenderOptions {
   /** Optional separate overrides for internal choice A / B. */
   optionsPerLineA?: 1 | 2;
   optionsPerLineB?: 1 | 2;
+  /** Match-pairs layout: two columns (paper) or one row per pair (preview). */
+  matchLayout?: 'columns' | 'rows';
 }
 
 export interface QuestionFragment {
@@ -408,7 +411,7 @@ function formatAssertionReasonHtml(rawHtmlOrText: string, alreadyHtml = false): 
 }
 
 /** Shared structured renderers used by the editor preview, print view and Puppeteer PDF. */
-export function renderStructuredQuestion(content: any, optionsPerLineOverride?: 1 | 2): string {
+export function renderStructuredQuestion(content: any, optionsPerLineOverride?: 1 | 2, options?: { matchLayout?: 'columns' | 'rows' }): string {
   if (!content || content.type === 'text') return '';
   if (content.type === 'multiple_choice') {
     const data = content.multipleChoice || {};
@@ -425,17 +428,47 @@ export function renderStructuredQuestion(content: any, optionsPerLineOverride?: 
   }
   if (content.type === 'match_pairs') {
     const data = content.matchPairs || {};
-    const tamilLabels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
-    const column = (rows: any[], useNumbers = false) => `<section class="qp-structured-match__column">${(rows || []).map((row, i) => `<div class="qp-structured-match__row"><b>${useNumbers ? `${i + 1}.` : `${tamilLabels[i] || i + 1})`}</b><span>${applyMixedFonts(escapeHtml(row.text || ''))}</span></div>`).join('')}</section>`;
+    const leftStyle = data.leftLabelStyle || '1';
+    const rightStyle = data.rightLabelStyle || 'ta';
+    const leftItems = data.leftItems || [];
+    const rightItems = data.rightItems || [];
     const prompt = String(data.prompt || '').trim();
     const isHtmlPrompt = /<[a-z][\s\S]*>/i.test(prompt);
     const renderedPrompt = isHtmlPrompt ? applyMixedFonts(stripInlineFontFamily(prompt)) : applyMixedFonts(escapeHtml(prompt));
-    return `${prompt ? `<div class="qp-structured-prompt"><span>${renderedPrompt}</span></div>` : ''}<div class="qp-structured-match">${column(data.leftItems, false)}${column(data.rightItems, true)}</div>`;
+    const promptHtml = prompt ? `<div class="qp-structured-prompt"><span>${renderedPrompt}</span></div>` : '';
+    const itemHtml = (row: any, style: string, index: number) => `<b>${matchLabelText(style as any, index)}</b><span>${applyMixedFonts(escapeHtml(row?.text || ''))}</span>`;
+    if (options?.matchLayout === 'rows') {
+      const count = Math.max(leftItems.length, rightItems.length);
+      const cell = (row: any, style: string, index: number) => `<div class="qp-structured-match__cell">${row ? itemHtml(row, style, index) : '<b></b><span></span>'}</div>`;
+      const rows = Array.from({ length: count }, (_, i) => `<div class="qp-structured-match__row qp-structured-match__pair">${cell(leftItems[i], leftStyle, i)}<span class="qp-structured-match__dash">-</span>${cell(rightItems[i], rightStyle, i)}</div>`).join('');
+      return `${promptHtml}<div class="qp-structured-match qp-structured-match--rows">${rows}</div>`;
+    }
+    const column = (rows: any[], style: string) => `<section class="qp-structured-match__column">${(rows || []).map((row, i) => `<div class="qp-structured-match__row">${itemHtml(row, style, i)}</div>`).join('')}</section>`;
+    return `${promptHtml}<div class="qp-structured-match">${column(leftItems, leftStyle)}${column(rightItems, rightStyle)}</div>`;
+  }
+  if (content.type === 'passage_qa') {
+    const data = content.passageQA || { prompt: '', passage: '', questions: [] };
+    const prompt = String(data.prompt || '').trim();
+    const passage = String(data.passage || '').trim();
+    const isHtmlPassage = /<[a-z][\s\S]*>/i.test(passage);
+    const renderedPassage = isHtmlPassage
+      ? applyMixedFonts(stripInlineFontFamily(passage))
+      : applyMixedFonts(escapeHtml(passage)).replace(/\n/g, '<br>');
+    const questionsHtml = (data.questions || [])
+      .map((q: any) => {
+        const qNo = String(q.qNo || '').trim();
+        const qText = applyMixedFonts(escapeHtml(String(q.text || '').trim())).replace(/\n/g, '<br>');
+        const marks = String(q.marks || '').trim();
+        return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:4px;"><div style="flex:1;min-width:0;">${qNo ? `<b class="english-font" style="margin-right:6px;">${escapeHtml(qNo)}</b>` : ''}<span>${qText}</span></div>${marks ? `<span class="english-font" style="font-weight:bold;white-space:nowrap;flex-shrink:0;">(${escapeHtml(marks)})</span>` : ''}</div>`;
+      })
+      .join('');
+    return `${prompt ? `<div class="qp-structured-prompt"><span>${applyMixedFonts(escapeHtml(prompt))}</span></div>` : ''}${passage ? `<div style="margin:4px 0 8px;line-height:1.6;text-align:justify;">${renderedPassage}</div>` : ''}${questionsHtml ? `<div style="margin-top:4px;">${questionsHtml}</div>` : ''}`;
   }
   if (content.type === 'profile_table') {
     const rows = content.profileTable?.rows || [];
     const prompt = String(content.profileTable?.prompt || '').trim();
-    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<table class="qp-structured-profile${content.profileTable?.bordered === false ? ' qp-structured-profile--plain' : ''}"><tbody>${rows.map((row: any) => `<tr><th>${escapeHtml(row.label || '')}</th><td>${escapeHtml(row.value || '').replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table>`;
+    const isPlain = content.profileTable?.bordered === false;
+    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<div class="qp-structured-profile-box${isPlain ? ' qp-structured-profile-box--plain' : ''}"><div class="qp-structured-profile-title">தன்விவரப் பட்டியல்</div><div class="qp-structured-profile${isPlain ? ' qp-structured-profile--plain' : ''}">${rows.map((row: any) => `<div class="qp-structured-profile-row"><div class="qp-structured-profile-label">${escapeHtml(row.label || '')}</div><div class="qp-structured-profile-colon">:</div><div class="qp-structured-profile-val">${escapeHtml(row.value || '').replace(/\n/g,'<br>')}</div></div>`).join('')}</div></div>`;
   }
   if (content.type === 'word_sun') {
     const centerText = String(content.wordSun?.centerText || '');
@@ -466,10 +499,20 @@ export function renderStructuredQuestion(content: any, optionsPerLineOverride?: 
     const width=nodes.length?Math.max(360,radiusX*2+maxNodeWidth+30):Math.max(300,center.w+40);
     const height=nodes.length?Math.max(220,radiusY*2+maxNodeHeight+24):Math.max(120,center.h+40);
     const cx=width/2,cy=height/2;
-    const positioned=sizedNodes.map((node:any,i:number)=>{const angle=-Math.PI/2+2*Math.PI*i/Math.max(nodes.length,1);return {...node,x:cx+Math.cos(angle)*radiusX,y:cy+Math.sin(angle)*radiusY};});
+    const sunAngle = (i: number, total: number) => {
+      const cardinals = [-Math.PI / 2, Math.PI / 2, Math.PI, 0];
+      if (i < 4) return cardinals[i];
+      const extraIdx = i - 4;
+      const extraCount = Math.max(1, total - 4);
+      if (extraCount <= 4) {
+        return [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, -(3 * Math.PI) / 4][extraIdx];
+      }
+      return -Math.PI / 2 + 2 * Math.PI * (extraIdx + 0.5) / extraCount;
+    };
+    const positioned=sizedNodes.map((node:any,i:number)=>{const angle=sunAngle(i,sizedNodes.length);return {...node,x:cx+Math.cos(angle)*radiusX,y:cy+Math.sin(angle)*radiusY};});
     const edge=(x:number,y:number,w:number,h:number,dx:number,dy:number)=>{const scale=1/Math.max(Math.abs(dx)/(w/2),Math.abs(dy)/(h/2),0.001);return{x:x+dx*scale,y:y+dy*scale};};
     const connectors=positioned.map(node=>{const a=edge(cx,cy,center.w,center.h,node.x-cx,node.y-cy),b=edge(node.x,node.y,node.w,node.h,cx-node.x,cy-node.y);return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;}).join('');
-    const nodeSvg=positioned.map(node=>`<g><rect x="${node.x-node.w/2}" y="${node.y-node.h/2}" width="${node.w}" height="${node.h}"/><text x="${node.x}" y="${node.y-(node.wrapped.length-1)*9}" text-anchor="middle" dominant-baseline="middle">${node.wrapped.map((line:string,i:number)=>`<tspan x="${node.x}" dy="${i?18:0}">${escapeHtml(line)}</tspan>`).join('')}</text></g>`).join('');
+    const nodeSvg=positioned.map(node=>`<g><rect x="${node.x-node.w/2}" y="${node.y-node.h/2}" width="${node.w}" height="${node.h}"${node.isBlank ? ' stroke-dasharray="5 4"' : ''}/><text x="${node.x}" y="${node.y-(node.wrapped.length-1)*9}" text-anchor="middle" dominant-baseline="middle">${(node.isBlank ? [''] : node.wrapped).map((line:string,i:number)=>`<tspan x="${node.x}" dy="${i?18:0}">${escapeHtml(line)}</tspan>`).join('')}</text></g>`).join('');
     const centerSvg=`<g class="qp-structured-sun__center"><rect x="${cx-center.w/2}" y="${cy-center.h/2}" width="${center.w}" height="${center.h}"/><text x="${cx}" y="${cy-(center.wrapped.length-1)*9}" text-anchor="middle" dominant-baseline="middle">${center.wrapped.map((line,i)=>`<tspan x="${cx}" dy="${i?18:0}">${escapeHtml(line)}</tspan>`).join('')}</text></g>`;
     return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<svg class="qp-structured-sun" viewBox="0 0 ${width} ${height}" role="img" aria-label="சொற்சூரியனைப் பூர்த்தி செய்க."><g class="qp-structured-sun__lines">${connectors}</g>${nodeSvg}${centerSvg}</svg>`;
   }
@@ -507,8 +550,8 @@ export function buildQuestionFragments(
 ): QuestionFragment[] {
   const fragments: QuestionFragment[] = [];
   const questionText = item.item.questionText || '';
-  const structuredA = renderStructuredQuestion(item.item.questionContent, options.optionsPerLineA ?? options.optionsPerLine);
-  const structuredB = renderStructuredQuestion(item.item.questionContentB, options.optionsPerLineB ?? options.optionsPerLine);
+  const structuredA = renderStructuredQuestion(item.item.questionContent, options.optionsPerLineA ?? options.optionsPerLine, { matchLayout: options.matchLayout });
+  const structuredB = renderStructuredQuestion(item.item.questionContentB, options.optionsPerLineB ?? options.optionsPerLine, { matchLayout: options.matchLayout });
   const parsed = parseMcqFromHtml(questionText);
 
   if (structuredA) {

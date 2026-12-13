@@ -4,20 +4,32 @@ import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { BlueprintItem, MatchPairItem, ProfileRow, WordSunNode, StructuredQuestionContent } from '../types';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import { stripLeadingNbspHtml, stripLeadingNbspText } from '../utils/htmlSanitizer';
+import { scheduleTextareaFit } from '../utils/textareaAutoFit';
 
 const cleanOnPasteOrArtifact = (val: string) =>
   /(?:&amp;nbsp;|&nbsp;|\u00a0)/i.test(val) ? stripLeadingNbspText(val) : val;
 
 const makeId = () => globalThis.crypto?.randomUUID?.() || `q-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-const makeWordSunDefault = () => ({ prompt: '', centerText: '', nodes: Array.from({ length: 4 }, (_, position) => ({ id: makeId(), text: '', position, isBlank: position >= 2 })) });
+const makeWordSunDefault = () => ({ prompt: '', centerText: '', nodes: Array.from({ length: 4 }, (_, position) => ({ id: makeId(), text: '', position, isBlank: position < 2 })) });
+
+const wordSunNodePlaceholder = (index: number) =>
+  ['விருப்பம் மேலே', 'விருப்பம் கீழே', 'விருப்பம் இடது', 'விருப்பம் வலது'][index] || `விருப்பம் ${index + 1}`;
+
+const wordSunNodeAngle = (index: number, total: number) => {
+  const cardinals = [-Math.PI / 2, Math.PI / 2, Math.PI, 0];
+  if (index < 4) return cardinals[index];
+  const extraIdx = index - 4;
+  const extraCount = Math.max(1, total - 4);
+  if (extraCount <= 4) {
+    return [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, -(3 * Math.PI) / 4][extraIdx];
+  }
+  return -Math.PI / 2 + (2 * Math.PI * (extraIdx + 0.5)) / extraCount;
+};
 
 function AutoFitTextarea({ value, className, onInput, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(34, el.scrollHeight)}px`;
+    scheduleTextareaFit(ref.current);
   }, [value]);
   return (
     <textarea
@@ -26,9 +38,7 @@ function AutoFitTextarea({ value, className, onInput, ...props }: React.Textarea
       value={value}
       className={`${className || ''} py-1.5 px-2.5 min-h-[34px] overflow-hidden resize-none leading-[20px]`}
       onInput={e => {
-        const el = e.currentTarget;
-        el.style.height = 'auto';
-        el.style.height = `${Math.max(34, el.scrollHeight)}px`;
+        scheduleTextareaFit(e.currentTarget);
         onInput?.(e);
       }}
       {...props}
@@ -74,8 +84,9 @@ export function StructuredQuestionPreview({ item }: { item: BlueprintItem }) {
   }
   if (content.type === 'profile_table' && content.profileTable) return <>
     {content.profileTable.prompt && <div className="sq-structured-prompt">{renderPromptHtml(content.profileTable.prompt)}</div>}
-    <div className={`sq-profile ${content.profileTable.bordered ? 'bordered' : ''}`}>
-      {content.profileTable.rows.map(row => <div className="sq-profile-row" key={row.id}><b>{stripLeadingNbspText(row.label)}</b><span>{stripLeadingNbspText(row.value)}</span></div>)}
+    <div className={`sq-profile ${content.profileTable.bordered !== false ? 'bordered' : ''}`}>
+      <div className="sq-profile-title">தன்விவரப் பட்டியல்</div>
+      {content.profileTable.rows.map(row => <div className="sq-profile-row" key={row.id}><b>{stripLeadingNbspText(row.label)}</b><span className="sq-profile-colon">:</span><span>{stripLeadingNbspText(row.value)}</span></div>)}
     </div>
   </>;
   if (content.type === 'multiple_choice' && content.multipleChoice) return <>
@@ -108,7 +119,7 @@ export function StructuredQuestionPreview({ item }: { item: BlueprintItem }) {
     const width = nodes.length ? Math.max(360, radiusX * 2 + maxNodeWidth + 30) : Math.max(300, center.w + 40);
     const height = nodes.length ? Math.max(220, radiusY * 2 + maxNodeHeight + 24) : Math.max(120, center.h + 40);
     const cx = width / 2, cy = height / 2;
-    const positioned = sizedNodes.map((node, i) => { const angle = -Math.PI / 2 + (2 * Math.PI * i) / nodes.length; return { ...node, x: cx + Math.cos(angle) * radiusX, y: cy + Math.sin(angle) * radiusY }; });
+    const positioned = sizedNodes.map((node, i) => { const angle = wordSunNodeAngle(i, sizedNodes.length); return { ...node, x: cx + Math.cos(angle) * radiusX, y: cy + Math.sin(angle) * radiusY }; });
     const edge = (x: number, y: number, w: number, h: number, dx: number, dy: number) => { const scale=1/Math.max(Math.abs(dx)/(w/2),Math.abs(dy)/(h/2),0.001); return {x:x+dx*scale,y:y+dy*scale}; };
     return <>{content.wordSun.prompt && <div className="sq-structured-prompt">{renderPromptHtml(content.wordSun.prompt)}</div>}<svg className="sq-word-sun" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="சொற்சூரியன் வினா">
       {positioned.map(node => {const start=edge(cx,cy,center.w,center.h,node.x-cx,node.y-cy);const end=edge(node.x,node.y,node.w,node.h,cx-node.x,cy-node.y);return <line key={`l-${node.id}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="currentColor" strokeWidth="1.5"/>;})}
@@ -145,11 +156,22 @@ export default function StructuredQuestionEditor({ item, contentValue, onChange,
   const updateMatch = (patch: Partial<NonNullable<StructuredQuestionContent['matchPairs']>>) => onChange({ ...content, type, matchPairs: { prompt: '', leftTitle: '', rightTitle: '', leftItems: [], rightItems: [], answerMappings: [], ...content.matchPairs, ...patch } });
   const updateProfile = (patch: Partial<NonNullable<StructuredQuestionContent['profileTable']>>) => onChange({ ...content, type, profileTable: { prompt: '', rows: [], bordered: true, ...content.profileTable, ...patch } });
   const updateSun = (patch: Partial<NonNullable<StructuredQuestionContent['wordSun']>>) => onChange({ ...content, type, wordSun: { ...makeWordSunDefault(), ...content.wordSun, ...patch } });
+  const updatePassageQA = (patch: Partial<NonNullable<StructuredQuestionContent['passageQA']>>) => onChange({
+    ...content,
+    type,
+    passageQA: {
+      prompt: 'பின்வரும் பத்தியை வாசித்து, அதற்கான வினாக்களுக்கு விடை எழுதுக.',
+      passage: '',
+      questions: [],
+      ...content.passageQA,
+      ...patch
+    }
+  });
   const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[12px] font-['TAU-Paalai',serif] outline-none focus:border-indigo-500";
   const button = 'inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50';
   return <div className="space-y-2.5">
     {!lockType && <label className="block text-xs font-bold text-slate-600">வினா வடிவம்
-      <select className={`${inputClass} mt-1`} value={type} onChange={e => { const next=e.target.value as StructuredQuestionContent['type']; setSelectedType(next); onTypeChange?.(next); if(next==='multiple_choice') { const multipleChoice=content.multipleChoice || {prompt:'',options:Array.from({length:4},()=>({id:makeId(),text:''})),correctOptionId:''}; setMcqDraft(multipleChoice); onChange({type:next,multipleChoice}); } else if(next==='word_sun') onChange({type:next,wordSun:content.wordSun || makeWordSunDefault()}); else if(next==='match_pairs') onChange({type:next,matchPairs:content.matchPairs || {prompt:'',leftTitle:'',rightTitle:'',leftItems:[{id:makeId(),text:''},{id:makeId(),text:''}],rightItems:[{id:makeId(),text:''},{id:makeId(),text:''}],answerMappings:[]}}); else onChange({ type: next }); }}>
+      <select className={`${inputClass} mt-1`} value={type} onChange={e => { const next=e.target.value as StructuredQuestionContent['type']; setSelectedType(next); onTypeChange?.(next); if(next==='multiple_choice') { const multipleChoice=content.multipleChoice || {prompt:'',options:Array.from({length:4},()=>({id:makeId(),text:''})),correctOptionId:''}; setMcqDraft(multipleChoice); onChange({type:next,multipleChoice}); } else if(next==='word_sun') onChange({type:next,wordSun:content.wordSun || makeWordSunDefault()}); else if(next==='profile_table') onChange({type:next,profileTable:content.profileTable || {prompt:'கீழ்வரும் தன்விவரப்பட்டியலை வாழ்க்கைக் குறிப்பாக மாற்றி எழுதுக.',rows:['பெயர்','பிறப்பு','பெற்றோர்','கல்வி','பணி','விருது','இறப்பு'].map(label=>({id:makeId(),label,value:''})),bordered:true}}); else if(next==='match_pairs') onChange({type:next,matchPairs:content.matchPairs || {prompt:'இணைத்து எழுதுக.',leftTitle:'',rightTitle:'',leftItems:[{id:makeId(),text:''},{id:makeId(),text:''}],rightItems:[{id:makeId(),text:''},{id:makeId(),text:''}],answerMappings:[]}}); else onChange({ type: next }); }}>
         <option value="text">சாதாரண உரை வினா</option><option value="match_pairs">ஏற்றபடி இணைத்து எழுதுக</option><option value="profile_table">தன்விவரப் பட்டியல்</option><option value="word_sun">சொற்சூரியனைப் பூர்த்தி செய்க.</option><option value="multiple_choice">பல்தேர்வு வினா</option>
       </select>
     </label>}
@@ -286,11 +308,92 @@ export default function StructuredQuestionEditor({ item, contentValue, onChange,
         </div>
       </section>;
     })()}
-    {type === 'match_pairs' && (() => { const data = content.matchPairs || { prompt: '', leftTitle: '', rightTitle: '', leftItems: [{id: makeId(),text:''},{id:makeId(),text:''}], rightItems: [{id: makeId(),text:''},{id:makeId(),text:''}], answerMappings: [] }; return <><div className="space-y-1"><span className="block text-xs font-bold text-slate-600">வினா உரை</span><SimpleRichTextEditor autoGrow hideAIButtons value={stripLeadingNbspHtml(data.prompt || '')} onChange={(val: string) => updateMatch({ prompt: val })} placeholder="வினாவை உள்ளிடவும்..." /></div>
+    {type === 'match_pairs' && (() => { const data = content.matchPairs || { prompt: 'இணைத்து எழுதுக.', leftTitle: '', rightTitle: '', leftItems: [{id: makeId(),text:''},{id:makeId(),text:''}], rightItems: [{id: makeId(),text:''},{id:makeId(),text:''}], answerMappings: [] }; const unmappedCount = data.leftItems.filter(left => !data.answerMappings.find(m => m.leftId === left.id && data.rightItems.some(r => r.id === m.rightId))).length; return <><div className="space-y-1"><span className="block text-xs font-bold text-slate-600">வினா உரை</span><SimpleRichTextEditor autoGrow hideAIButtons value={stripLeadingNbspHtml(data.prompt || '')} onChange={(val: string) => updateMatch({ prompt: val })} placeholder="இணைத்து எழுதுக." /></div>
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">{(['left','right'] as const).map(side => { const rows = side === 'left' ? data.leftItems : data.rightItems; return <section key={side} className="rounded-xl border border-slate-200 p-2"><div className="mb-1.5 text-[10px] font-bold text-slate-500">{side==='left' ? 'இடது பக்கம் (அ, ஆ, இ, ஈ)' : 'வலது பக்கம் (1, 2, 3, 4)'}</div>{rows.map((row,i) => <div className="mb-1.5 flex items-start gap-2" key={row.id}><b className="pt-2">{side==='left' ? `${letterLabel(i)})` : `${i+1}.`}</b><textarea className={inputClass} rows={2} value={stripLeadingNbspText(row.text)} onKeyDown={e => handleTabInTextarea(e, row.text, nextText => { const next=rows.map(v=>v.id===row.id?{...v,text:nextText}:v); updateMatch(side==='left'?{leftItems:next}:{rightItems:next}); })} onChange={e => { const nextVal = cleanOnPasteOrArtifact(e.target.value); const next=rows.map(v=>v.id===row.id?{...v,text:nextVal}:v); updateMatch(side==='left'?{leftItems:next}:{rightItems:next}); }}/><button className="pt-2 text-red-600" aria-label="வரிசை நீக்கு" onClick={()=>{const next=rows.filter(v=>v.id!==row.id); updateMatch(side==='left'?{leftItems:next}:{rightItems:next});}}><Trash2 size={16}/></button></div>)}<button className={button} onClick={()=>{const next=[...rows,{id:makeId(),text:''}];updateMatch(side==='left'?{leftItems:next}:{rightItems:next});}}><Plus size={14}/> வரிசை சேர்</button></section>; })}</div>
-      {data.leftItems.map((left,index) => <div className="grid grid-cols-2 items-center gap-2" key={left.id}><span className="truncate text-xs">{letterLabel(index)}) {stripLeadingNbspText(left.text) || `வரிசை ${index+1}`}</span><select className={inputClass} aria-label="பதில் பொருத்தம்" value={data.answerMappings.find(m=>m.leftId===left.id)?.rightId||''} onChange={e=>updateMatch({answerMappings:[...data.answerMappings.filter(m=>m.leftId!==left.id),...(e.target.value?[{leftId:left.id,rightId:e.target.value}]:[])]})}><option value="">பொருத்தம் தேர்வு செய்யவும்</option>{data.rightItems.map((r,i)=><option key={r.id} value={r.id}>{i+1}. {stripLeadingNbspText(r.text)}</option>)}</select></div>)}
+      {unmappedCount > 0 && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700">⚠️ {unmappedCount} வரிசைக்கு பொருத்தம் தேர்வு செய்யப்படவில்லை.</div>}
+      {data.leftItems.map((left,index) => { const mappedId = data.answerMappings.find(m=>m.leftId===left.id)?.rightId||''; const isMissing = !mappedId || !data.rightItems.some(r => r.id === mappedId); return <div className="grid grid-cols-2 items-center gap-2" key={left.id}><span className="truncate text-xs">{letterLabel(index)}) {stripLeadingNbspText(left.text) || `வரிசை ${index+1}`}</span><select className={`${inputClass} ${isMissing ? 'border-red-500 bg-red-50' : ''}`} aria-label="பதில் பொருத்தம்" value={mappedId} onChange={e=>updateMatch({answerMappings:[...data.answerMappings.filter(m=>m.leftId!==left.id),...(e.target.value?[{leftId:left.id,rightId:e.target.value}]:[])]})}><option value="">பொருத்தம் தேர்வு செய்யவும்</option>{data.rightItems.map((r,i)=><option key={r.id} value={r.id}>{i+1}. {stripLeadingNbspText(r.text)}</option>)}</select></div>; })}
     </>; })()}
-    {type === 'profile_table' && (() => { const rows=content.profileTable?.rows||[]; return <div className="space-y-2"><label className="block text-xs font-bold text-slate-600">வினா உரை<AutoFitTextarea className={inputClass} placeholder="வினாவை உள்ளிடவும்" value={stripLeadingNbspText(content.profileTable?.prompt||'')} onChange={e=>updateProfile({prompt:cleanOnPasteOrArtifact(e.target.value)})}/></label>{rows.map((row,i)=><div className="grid grid-cols-[minmax(100px,130px)_14px_1fr_auto] items-start gap-1.5" key={row.id}><AutoFitTextarea className={inputClass} placeholder="விவரம்" value={stripLeadingNbspText(row.label)} onChange={e=>updateProfile({rows:rows.map(r=>r.id===row.id?{...r,label:cleanOnPasteOrArtifact(e.target.value)}:r)})}/><span className="pt-1.5 text-center font-bold text-slate-600 select-none" aria-hidden="true">:</span><AutoFitTextarea className={inputClass} placeholder="உள்ளடக்கம்" value={stripLeadingNbspText(row.value)} onChange={e=>updateProfile({rows:rows.map(r=>r.id===row.id?{...r,value:cleanOnPasteOrArtifact(e.target.value)}:r)})}/><div className="flex items-center gap-1 pt-1"><button className={button} disabled={!i} onClick={()=>{const n=[...rows];[n[i-1],n[i]]=[n[i],n[i-1]];updateProfile({rows:n})}}><ArrowUp size={13}/></button><button className={button} disabled={i===rows.length-1} onClick={()=>{const n=[...rows];[n[i+1],n[i]]=[n[i],n[i+1]];updateProfile({rows:n})}}><ArrowDown size={13}/></button><button className="p-1 text-red-600" onClick={()=>updateProfile({rows:rows.filter(r=>r.id!==row.id)})}><Trash2 size={15}/></button></div></div>)}<button className={button} onClick={()=>updateProfile({rows:[...rows,{id:makeId(),label:'',value:''}]})}><Plus size={14}/> வரிசை சேர்</button><label className="ml-3 text-xs"><input type="checkbox" checked={content.profileTable?.bordered!==false} onChange={e=>updateProfile({bordered:e.target.checked})}/> Border</label></div>; })()}
-    {type === 'word_sun' && (() => { const data=content.wordSun||makeWordSunDefault(); const nodes=data.nodes; return <><label className="block text-xs font-bold text-slate-600">வினா உரை<textarea className={inputClass} rows={2} placeholder="வினாவை உள்ளிடவும்" value={stripLeadingNbspText(data.prompt || '')} onChange={e=>updateSun({prompt:cleanOnPasteOrArtifact(e.target.value)})}/></label><input className={inputClass} placeholder="மைய வினா / சொல்" value={stripLeadingNbspText(data.centerText)} onChange={e=>updateSun({centerText:cleanOnPasteOrArtifact(e.target.value)})}/>{nodes.map((node,i)=><div className="flex items-center gap-2" key={node.id}><textarea className={`${inputClass} ${node.isBlank ? 'border-dashed' : ''}`} rows={2} value={stripLeadingNbspText(node.text)} placeholder={node.isBlank ? `விடை இடம் ${i+1} (கோடு)` : `கொடுக்கப்பட்ட சொல் ${i+1}`} onChange={e=>updateSun({nodes:nodes.map(n=>n.id===node.id?{...n,text:cleanOnPasteOrArtifact(e.target.value)}:n)})}/><label className="flex shrink-0 items-center gap-1 text-[10px]"><input type="checkbox" checked={!!node.isBlank} onChange={e=>updateSun({nodes:nodes.map(n=>n.id===node.id?{...n,isBlank:e.target.checked}:n)})}/> காலியிடம்</label><button className={button} disabled={!i} onClick={()=>{const n=[...nodes];[n[i-1],n[i]]=[n[i],n[i-1]];updateSun({nodes:n.map((v,j)=>({...v,position:j}))})}}><ArrowUp size={14}/></button><button className={button} disabled={i===nodes.length-1} onClick={()=>{const n=[...nodes];[n[i+1],n[i]]=[n[i],n[i+1]];updateSun({nodes:n.map((v,j)=>({...v,position:j}))})}}><ArrowDown size={14}/></button><button className="text-red-600" onClick={()=>updateSun({nodes:nodes.filter(n=>n.id!==node.id)})}><Trash2 size={16}/></button></div>)}<button className={button} onClick={()=>updateSun({nodes:[...nodes,{id:makeId(),text:'',position:nodes.length,isBlank:true}]})}><Plus size={14}/> சொல் சேர்</button></>; })()}
+    {type === 'profile_table' && (() => { const rows=content.profileTable?.rows||[]; return <div className="space-y-2"><label className="block text-xs font-bold text-slate-600">வினா உரை<AutoFitTextarea className={inputClass} placeholder="வினாவை உள்ளிடவும்" value={stripLeadingNbspText(content.profileTable?.prompt||'')} onChange={e=>updateProfile({prompt:cleanOnPasteOrArtifact(e.target.value)})}/></label>{rows.map((row,i)=><div className="grid grid-cols-[minmax(100px,130px)_14px_1fr_auto] items-start gap-1.5" key={row.id}><AutoFitTextarea className={inputClass} placeholder="விவரம்" value={stripLeadingNbspText(row.label)} onChange={e=>updateProfile({rows:rows.map(r=>r.id===row.id?{...r,label:cleanOnPasteOrArtifact(e.target.value)}:r)})}/><span className="pt-1.5 text-center font-bold text-slate-600 select-none" aria-hidden="true">:</span><AutoFitTextarea className={inputClass} placeholder="உள்ளடக்கம்" value={stripLeadingNbspText(row.value)} onChange={e=>updateProfile({rows:rows.map(r=>r.id===row.id?{...r,value:cleanOnPasteOrArtifact(e.target.value)}:r)})}/><div className="flex items-center gap-1 pt-1"><button className={button} disabled={!i} onClick={()=>{const n=[...rows];[n[i-1],n[i]]=[n[i],n[i-1]];updateProfile({rows:n})}}><ArrowUp size={13}/></button><button className={button} disabled={i===rows.length-1} onClick={()=>{const n=[...rows];[n[i+1],n[i]]=[n[i],n[i+1]];updateProfile({rows:n})}}><ArrowDown size={13}/></button><button className="p-1 text-red-600" onClick={()=>updateProfile({rows:rows.filter(r=>r.id!==row.id)})}><Trash2 size={15}/></button></div></div>)}<button className={button} onClick={()=>updateProfile({rows:[...rows,{id:makeId(),label:'',value:''}]})}><Plus size={14}/> வரிசை சேர்</button></div>; })()}
+    {type === 'word_sun' && (() => { const data=content.wordSun||makeWordSunDefault(); const nodes=data.nodes; return <><label className="block text-xs font-bold text-slate-600">வினா உரை<textarea className={inputClass} rows={2} placeholder="வினாவை உள்ளிடவும்" value={stripLeadingNbspText(data.prompt || '')} onChange={e=>updateSun({prompt:cleanOnPasteOrArtifact(e.target.value)})}/></label><input className={inputClass} placeholder="மைய வினா / சொல்" value={stripLeadingNbspText(data.centerText)} onChange={e=>updateSun({centerText:cleanOnPasteOrArtifact(e.target.value)})}/>{nodes.map((node,i)=><div className="flex items-center gap-2" key={node.id}><textarea className={`${inputClass} ${node.isBlank ? 'border-dashed bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`} rows={2} disabled={!!node.isBlank} value={node.isBlank ? '' : stripLeadingNbspText(node.text)} placeholder={wordSunNodePlaceholder(i)} onChange={e=>updateSun({nodes:nodes.map(n=>n.id===node.id?{...n,text:cleanOnPasteOrArtifact(e.target.value)}:n)})}/><label className="flex shrink-0 items-center gap-1 text-[10px]"><input type="checkbox" checked={!!node.isBlank} onChange={e=>updateSun({nodes:nodes.map(n=>n.id===node.id?{...n,isBlank:e.target.checked}:n)})}/> காலியிடம்</label><button className={button} disabled={!i} onClick={()=>{const n=[...nodes];[n[i-1],n[i]]=[n[i],n[i-1]];updateSun({nodes:n.map((v,j)=>({...v,position:j}))})}}><ArrowUp size={14}/></button><button className={button} disabled={i===nodes.length-1} onClick={()=>{const n=[...nodes];[n[i+1],n[i]]=[n[i],n[i+1]];updateSun({nodes:n.map((v,j)=>({...v,position:j}))})}}><ArrowDown size={14}/></button><button className="text-red-600" onClick={()=>updateSun({nodes:nodes.filter(n=>n.id!==node.id)})}><Trash2 size={16}/></button></div>)}<button className={button} onClick={()=>updateSun({nodes:[...nodes,{id:makeId(),text:'',position:nodes.length,isBlank:false}]})}><Plus size={14}/> சொல் சேர்</button></>; })()}
+    {type === 'passage_qa' && (() => {
+      const data = content.passageQA || { prompt: 'பின்வரும் பத்தியை வாசித்து, அதற்கான வினாக்களுக்கு விடை எழுதுக.', passage: '', questions: [{ id: makeId(), qNo: '1.', text: '', marks: '1' }] };
+      const questions = data.questions || [];
+      return (
+        <div className="space-y-2.5">
+          <label className="block text-xs font-bold text-slate-600">
+            வினா தலைப்பு
+            <AutoFitTextarea
+              className={`${inputClass} mt-1`}
+              placeholder="பின்வரும் பத்தியை வாசித்து, அதற்கான வினாக்களுக்கு விடை எழுதுக."
+              value={stripLeadingNbspText(data.prompt || '')}
+              onChange={e => updatePassageQA({ prompt: cleanOnPasteOrArtifact(e.target.value) })}
+            />
+          </label>
+          <div className="space-y-1">
+            <span className="block text-xs font-bold text-slate-600">பத்தி (Passage)</span>
+            <SimpleRichTextEditor
+              autoGrow
+              hideAIButtons
+              value={stripLeadingNbspHtml(data.passage || '')}
+              onChange={(val: string) => updatePassageQA({ passage: val })}
+              placeholder="வாசிப்பதற்கான பத்தியை இங்கே உள்ளிடவும்..."
+            />
+          </div>
+          <div className="space-y-2">
+            <span className="block text-xs font-bold text-slate-600">வினாக்கள்</span>
+            {questions.map((q, idx) => (
+              <div key={q.id} className="grid grid-cols-[64px_1fr_76px_auto] items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50/60 p-2">
+                <input
+                  type="text"
+                  className={`${inputClass} text-center font-bold`}
+                  placeholder={`${idx + 1}.`}
+                  aria-label="வினா எண்"
+                  value={q.qNo}
+                  onChange={e => updatePassageQA({ questions: questions.map(row => row.id === q.id ? { ...row, qNo: e.target.value } : row) })}
+                />
+                <AutoFitTextarea
+                  className={inputClass}
+                  placeholder={`வினா ${idx + 1}`}
+                  aria-label="வினா உரை"
+                  value={stripLeadingNbspText(q.text)}
+                  onChange={e => updatePassageQA({ questions: questions.map(row => row.id === q.id ? { ...row, text: cleanOnPasteOrArtifact(e.target.value) } : row) })}
+                />
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className={`${inputClass} text-center font-bold`}
+                  placeholder="மதிப்பெண்"
+                  aria-label="மதிப்பெண்"
+                  value={q.marks}
+                  onChange={e => {
+                    const numericOnly = e.target.value.replace(/[^0-9.½]/g, '');
+                    updatePassageQA({ questions: questions.map(row => row.id === q.id ? { ...row, marks: numericOnly } : row) })}
+                  }
+                />
+                {questions.length > 1 && (
+                  <button
+                    type="button"
+                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                    aria-label="வினா நீக்கு"
+                    onClick={() => updatePassageQA({ questions: questions.filter(row => row.id !== q.id) })}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              className={button}
+              onClick={() => updatePassageQA({
+                questions: [...questions, { id: makeId(), qNo: `${questions.length + 1}.`, text: '', marks: '1' }]
+              })}
+            >
+              <Plus size={14} /> வினா சேர்
+            </button>
+          </div>
+        </div>
+      );
+    })()}
   </div>;
 }

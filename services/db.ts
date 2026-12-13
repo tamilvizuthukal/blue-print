@@ -552,6 +552,15 @@ export interface QuestionReviewSuggestion {
   explanation: string;
 }
 
+export const callGemini = async (prompt: string): Promise<{ text: string; model: string }> => {
+  const res = await fetch(`${API_URL}/gemini`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ prompt })
+  });
+  return await handleResponse(res);
+};
+
 export const reviewQuestionWithGemini = async (input: QuestionReviewInput): Promise<{ suggestions: QuestionReviewSuggestion[] }> => {
   const res = await fetch(`${API_URL}/ai/question-review`, {
     method: 'POST',

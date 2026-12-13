@@ -12,6 +12,7 @@ interface UserProfileProps {
     user: User;
     onBack: () => void;
     onUpdate: (user: User) => void;
+    hideHeader?: boolean;
 }
 
 // Proper email format: local@domain.tld - no spaces, no consecutive separators, TLD required
@@ -144,7 +145,7 @@ const calculateKERRetirement = (dobValue: string, scheme: 'Statutory' | 'NPS'): 
     }
 };
 
-const UserProfile: React.FC<UserProfileProps> = ({ user, onBack, onUpdate }) => {
+const UserProfile: React.FC<UserProfileProps> = ({ user, onBack, onUpdate, hideHeader = false }) => {
     const [formData, setFormData] = useState<Partial<User>>(() => {
         const { ...rest } = user;
         const initialJoin = rest.joinDate || '';
@@ -294,19 +295,21 @@ const UserProfile: React.FC<UserProfileProps> = ({ user, onBack, onUpdate }) => 
         <div className="profile-container px-6 py-8">
             <div className="max-w-4xl mx-auto">
                 {/* Header */}
-                <div className="flex items-center justify-between mb-8 pb-6 border-bottom border-[#e2e8f0]">
-                    <div className="flex flex-col">
-                        <button
-                            onClick={onBack}
-                            className="profile-back-btn flex items-center gap-2 mb-4"
-                        >
-                            <ArrowLeft size={20} />
-                            <span>Back to Dashboard</span>
-                        </button>
-                        <h1 className="profile-title">Profile Settings</h1>
-                        <p className="profile-subtitle">Manage your personal and professional information</p>
+                {!hideHeader && (
+                    <div className="flex items-center justify-between mb-8 pb-6 border-bottom border-[#e2e8f0]">
+                        <div className="flex flex-col">
+                            <button
+                                onClick={onBack}
+                                className="profile-back-btn flex items-center gap-2 mb-4"
+                            >
+                                <ArrowLeft size={20} />
+                                <span>Back to Dashboard</span>
+                            </button>
+                            <h1 className="profile-title">Profile Settings</h1>
+                            <p className="profile-subtitle">Manage your personal and professional information</p>
+                        </div>
                     </div>
-                </div>
+                )}
 
                 <form onSubmit={handleSubmit} className="profile-form">
                     {/* Personal Details */}

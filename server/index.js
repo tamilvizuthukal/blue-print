@@ -1,14 +1,9 @@
-const express = require('express');
-const mongoose = require('mongoose');
-const cors = require('cors');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const path = require('path');
 const fs = require('fs');
 
-// Load environment variables
-const envPath = path.join(process.cwd(), '.env');
+// Load environment variables at the very top of the server entry file
 const serverEnvPath = path.join(__dirname, '.env');
+const envPath = path.join(process.cwd(), '.env');
 if (fs.existsSync(serverEnvPath)) {
   require('dotenv').config({ path: serverEnvPath });
 } else if (fs.existsSync(envPath)) {
@@ -16,6 +11,13 @@ if (fs.existsSync(serverEnvPath)) {
 } else {
   require('dotenv').config();
 }
+
+const express = require('express');
+const mongoose = require('mongoose');
+const cors = require('cors');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const { GoogleGenAI } = require('@google/genai');
 
 const {
   User, Curriculum, ExamConfig, Blueprint, PaperType,
@@ -32,9 +34,72 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   next();
 });
-app.use(cors());
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:3000',
+  ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map(s => s.trim()).filter(Boolean) : [])
+];
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, true);
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
 app.use(express.json({ limit: '50mb' }));
 app.use('/images', express.static(path.resolve(__dirname, '../public/images')));
+
+const GEMINI_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+
+const extractGeminiText = (response) => {
+  if (typeof response?.text === 'string') return response.text;
+  return response?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
+};
+
+const handleGeminiPrompt = async (req, res) => {
+  const prompt = String(req.body?.prompt ?? req.body?.contents ?? '').trim();
+  if (!prompt) {
+    return res.status(400).json({ error: 'Prompt is required', message: 'Prompt is required' });
+  }
+
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured in backend .env',
+      message: 'GEMINI_API_KEY is not configured in backend .env',
+      errorCode: 'NO_API_KEY'
+    });
+  }
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: GEMINI_PRIMARY_MODEL,
+      contents: prompt
+    });
+    return res.json({ text: extractGeminiText(response), model: GEMINI_PRIMARY_MODEL });
+  } catch (err) {
+    const statusCode = err?.status || err?.statusCode || err?.code || 500;
+    const errorMessage = err?.message || String(err);
+    console.error(`Gemini /api/gemini error [status=${statusCode}]:`, errorMessage);
+    const classified = classifyGeminiError(err);
+    return res.status(classified.httpStatus).json({
+      error: classified.message,
+      message: errorMessage,
+      errorCode: classified.errorCode,
+      status: statusCode
+    });
+  }
+};
+
+app.post('/api/gemini', handleGeminiPrompt);
+app.post('/gemini', handleGeminiPrompt);
 
 // Ensure MongoDB is connected before any API route (including /api/ai/* and /api/dictionary/*) runs
 app.use(async (req, res, next) => {
@@ -156,41 +221,32 @@ ${reviewText}`;
       required: ['suggestions']
     };
 
-    const fetchFn = globalThis.fetch || (await import('node-fetch')).default;
-    const callReviewModel = async (modelName) => fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0.1, maxOutputTokens: 4096 }
-      })
+    const ai = new GoogleGenAI({ apiKey });
+    const callReviewModel = async (modelName) => ai.models.generateContent({
+      model: modelName,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema,
+        temperature: 0.1,
+        maxOutputTokens: 4096
+      }
     });
-    let response = await callReviewModel('gemini-3.8-flash');
-    if (!response.ok && response.status !== 401 && response.status !== 403 && response.status !== 429) {
-      console.warn('gemini-3.8-flash review failed, falling back to gemini-3.5-flash-lite:', response.status);
-      response = await callReviewModel('gemini-3.5-flash-lite');
+
+    let response;
+    try {
+      response = await callReviewModel(GEMINI_PRIMARY_MODEL);
+    } catch (primaryErr) {
+      const classifiedPrimary = classifyGeminiError(primaryErr);
+      if (classifiedPrimary.errorCode === 'INVALID_API_KEY' || classifiedPrimary.errorCode === 'QUOTA_EXCEEDED') {
+        throw primaryErr;
+      }
+      console.warn(`${GEMINI_PRIMARY_MODEL} review failed [status=${primaryErr?.status || primaryErr?.code || 'unknown'}], falling back to ${GEMINI_FALLBACK_MODEL}:`, primaryErr?.message || primaryErr);
+      response = await callReviewModel(GEMINI_FALLBACK_MODEL);
     }
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      console.error('Gemini question review failed:', response.status, data?.error?.message || 'provider error');
-      const providerMessage = String(data?.error?.message || '').toLowerCase();
-      const message = response.status === 400
-        ? 'Gemini கோரிக்கை அமைப்பை ஏற்கவில்லை. Server பதிவிலுள்ள provider விவரத்தைச் சரிபார்க்கவும்.'
-        : response.status === 401 || response.status === 403
-          ? 'Gemini API key தவறானது அல்லது API அணுகல் அனுமதி இல்லை. Admin அமைப்பில் key-ஐச் சரிபார்க்கவும்.'
-          : response.status === 404
-          ? 'Gemini model கிடைக்கவில்லை. Server-இல் model பெயர்/அணுகலைச் சரிபார்க்கவும்.'
-          : response.status === 429
-            ? 'Gemini பயன்பாட்டு வரம்பு முடிந்துள்ளது. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும் அல்லது billing/quota அமைப்பைச் சரிபார்க்கவும்.'
-            : response.status >= 500
-              ? 'Gemini சேவை தற்காலிகமாக கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.'
-              : providerMessage.includes('api key')
-                ? 'Gemini API key-ஐச் சரிபார்க்கவும்.'
-                : 'Gemini கோரிக்கையை நிறைவேற்றவில்லை. Server பதிவில் உள்ள provider விவரத்தைச் சரிபார்க்கவும்.';
-      return res.status(502).json({ error: message, code: `GEMINI_${response.status}`, message });
-    }
-    const responseText = data?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
-    const jsonText = responseText.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+
+    const responseText = extractGeminiText(response);
+    const jsonText = responseText.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
     let parsed;
     try {
       parsed = JSON.parse(jsonText);
@@ -210,9 +266,16 @@ ${reviewText}`;
     ).slice(0, 30) : [];
     res.json({ suggestions });
   } catch (err) {
-    console.error('Gemini question review error:', err.message || err);
-    const message = 'வினா ஆய்வு செய்ய முடியவில்லை. இணைய இணைப்பு மற்றும் Gemini API key-ஐச் சரிபார்க்கவும்.';
-    res.status(502).json({ error: message, message, code: 'GEMINI_REQUEST_FAILED' });
+    const statusCode = err?.status || err?.statusCode || err?.code || 'unknown';
+    const errorMessage = err?.message || String(err);
+    console.error(`Gemini question review error [status=${statusCode}]:`, errorMessage);
+    const classified = classifyGeminiError(err);
+    res.status(classified.httpStatus).json({
+      error: classified.message,
+      message: classified.message,
+      code: classified.errorCode,
+      status: statusCode
+    });
   }
 });
 
@@ -512,17 +575,28 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
    - answerMode ("list" அல்லது "paragraph")
    - answerPoints[] (list எனில்) அல்லது answerParagraph (paragraph எனில்)
    - suggestedMarks (பொதுவாக 2 அல்லது 3)
-3. "வாழ்க்கைக் குறிப்பு" வினாவாக இருந்தால்:
+3. "வாழ்க்கைக் குறிப்பு" / "தன்விவர அட்டவணை" (profile_table) வினாவாக இருந்தால்:
+   - answerTitle: யாரைப்பற்றி வாழ்க்கைக் குறிப்பு எழுதுகிறோமோ அவரின் பெயர் + " - வாழ்க்கைக் குறிப்பு" (எ.கா. "பாரதியார் - வாழ்க்கைக் குறிப்பு")
+   - answerMode: "paragraph"
+   - answerParagraph: கொடுக்கப்பட்ட தன்விவரப் பட்டியல் தகவல்களின் (பெயர், பிறப்பு, பெற்றோர், கல்வி, பணி, விருது, இறப்பு) அடிப்படையில் வாழ்க்கை வரலாறு போன்ற வடிவத்தில் சிறந்த, இயல்பான தமிழ் வாக்கிய அமைப்புடன் கூடிய பத்தி விடை
    - itemFormat: "CRS2 - SA"
-   - questionLayout: "profile"
-   - bioRows: [{ "label": "...", "value": "..." }] (பெயர், பிறப்பு, பெற்றோர், படைப்புகள், சிறப்புகள், விருதுகள் போன்றவை)
+   - questionLayout: "profile_table"
+   - bioRows: [{ "label": "...", "value": "..." }] (பெயர், பிறப்பு, பெற்றோர், கல்வி, பணி, விருது, இறப்பு போன்றவை)
    - suggestedMarks (பொதுவாக 3 அல்லது 4)
+3b. questionLayout === "biography_to_profile" (தமிழ் BT வாழ்க்கைக் குறிப்பு -> தன்விவரப் பட்டியல்) எனில்:
+   - வினா பத்தியாக (paragraph) இருக்க வேண்டும். வினா உரை காலியாக இருந்தால் பாடப்பகுதிக்குப் பொருத்தமான ஒருவரின் வாழ்க்கைக் குறிப்புப் பத்தியை "பத்தி" வடிவில் answerParagraph-க்குப் பதிலாக questionText-இல் இல்லாமல், வினா உரை தரப்பட்டிருந்தால் அதிலிருந்து தகவல்களை எடுக்கவும்.
+   - answerTitle: "தன்விவரப் பட்டியல்"
+   - answerMode: "table"
+   - bioRows மற்றும் tableRows: பெயர், பிறப்பு, பெற்றோர், கல்வி, பணி, விருது, இறப்பு ஆகியவற்றில் எவை உள்ளதோ (6 அல்லது 7 வரிசைகள் மட்டும்) சரியான விடையுடன் அமைக்கவும்.
+   - மிக முக்கியம்: "பிறப்பு" மற்றும் "இறப்பு" மதிப்புகள் கட்டாயம் DD-MM-YYYY என்ற பார்மேட்டில் மட்டுமே இருக்க வேண்டும் (எ.கா: 11-12-1882, 11-09-1921).
+   - tableRows: [["பெயர்", "..."], ["பிறப்பு", "DD-MM-YYYY"], ...] (2 நெடுவரிசைகள் மட்டும், தலைப்பு வரிசை இல்லாமல்).
 4. "சொற்சூரியன்" வினாவாக இருந்தால்:
    - questionLayout: "word_sun"
    - answerMode: "list"
+   - answerTitle: "சொற்சூரியன்"
    - wordSunCenter (மையச் சொல்)
-   - wordSunNodes[] (சுற்றியுள்ள சொற்கள்)
-   - answerPoints[] (பட்டியல் விடைகள்)
+   - wordSunNodes[] (சுற்றியுள்ள சொற்கள், கொடுக்கப்பட்ட சொற்கள் உட்பட, வினாவில் உள்ள வரிசையிலேயே)
+   - answerPoints[] (வினா உரையில் உள்ள ____________ காலியிடங்களுக்கான சரியான விடைகள் மட்டும், அவை வரும் வரிசையில்; எண்ணிக்கை = காலியிடங்களின் எண்ணிக்கை)
    - suggestedMarks (பொதுவாக 2 அல்லது 3)
 5. அட்டவணை (table), பிரித்தெழுதும் பட்டியல் (split_list), அல்லது பத்தி (paragraph) விடையாக இருந்தால்:
    - answerMode: "table" | "split_list" | "paragraph" | "list"
@@ -575,7 +649,6 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
       }
     };
 
-    const { GoogleGenAI } = require('@google/genai');
     const ai = new GoogleGenAI({ apiKey });
 
     const callModelWithTimeout = async (modelName, timeoutMs) => {
@@ -599,19 +672,17 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
 
     let response;
     try {
-      response = await callModelWithTimeout('gemini-3.8-flash', 20000);
+      response = await callModelWithTimeout(GEMINI_PRIMARY_MODEL, 20000);
     } catch (primaryErr) {
       const classifiedPrimary = classifyGeminiError(primaryErr);
       if (classifiedPrimary.errorCode === 'INVALID_API_KEY' || classifiedPrimary.errorCode === 'QUOTA_EXCEEDED') {
         throw primaryErr;
       }
-      console.warn('gemini-3.8-flash failed, falling back to gemini-3.5-flash-lite:', primaryErr?.message || primaryErr);
-      response = await callModelWithTimeout('gemini-3.5-flash-lite', 15000);
+      console.warn(`${GEMINI_PRIMARY_MODEL} failed [status=${primaryErr?.status || primaryErr?.code || 'unknown'}], falling back to ${GEMINI_FALLBACK_MODEL}:`, primaryErr?.message || primaryErr);
+      response = await callModelWithTimeout(GEMINI_FALLBACK_MODEL, 15000);
     }
 
-    const rawText = typeof response?.text === 'string'
-      ? response.text
-      : response?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    const rawText = extractGeminiText(response);
     const jsonText = rawText.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
     let parsed = JSON.parse(jsonText);
 
@@ -631,7 +702,7 @@ ${JSON.stringify(parsed)}`;
           const timer = setTimeout(() => controller.abort(), 12000);
           try {
             const proofRes = await ai.models.generateContent({
-              model: 'gemini-3.8-flash',
+              model: GEMINI_PRIMARY_MODEL,
               contents: proofPrompt,
               config: {
                 responseMimeType: 'application/json',
@@ -640,9 +711,7 @@ ${JSON.stringify(parsed)}`;
                 abortSignal: controller.signal
               }
             });
-            const proofRaw = typeof proofRes?.text === 'string'
-              ? proofRes.text
-              : proofRes?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+            const proofRaw = extractGeminiText(proofRes);
             const proofJson = proofRaw.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
             if (proofJson) {
               const proofParsed = JSON.parse(proofJson);
@@ -661,12 +730,15 @@ ${JSON.stringify(parsed)}`;
 
     return res.json(parsed && typeof parsed === 'object' ? parsed : {});
   } catch (err) {
-    console.error('Gemini qp-auto-fill error:', err?.message || err);
+    const statusCode = err?.status || err?.statusCode || err?.code || 'unknown';
+    const errorMessage = err?.message || String(err);
+    console.error(`Gemini qp-auto-fill error [status=${statusCode}]:`, errorMessage);
     const classified = classifyGeminiError(err);
     return res.status(classified.httpStatus).json({
       error: classified.message,
       message: classified.message,
-      errorCode: classified.errorCode
+      errorCode: classified.errorCode,
+      status: statusCode
     });
   }
 });

@@ -617,15 +617,29 @@ export const UniversalAnswerBuilder: React.FC<UniversalAnswerBuilderProps> = ({
 
             case 'split-list':
                 const splitItems = block.splitItems || [{ id: `${block.id}-row-1`, left: '', right: '' }];
+                const splitSep = String((block as any).splitSeparator || '');
                 return (
                     <div className="w-full min-w-0 rounded-xl border border-slate-100 bg-slate-50/60 p-3 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <strong className="text-xs text-slate-600">ஸ்பிளிட் லிஸ்ட்</strong>
-                            <span className="text-[10px] text-slate-400">ஒவ்வொரு வரிக்கும் தனி மதிப்பெண்</span>
+                            <div className="flex items-center gap-2">
+                                <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600">
+                                    <span>இடைக் குறியீடு</span>
+                                    <select value={splitSep} onChange={e => handleBlockUpdate(index, { splitSeparator: e.target.value } as any)} className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-700">
+                                        <option value="">None</option>
+                                        <option value=":">:</option>
+                                        <option value="-">-</option>
+                                        <option value="=">=</option>
+                                        <option value="→">→</option>
+                                    </select>
+                                </label>
+                                <span className="text-[10px] text-slate-400">ஒவ்வொரு வரிக்கும் தனி மதிப்பெண்</span>
+                            </div>
                         </div>
                         {splitItems.map((item, rowIndex) => (
-                            <div key={item.id || rowIndex} className="grid grid-cols-[1fr_1fr_58px_28px] gap-2 items-center">
+                            <div key={item.id || rowIndex} className={`grid ${splitSep ? 'grid-cols-[1fr_auto_1fr_58px_28px]' : 'grid-cols-[1fr_1fr_58px_28px]'} gap-2 items-center`}>
                                 <input value={item.left || ''} onChange={e => handleBlockUpdate(index, { splitItems: splitItems.map((entry, i) => i === rowIndex ? { ...entry, left: e.target.value } : entry) })} className="min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs outline-none focus:border-blue-400" placeholder={`இடது ${rowIndex + 1}`}/>
+                                {splitSep && <span className="px-1 text-center text-xs font-bold text-slate-600 select-none" aria-hidden="true">{splitSep}</span>}
                                 <input value={item.right || ''} onChange={e => handleBlockUpdate(index, { splitItems: splitItems.map((entry, i) => i === rowIndex ? { ...entry, right: e.target.value } : entry) })} className="min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs outline-none focus:border-blue-400" placeholder={`வலது ${rowIndex + 1}`}/>
                                 <input type="text" inputMode="decimal" value={formatDisplayMark(item.marks)} onChange={e => handleBlockUpdate(index, { splitItems: splitItems.map((entry, i) => i === rowIndex ? { ...entry, marks: parseDisplayMark(e.target.value) } : entry) })} className="w-full rounded-lg border border-slate-200 bg-white px-1 py-2 text-xs text-center outline-none focus:border-blue-400" placeholder="மதிப்பெண்" aria-label={`வரிசை ${rowIndex + 1} மதிப்பெண்`}/>
                                 <button type="button" disabled={splitItems.length <= 1} onClick={() => handleBlockUpdate(index, { splitItems: splitItems.filter((_, i) => i !== rowIndex) })} className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30" aria-label="வரிசையை நீக்கு"><Trash2 size={14}/></button>
@@ -1116,12 +1130,14 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
 
             case 'split-list':
                 const splitRows = block.splitItems || [];
+                const splitSepHtml = String((block as any).splitSeparator || '');
                 blockHtml = `
                     <table class="answer-split-list" style="width:100%; border-collapse:collapse; margin:4px 0; line-height:1.6;">
                         <tbody>${splitRows.map((item, index) => `
                             <tr>
-                                <td style="padding:3px 5px; width:44%; vertical-align:top;">${item.left || ''}</td>
-                                <td style="padding:3px 5px; width:44%; vertical-align:top;">${item.right || ''}</td>
+                                <td style="padding:3px 5px; width:${splitSepHtml ? '42%' : '44%'}; vertical-align:top;">${item.left || ''}</td>
+                                ${splitSepHtml ? `<td style="padding:3px 4px; text-align:center; white-space:nowrap; font-weight:bold; vertical-align:top;">${splitSepHtml}</td>` : ''}
+                                <td style="padding:3px 5px; width:${splitSepHtml ? '42%' : '44%'}; vertical-align:top;">${item.right || ''}</td>
                                 <td class="answer-split-list-mark" style="padding:3px 5px; width:12%; text-align:right; white-space:nowrap; vertical-align:top;">${item.marks !== undefined ? `(${fmtMarksStr(item.marks)})` : ''}</td>
                             </tr>`).join('')}
                         </tbody>

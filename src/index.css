@@ -261,13 +261,7 @@ body {
 }
 
 .admin-native-shell select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.75rem center;
-  background-size: 16px 16px;
-  padding-right: 2.25rem !important;
+  cursor: pointer;
 }
 
 @media (max-width: 1023px) {
@@ -543,10 +537,13 @@ textarea.tamil-font {
 .sq-match h4 { margin: 0 0 .5rem; padding-bottom: .25rem; border-bottom: 1px solid #9ca3af; font-weight: 700; }
 .sq-match-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .4rem; align-items: start; padding: .25rem 0; }
 .sq-match-row span { white-space: pre-wrap; overflow-wrap: anywhere; }
-.sq-profile { display: grid; grid-template-columns: minmax(7rem, 24%) minmax(0, 1fr); font-family: 'TAU-Paalai', sans-serif; }
-.sq-profile-row { display: contents; }
-.sq-profile-row > * { min-width: 0; padding: .4rem .55rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sq-profile.bordered .sq-profile-row > * { border: 1px solid #6b7280; }
+.sq-profile { font-family: 'TAU-Paalai', sans-serif; padding: 0.45rem 0.65rem; border-radius: 6px; }
+.sq-profile.bordered { border: 1px solid #334155; }
+.sq-profile-title { text-align: center; font-weight: 700; margin-bottom: 0.35rem; }
+.sq-profile-row { display: flex; align-items: flex-start; gap: 0.45rem; padding: 0.2rem 0; }
+.sq-profile-row > b { flex: 0 1 auto; min-width: 20%; max-width: 35%; font-weight: 700; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.sq-profile-colon { flex: 0 0 auto; font-weight: 700; }
+.sq-profile-row > span:last-child { flex: 1 1 0%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sq-word-sun { display: block; width: 100%; max-width: 30rem; height: auto; margin: auto; overflow: visible; color: #111827; font-family: 'TAU-Paalai', sans-serif; }
 .sq-word-sun text { font-size: 14px; }
 @media (max-width: 640px) { .sq-match { grid-template-columns: 1fr; gap: 1rem; } }

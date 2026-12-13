@@ -78,6 +78,8 @@ export enum ItemFormat {
   SR2 = 'SR2 (MI)',  
   CRS1 = 'CRS1 (VSA)', 
   CRS2 = 'CRS2 (SA)', 
+  CRL1 = 'CRL1 - Essay (SE)',
+  CRL2 = 'CRL2 - Essay (E)',
   CRL = 'CRL (E)'    
 }
 
@@ -106,18 +108,21 @@ export enum QuestionType {
 }
 
 /** Content layout is independent from the assessment/question format above. */
-export type QuestionContentType = 'text' | 'match_pairs' | 'profile_table' | 'word_sun' | 'multiple_choice';
+export type QuestionContentType = 'text' | 'match_pairs' | 'profile_table' | 'word_sun' | 'multiple_choice' | 'passage_qa';
 export interface MatchPairItem { id: string; text: string; }
 export interface MatchAnswerMapping { leftId: string; rightId: string; }
+export type MatchLabelStyle = 'ta' | '1' | 'a' | 'A' | 'i' | 'none';
 export interface ProfileRow { id: string; label: string; value: string; }
 export interface WordSunNode { id: string; text: string; position: number; isBlank?: boolean; }
 export interface MultipleChoiceOption { id: string; text: string; }
+export interface PassageQAQuestionItem { id: string; qNo: string; text: string; marks: string; }
 export interface StructuredQuestionContent {
   type: QuestionContentType;
-  matchPairs?: { prompt?: string; leftTitle: string; rightTitle: string; leftItems: MatchPairItem[]; rightItems: MatchPairItem[]; answerMappings: MatchAnswerMapping[] };
+  matchPairs?: { prompt?: string; leftTitle: string; rightTitle: string; leftLabelStyle?: MatchLabelStyle; rightLabelStyle?: MatchLabelStyle; leftItems: MatchPairItem[]; rightItems: MatchPairItem[]; answerMappings: MatchAnswerMapping[] };
   profileTable?: { prompt?: string; rows: ProfileRow[]; bordered: boolean };
   wordSun?: { prompt?: string; centerText: string; nodes: WordSunNode[] };
   multipleChoice?: { prompt: string; options: MultipleChoiceOption[]; correctOptionId: string; correctOptionIds?: string[]; selectionMode?: 'single' | 'multiple'; optionsPerLine?: 1 | 2 };
+  passageQA?: { prompt?: string; passage: string; questions: PassageQAQuestionItem[] };
 }
 
 export enum SchoolType {

@@ -28,6 +28,9 @@ interface ReportsViewProps {
     defaultTab?: string;
     fitMobileA4?: boolean;
     onBack?: () => void;
+    zoom?: number;
+    onZoomChange?: (zoom: number) => void;
+    hideToolbarZoom?: boolean;
 }
 
 export const ReportsView = ({
@@ -48,7 +51,10 @@ export const ReportsView = ({
     onConfirmAnswerKey,
     defaultTab = 'report1',
     fitMobileA4 = false,
-    onBack
+    onBack,
+    zoom: zoomProp,
+    onZoomChange,
+    hideToolbarZoom = false
 }: ReportsViewProps) => {
     const [activeTab, setActiveTab] = useState(defaultTab);
     const previewViewportRef = React.useRef<HTMLDivElement>(null);
@@ -57,7 +63,13 @@ export const ReportsView = ({
     const [isSavingSettings, setIsSavingSettings] = useState(false);
     const [isExportingAll, setIsExportingAll] = useState(false);
     const [isConfirmingReport, setIsConfirmingReport] = useState(false);
-    const [userZoom, setUserZoom] = useState(1);
+    const [internalZoom, setInternalZoom] = useState(1);
+    const userZoom = zoomProp !== undefined ? zoomProp : internalZoom;
+    const setUserZoom = (updater: number | ((z: number) => number)) => {
+        const next = typeof updater === 'function' ? updater(userZoom) : updater;
+        if (onZoomChange) onZoomChange(next);
+        else setInternalZoom(next);
+    };
 
     React.useEffect(() => {
         if (defaultTab) {
@@ -255,6 +267,7 @@ export const ReportsView = ({
                     ))}
                 </div>
 
+                {!hideToolbarZoom && (
                 <div className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-gray-100 p-1" aria-label="Report zoom">
                     <button
                         type="button"
@@ -285,6 +298,7 @@ export const ReportsView = ({
                         <ZoomIn size={16} />
                     </button>
                 </div>
+                )}
 
                 {(isAdmin || isWebmaster) && (
                 <div className="flex gap-2 items-center">

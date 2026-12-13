@@ -573,6 +573,12 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
 
     const isAnswerOptionFilled = (item: BlueprintItem, isB: boolean) => {
         const prefix = isB ? 'B' : '';
+        const marks = Number(isB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
+        const isThreeToSix = marks >= 3 && marks <= 6;
+        const answerInputEnabled = !isThreeToSix || !!(isB ? item.enableInputAnswerB : item.enableInputAnswer);
+        if (!answerInputEnabled) {
+            return true;
+        }
         const text = item[`answerText${prefix}` as keyof BlueprintItem] as string;
         const discId = item[`discourseId${prefix}` as keyof BlueprintItem] as string;
         const struct = item[`structuredAnswers${prefix}` as keyof BlueprintItem] as any[];
@@ -585,9 +591,9 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
             !!block?.content?.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim()
         );
 
-        // Existing blueprints may have valid answer content while their legacy
-        // enable flags are unset. Validate the actual answer instead of treating
-        // those records as blank. Further Information is optional.
+        if (isThreeToSix) {
+            return hasText || hasStructuredAnswers || hasAnswerBlocks;
+        }
         return hasText || !!discId?.trim() || hasStructuredAnswers || hasAnswerBlocks;
     };
 

@@ -122,17 +122,19 @@ export const QuestionPreviewModal: React.FC<QuestionPreviewModalProps> = ({
       englishFontSizePt: 12,
       lineHeight: 1.6,
       columnWidthMm: 175,
+      bodyWidthMm: 175,
       optionsPerLine: cleanItem.questionContent?.multipleChoice?.optionsPerLine,
       optionsPerLineA: cleanItem.questionContent?.multipleChoice?.optionsPerLine,
       optionsPerLineB: cleanItem.questionContentB?.multipleChoice?.optionsPerLine,
+      matchLayout: 'rows' as const,
     };
 
     let fragments = buildQuestionFragments(seqItem, options);
 
     // Ensure structured internal choice (A/B) also shows the standard choice prompt + அ)/ஆ) hanging indent
-    const structuredA = renderStructuredQuestion(cleanItem.questionContent, options.optionsPerLineA);
+    const structuredA = renderStructuredQuestion(cleanItem.questionContent, options.optionsPerLineA, { matchLayout: 'rows' });
     if (cleanItem.hasInternalChoice && structuredA && !fragments.some(f => f.key === 'choice-prompt')) {
-      const structuredB = renderStructuredQuestion(cleanItem.questionContentB, options.optionsPerLineB);
+      const structuredB = renderStructuredQuestion(cleanItem.questionContentB, options.optionsPerLineB, { matchLayout: 'rows' });
       const bHtml = structuredB || (cleanItem.questionTextB || '').trim() || 'வினா';
       fragments = [
         {

@@ -207,11 +207,12 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                                 const sr2 = formatWeightage.SR2 || { count: 0, time: 0, score: 0 };
                                 const crs1 = formatWeightage.CRS1 || { count: 0, time: 0, score: 0 };
                                 const crs2 = formatWeightage.CRS2 || { count: 0, time: 0, score: 0 };
-                                const crl = formatWeightage.CRL || { count: 0, time: 0, score: 0 };
+                                const crl1 = formatWeightage.CRL1 || { count: 0, time: 0, score: 0 };
+                                const crl2 = formatWeightage.CRL2 || formatWeightage.CRL || { count: 0, time: 0, score: 0 };
 
-                                const totalCount = (sr1.count || 0) + (sr2.count || 0) + (crs1.count || 0) + (crs2.count || 0) + (crl.count || 0);
-                                const totalTime = (sr1.time || 0) + (sr2.time || 0) + (crs1.time || 0) + (crs2.time || 0) + (crl.time || 0);
-                                const totalScore = (sr1.score || 0) + (sr2.score || 0) + (crs1.score || 0) + (crs2.score || 0) + (crl.score || 0);
+                                const totalCount = (sr1.count || 0) + (sr2.count || 0) + (crs1.count || 0) + (crs2.count || 0) + (crl1.count || 0) + (crl2.count || 0);
+                                const totalTime = (sr1.time || 0) + (sr2.time || 0) + (crs1.time || 0) + (crs2.time || 0) + (crl1.time || 0) + (crl2.time || 0);
+                                const totalScore = (sr1.score || 0) + (sr2.score || 0) + (crs1.score || 0) + (crs2.score || 0) + (crl1.score || 0) + (crl2.score || 0);
 
                                 const getPct = (score: number) => {
                                     return blueprint.totalMarks > 0 ? ((score / blueprint.totalMarks) * 100).toFixed(0) : '0';
@@ -264,16 +265,25 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                                             <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">{crs2.score ? formatMark(crs2.score) : '-'}</td>
                                             <td className="border border-black p-1 text-center font-english text-[10pt]">{crs2.score > 0 ? `${getPct(crs2.score)}%` : '-'}</td>
                                         </tr>
-                                        {/* Row 5: CRL - Essay */}
+                                        {/* Row 5: CRL1 - Essay (SE) */}
                                         <tr>
-                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">3</td>
-                                            <td className="border border-black p-1 text-center font-bold text-[10pt] whitespace-normal break-words">CRL Item</td>
-                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">CRL</td>
-                                            <td className="border border-black p-1 text-left font-english text-[10pt]">Essay</td>
-                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{formatVal(crl.count)}</td>
-                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{formatVal(crl.time)}</td>
-                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">{crl.score ? formatMark(crl.score) : '-'}</td>
-                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{crl.score > 0 ? `${getPct(crl.score)}%` : '-'}</td>
+                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]" rowSpan={2}>3</td>
+                                            <td className="border border-black p-1 text-center font-bold text-[10pt] whitespace-normal break-words" rowSpan={2}>CRL Item</td>
+                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">CRL₁</td>
+                                            <td className="border border-black p-1 text-left font-english text-[10pt]">Essay (SE)</td>
+                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{formatVal(crl1.count)}</td>
+                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{formatVal(crl1.time)}</td>
+                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">{crl1.score ? formatMark(crl1.score) : '-'}</td>
+                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{crl1.score > 0 ? `${getPct(crl1.score)}%` : '-'}</td>
+                                        </tr>
+                                        {/* Row 6: CRL2 - Essay (E) */}
+                                        <tr>
+                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">CRL₂</td>
+                                            <td className="border border-black p-1 text-left font-english text-[10pt]">Essay (E)</td>
+                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{formatVal(crl2.count)}</td>
+                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{formatVal(crl2.time)}</td>
+                                            <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">{crl2.score ? formatMark(crl2.score) : '-'}</td>
+                                            <td className="border border-black p-1 text-center font-english text-[10pt]">{crl2.score > 0 ? `${getPct(crl2.score)}%` : '-'}</td>
                                         </tr>
                                         {/* Total Row */}
                                         <tr className="bg-transparent font-bold">
@@ -291,7 +301,7 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                     <div className="text-[10pt] mt-2 text-black leading-relaxed font-english">
                         <div className="font-bold mb-1 uppercase tracking-wider text-[10pt]">Index of Abbreviations:</div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: '24px', rowGap: '2px', maxWidth: '100%' }}>
-                            {[['SR', 'Selected Response'], ['CRS', 'Constructed Response Short Answer'], ['CRL', 'Constructed Response Long Answer'], ['MCI', 'Multiple Choice Items'], ['MI', 'Matching Item'], ['VSA', 'Very Short Answer'], ['SA', 'Short Answer'], ['E', 'Essay']].map(([abbr, description]) => (
+                            {[['SR', 'Selected Response'], ['CRS', 'Constructed Response Short Answer'], ['CRL', 'Constructed Response Long Answer'], ['MCI', 'Multiple Choice Items'], ['MI', 'Matching Item'], ['VSA', 'Very Short Answer'], ['SA', 'Short Answer'], ['SE', 'Short Essay'], ['E', 'Essay']].map(([abbr, description]) => (
                                 <div key={abbr} style={{ display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', columnGap: '4px', whiteSpace: 'nowrap' }}>
                                     <span className="font-bold">{abbr}</span><span>{description}</span>
                                 </div>

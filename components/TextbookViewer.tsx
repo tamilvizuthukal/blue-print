@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import DOMPurify from 'dompurify';
 import {
   ArrowLeft,
   BookOpen,
@@ -35,9 +36,10 @@ export interface TextbookCatalogItem {
 }
 
 export interface TextbookBlock {
-  type: 'intro' | 'teacherNote' | 'activity' | 'box' | 'subheading' | 'author' | 'poem' | 'list' | 'paragraph';
+  type: 'intro' | 'teacherNote' | 'activity' | 'box' | 'subheading' | 'author' | 'poem' | 'list' | 'paragraph' | 'html';
   title?: string;
   text?: string;
+  html?: string;
   lines?: string[];
   items?: string[];
 }
@@ -98,17 +100,23 @@ interface SearchHit {
   glossaryWord?: string;
 }
 
+export type TextbookSubject = 'Tamil AT' | 'Tamil BT' | 'Teacher Handbook';
+
 interface TextbookViewerProps {
   onBack?: () => void;
   closeButton?: boolean;
   compactMobile?: boolean;
   initialClassLevel?: string;
-  initialSubject?: 'Tamil AT' | 'Tamil BT';
+  initialSubject?: TextbookSubject;
   lockBook?: boolean;
 }
 
 const CLASSES = ['8', '9', '10'];
-const SUBJECTS: Array<'Tamil AT' | 'Tamil BT'> = ['Tamil AT', 'Tamil BT'];
+const SUBJECTS: Array<{ value: TextbookSubject; label: string }> = [
+  { value: 'Tamil AT', label: 'Tamil AT Textbook' },
+  { value: 'Tamil BT', label: 'Tamil BT Textbook' },
+  { value: 'Teacher Handbook', label: 'Teacher Handbook' },
+];
 
 const BLOCK_TYPE_LABELS: Record<string, string> = {
   intro: 'நுழையும் முன்',
@@ -121,6 +129,7 @@ const BLOCK_TYPE_LABELS: Record<string, string> = {
   list: 'பட்டியல்',
   author: 'ஆசிரியர்',
   glossary: 'சொல்லகராதி',
+  html: 'ஆசிரியர் கையேடு',
 };
 
 function highlightMatch(text: string, query: string): React.ReactNode {
@@ -131,7 +140,7 @@ function highlightMatch(text: string, query: string): React.ReactNode {
   const parts = text.split(regex);
   if (parts.length === 1) return text;
   return parts.map((part, i) =>
-    regex.test(part) ? (
+    i % 2 === 1 ? (
       <mark key={i} className="bg-amber-200/90 text-slate-900 rounded px-0.5 font-semibold">
         {part}
       </mark>
@@ -150,7 +159,61 @@ function buildSnippet(text: string, query: string): string {
   return (start > 0 ? '…' : '') + clean.slice(start, end) + (end < clean.length ? '…' : '');
 }
 
-export const TextbookViewer: React.FC<TextbookViewerProps> = ({
+class TextbookErrorBoundary extends React.Component<
+  { children: React.ReactNode; onBack?: () => void },
+  { hasError: boolean; errorMessage: string }
+> {
+  constructor(props: { children: React.ReactNode; onBack?: () => void }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMessage: error?.message || 'பாடநூல் காட்சியில் எதிர்பாராத பிழை ஏற்பட்டது.' };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('TextbookViewer error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center p-8 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-3 m-4">
+          <p className="text-sm font-bold text-rose-800">பாடநூலைக் காட்டுவதில் பிழை ஏற்பட்டது</p>
+          <p className="text-xs text-rose-600">{this.state.errorMessage}</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+            >
+              மீண்டும் முயற்சி செய்
+            </button>
+            {this.props.onBack && (
+              <button
+                type="button"
+                onClick={this.props.onBack}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                மூடு
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export const TextbookViewer: React.FC<TextbookViewerProps> = (props) => (
+  <TextbookErrorBoundary onBack={props.onBack}>
+    <TextbookViewerInner {...props} />
+  </TextbookErrorBoundary>
+);
+
+const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
   onBack,
   closeButton = false,
   compactMobile = false,
@@ -162,7 +225,9 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
   const [selectedClass, setSelectedClass] = useState<string>(
     CLASSES.includes(initialClassLevel) ? initialClassLevel : '8'
   );
-  const [selectedSubject, setSelectedSubject] = useState<'Tamil AT' | 'Tamil BT'>(initialSubject);
+  const [selectedSubject, setSelectedSubject] = useState<TextbookSubject>(initialSubject);
+
+  const contentScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (CLASSES.includes(initialClassLevel)) {
@@ -228,14 +293,24 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
       setSelectionBubble({ text: selectedText, top, left });
     };
 
-    document.addEventListener('selectionchange', updateSelectionBubble);
-    window.addEventListener('resize', updateSelectionBubble);
+    let bubbleRaf: number | null = null;
+    const scheduleBubbleUpdate = () => {
+      if (bubbleRaf !== null) window.cancelAnimationFrame(bubbleRaf);
+      bubbleRaf = window.requestAnimationFrame(() => {
+        bubbleRaf = null;
+        updateSelectionBubble();
+      });
+    };
+
+    document.addEventListener('selectionchange', scheduleBubbleUpdate);
+    window.addEventListener('resize', scheduleBubbleUpdate);
     const scroller = contentScrollRef.current;
-    scroller?.addEventListener('scroll', updateSelectionBubble, { passive: true });
+    scroller?.addEventListener('scroll', scheduleBubbleUpdate, { passive: true });
     return () => {
-      document.removeEventListener('selectionchange', updateSelectionBubble);
-      window.removeEventListener('resize', updateSelectionBubble);
-      scroller?.removeEventListener('scroll', updateSelectionBubble);
+      if (bubbleRaf !== null) window.cancelAnimationFrame(bubbleRaf);
+      document.removeEventListener('selectionchange', scheduleBubbleUpdate);
+      window.removeEventListener('resize', scheduleBubbleUpdate);
+      scroller?.removeEventListener('scroll', scheduleBubbleUpdate);
     };
   }, []);
 
@@ -278,9 +353,7 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
     void copyToClipboard(`${header}\n\n${body}`, 'full-lesson');
   };
 
-  const contentScrollRef = useRef<HTMLDivElement>(null);
-
-  const bookId = `${selectedClass}_${selectedSubject === 'Tamil AT' ? 'at' : 'bt'}`;
+  const bookId = `${selectedClass}_${selectedSubject === 'Tamil AT' ? 'at' : selectedSubject === 'Tamil BT' ? 'bt' : 'hb'}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -293,15 +366,48 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
       })
       .then((data: TextbookBookData) => {
         if (cancelled) return;
-        setBook(data);
-        const firstUnit = data.units[0];
+        const normalizedUnits = Array.isArray(data?.units)
+          ? data.units.map((u) => ({
+              ...u,
+              intro: Array.isArray(u?.intro) ? u.intro : [],
+              subUnits: Array.isArray(u?.subUnits)
+                ? u.subUnits.map((su) => ({
+                    ...su,
+                    lessons: Array.isArray(su?.lessons)
+                      ? su.lessons.map((l) => ({
+                          ...l,
+                          blocks: Array.isArray(l?.blocks) ? l.blocks : [],
+                        }))
+                      : [],
+                  }))
+                : [],
+            }))
+          : [];
+        const normalizedBook: TextbookBookData = {
+          ...data,
+          units: normalizedUnits,
+          glossary: Array.isArray(data?.glossary) ? data.glossary : [],
+          totalLessons:
+            Number(data?.totalLessons) ||
+            normalizedUnits.reduce((sum, u) => sum + u.subUnits.reduce((s, su) => s + su.lessons.length, 0), 0),
+        };
+        setBook(normalizedBook);
+        const firstUnit = normalizedUnits[0];
         if (firstUnit) {
           setSelectedUnitNum(firstUnit.unitNumber);
           const firstLesson = firstUnit.subUnits[0]?.lessons[0];
           setSelectedLessonId(firstLesson?.id || '');
+        } else {
+          setSelectedUnitNum(1);
+          setSelectedLessonId('');
         }
+        setSearchQuery('');
+        setSearchOpen(false);
+        setGlossaryFilter('');
+        setSelectionBubble(null);
         setActiveTab('lesson');
         setLoading(false);
+        contentScrollRef.current?.scrollTo({ top: 0 });
       })
       .catch((err) => {
         if (cancelled) return;
@@ -386,8 +492,10 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
       }
     }
 
-    for (const g of book.glossary) {
-      if (g.word.toLowerCase().includes(q) || g.meaning.toLowerCase().includes(q)) {
+    for (const g of book.glossary || []) {
+      const word = String(g?.word || '');
+      const meaning = String(g?.meaning || '');
+      if (word.toLowerCase().includes(q) || meaning.toLowerCase().includes(q)) {
         hits.push({
           bookId: book.id,
           unitNumber: 0,
@@ -395,11 +503,11 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
           subUnitTitle: 'ஒருங்கிணைந்த அகராதி',
           lessonId: '',
           lessonNumber: 0,
-          lessonTitle: g.word,
+          lessonTitle: word,
           blockType: 'சொல்லகராதி',
-          snippet: `${g.word} — ${g.meaning}`,
+          snippet: `${word} — ${meaning}`,
           isGlossary: true,
-          glossaryWord: g.word,
+          glossaryWord: word,
         });
         if (hits.length >= 80) break;
       }
@@ -409,11 +517,11 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
   }, [searchQuery, book]);
 
   const filteredGlossary = useMemo(() => {
-    if (!book) return [];
+    const list = Array.isArray(book?.glossary) ? book.glossary : [];
     const q = glossaryFilter.trim().toLowerCase();
-    if (!q) return book.glossary;
-    return book.glossary.filter(
-      (g) => g.word.toLowerCase().includes(q) || g.meaning.toLowerCase().includes(q)
+    if (!q) return list;
+    return list.filter(
+      (g) => String(g?.word || '').toLowerCase().includes(q) || String(g?.meaning || '').toLowerCase().includes(q)
     );
   }, [book, glossaryFilter]);
 
@@ -583,6 +691,16 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
           </ul>
         );
 
+      case 'html':
+        return (
+          <div
+            key={idx}
+            className="hb-html-block rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-2 text-slate-800"
+            style={{ fontSize: `${textSize}px`, fontFamily: "'TAU-Paalai', sans-serif", lineHeight: 1.8 }}
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(block.html || '') }}
+          />
+        );
+
       default:
         return (
           <p key={idx} className="text-slate-800 leading-[1.85] text-justify">
@@ -594,6 +712,24 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
 
   return (
     <div className={`flex flex-col bg-[#F6F5F0] text-slate-900 ${compactMobile ? 'h-full min-h-0' : 'h-[calc(100vh-76px)] rounded-2xl border border-slate-200 shadow-sm overflow-hidden'}`}>
+      <style>{`
+        .hb-html-block .section-heading { font-family: 'TAU-Urai', serif; font-weight: 700; color: #312e81; border-bottom: 1px solid #e0e7ff; padding-bottom: 6px; margin: 10px 0 8px; font-size: 1.12em; }
+        .hb-html-block .unit-banner-title { font-family: 'TAU-Urai', serif; font-weight: 800; color: #312e81; text-align: center; font-size: 1.28em; margin: 10px 0 6px; }
+        .hb-html-block .centered-subcaption { font-family: 'TAU-Urai', serif; font-weight: 700; color: #4338ca; text-align: center; margin: 4px 0 8px; font-size: 1.04em; }
+        .hb-html-block .maroon-subheading { font-family: 'TAU-Urai', serif; font-weight: 700; color: #881337; margin: 12px 0 6px; font-size: 1.06em; }
+        .hb-html-block .activity-heading { font-family: 'TAU-Urai', serif; font-weight: 700; color: #0369a1; margin: 12px 0 6px; font-size: 1.05em; }
+        .hb-html-block .activity-box { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+        .hb-html-block .model-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+        .hb-html-block .evaluation-rubric { background: #f8fafc; border-left: 4px solid #6366f1; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+        .hb-html-block p { margin: 6px 0; text-align: justify; }
+        .hb-html-block ul, .hb-html-block ol { margin: 6px 0; padding-left: 1.25rem; }
+        .hb-html-block ul { list-style-type: disc; }
+        .hb-html-block ol { list-style-type: decimal; }
+        .hb-html-block li { margin: 3px 0; }
+        .hb-html-block table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.94em; display: block; overflow-x: auto; }
+        .hb-html-block th, .hb-html-block td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+        .hb-html-block th { background: #eef2ff; color: #1e1b4b; font-weight: 700; }
+      `}</style>
       {/* ── Top Header Bar ── */}
       <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-4 py-2.5 shrink-0 z-20">
         <div className="flex items-center justify-between gap-2">
@@ -989,49 +1125,41 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
+                  <select
+                    aria-label="வகுப்பு தேர்வு"
+                    value={selectedClass}
+                    onChange={(e) => setSelectedClass(e.target.value)}
+                    className="w-full bg-white border border-indigo-200 rounded-xl px-2.5 py-2 text-xs font-bold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer"
+                  >
                     {CLASSES.map((cls) => (
-                      <button
-                        key={cls}
-                        type="button"
-                        onClick={() => setSelectedClass(cls)}
-                        className={`flex-1 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          selectedClass === cls
-                            ? 'bg-indigo-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {cls}
-                      </button>
+                      <option key={cls} value={cls}>
+                        வகுப்பு {cls}
+                      </option>
                     ))}
-                  </div>
+                  </select>
 
-                  <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
+                  <select
+                    aria-label="பாடநூல் தேர்வு"
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value as TextbookSubject)}
+                    className="w-full bg-white border border-violet-200 rounded-xl px-2.5 py-2 text-xs font-bold text-violet-950 focus:outline-none focus:ring-2 focus:ring-violet-200 cursor-pointer"
+                  >
                     {SUBJECTS.map((sub) => (
-                      <button
-                        key={sub}
-                        type="button"
-                        onClick={() => setSelectedSubject(sub)}
-                        className={`flex-1 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                          selectedSubject === sub
-                            ? 'bg-violet-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {sub === 'Tamil AT' ? 'AT' : 'BT'}
-                      </button>
+                      <option key={sub.value} value={sub.value}>
+                        {sub.label}
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
               )}
 
               {/* Unit Dropdown */}
               {book && (
-                <div className="relative">
+                <div>
                   <select
                     value={currentUnit?.unitNumber || 1}
                     onChange={(e) => handleUnitChange(Number(e.target.value))}
-                    className="w-full appearance-none bg-white border border-indigo-200 rounded-xl px-3 py-2 pr-8 text-xs font-bold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer"
+                    className="w-full bg-white border border-indigo-200 rounded-xl px-3 py-2 text-xs font-bold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer"
                     style={{ fontFamily: "'TAU-Urai', serif" }}
                   >
                     {book.units.map((u) => (
@@ -1040,10 +1168,6 @@ export const TextbookViewer: React.FC<TextbookViewerProps> = ({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown
-                    size={15}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-indigo-500 pointer-events-none"
-                  />
                 </div>
               )}
             </div>

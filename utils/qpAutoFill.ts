@@ -190,7 +190,7 @@ export function buildAnswerBlockHtml(block: any, mode: AutoFillContentMode): str
           `<tr>${Array.from(
             { length: columns },
             (_, ci) =>
-              `<td style="border:1px solid #333;width:${widths[ci] || Math.floor(100 / columns)}%;padding:4px">${esc(
+              `${ci === 1 && columns === 2 ? `<td style="border:1px solid #333;width:14px;text-align:center;font-weight:bold;padding:4px 2px;">:</td>` : ''}<td style="border:1px solid #333;width:${widths[ci] || Math.floor(100 / columns)}%;padding:4px">${esc(
                 row[ci] || ''
               ).replace(/\n/g, '<br/>')}</td>`
           ).join('')}<td class="english-font rubric-mark" style="border:1px solid #333;width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${esc(
@@ -232,6 +232,85 @@ export function buildAnswerBlockHtml(block: any, mode: AutoFillContentMode): str
   return m
     ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;"><div style="flex-grow:1;text-align:left;min-width:0;">${body}</div>${m}</div>`
     : body;
+}
+
+/**
+ * Builds the answer block for a சொற்சூரியன் (word-sun) question.
+ * Every blank box becomes one list item, the marks are split equally, and the
+ * answer title is always "சொற்சூரியன்" as requested for the mobile Auto Answer.
+ */
+export function buildWordSunAnswerPatch(
+  item: BlueprintItem,
+  optionB: boolean,
+  fallbackAnswers: string[] = [],
+  fullNodeAnswers: string[] = []
+): Partial<BlueprintItem> | null {
+  const content = optionB ? item.questionContentB : item.questionContent;
+  if (content?.type !== 'word_sun' || !content.wordSun) return null;
+  const nodes = content.wordSun.nodes || [];
+  const blanks = nodes.filter(node => node.isBlank);
+  const answerNodes = blanks.length > 0 ? blanks : nodes;
+  const answers = answerNodes.map((node, index) => {
+    const own = String(node.text || '').trim();
+    return own || String(fallbackAnswers[index] || '').trim();
+  });
+
+  // Gemini sometimes returns the complete sun (wordSunNodes) instead of the
+  // blank answers. Align the known words to work out which word fills each gap.
+  if (answers.some(text => !text) && fullNodeAnswers.length) {
+    const offsets = nodes
+      .map((node, index) => ({ index, text: String(node.text || '').trim() }))
+      .filter(entry => entry.text)
+      .map(entry => {
+        const aiIndex = fullNodeAnswers.findIndex(value => String(value || '').trim() === entry.text);
+        return aiIndex >= 0 ? aiIndex - entry.index : null;
+      })
+      .filter((value): value is number => value !== null);
+    const offset = offsets.length
+      ? offsets.sort((a, b) => offsets.filter(value => value === b).length - offsets.filter(value => value === a).length)[0]
+      : 0;
+    answerNodes.forEach((node, answerIndex) => {
+      if (answers[answerIndex]) return;
+      const nodeIndex = nodes.findIndex(entry => entry.id === node.id);
+      const candidate = String(fullNodeAnswers[nodeIndex + offset] || '').trim();
+      if (candidate && !answers.includes(candidate)) answers[answerIndex] = candidate;
+    });
+    let cursor = 0;
+    answerNodes.forEach((_, answerIndex) => {
+      if (answers[answerIndex]) return;
+      while (cursor < fullNodeAnswers.length) {
+        const candidate = String(fullNodeAnswers[cursor] || '').trim();
+        cursor += 1;
+        if (candidate && !answers.includes(candidate)) {
+          answers[answerIndex] = candidate;
+          break;
+        }
+      }
+    });
+  }
+
+  if (!answers.some(Boolean)) return null;
+  const textByNodeId = new Map(answerNodes.map((node, index) => [node.id, answers[index]]));
+  const nextNodes = nodes.map(node => (
+    node.isBlank && textByNodeId.has(node.id) ? { ...node, text: textByNodeId.get(node.id) || node.text } : node
+  ));
+  const nextContent: StructuredQuestionContent = { ...content, type: 'word_sun', wordSun: { ...content.wordSun, nodes: nextNodes } };
+  const totalMarks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
+  const marksArr = distributeAutoMarks(totalMarks > 0 ? totalMarks : answers.length, answers.length);
+  const block = {
+    id: makeId(),
+    type: 'list' as const,
+    listStyle: 'ta' as const,
+    items: answerNodes.map((node, index) => ({
+      id: node.id || makeId(),
+      text: answers[index],
+      marks: marksArr[index] || ''
+    }))
+  };
+  const answerText = buildAnswerBlockHtml(block, 'list');
+  return optionB
+    ? { questionContentB: nextContent, answerPromptB: 'சொற்சூரியன்', mobileAnswerModeB: 'list', answerBlocksB: [block], answerTextB: answerText, enableInputAnswerB: true, enableWriteContentB: true }
+    : { questionContent: nextContent, answerPrompt: 'சொற்சூரியன்', mobileAnswerMode: 'list', answerBlocks: [block], answerText, enableInputAnswer: true, enableWriteContent: true };
 }
 
 export function buildAutoFillPatch(
@@ -290,6 +369,92 @@ export function buildAutoFillPatch(
     return patch;
   }
 
+function formatBioDateDDMMYYYY(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const ddmmyyyy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (ddmmyyyy) {
+    return `${ddmmyyyy[1].padStart(2, '0')}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[3]}`;
+  }
+  const yyyymmdd = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (yyyymmdd) {
+    return `${yyyymmdd[3].padStart(2, '0')}-${yyyymmdd[2].padStart(2, '0')}-${yyyymmdd[1]}`;
+  }
+  const monthMap: Record<string, string> = {
+    january: '01', jan: '01', 'ஜனவரி': '01', 'தை': '01',
+    february: '02', feb: '02', 'பிப்ரவரி': '02',
+    march: '03', mar: '03', 'மார்ச்': '03',
+    april: '04', apr: '04', 'ஏப்ரல்': '04',
+    may: '05', 'மே': '05',
+    june: '06', jun: '06', 'ஜூன்': '06',
+    july: '07', jul: '07', 'ஜூலை': '07',
+    august: '08', aug: '08', 'ஆகஸ்ட்': '08', 'ஆகஸ்டு': '08',
+    september: '09', sep: '09', sept: '09', 'செப்டம்பர்': '09',
+    october: '10', oct: '10', 'அக்டோபர்': '10',
+    november: '11', nov: '11', 'நவம்பர்': '11',
+    december: '12', dec: '12', 'டிசம்பர்': '12',
+  };
+  const named = s.match(/(\d{1,2})\s*[-,.\s]*([A-Za-z\u0B80-\u0BFF]+)\s*[-,.\s]*(\d{4})/) || s.match(/([A-Za-z\u0B80-\u0BFF]+)\s+(\d{1,2})[,.\s]+(\d{4})/);
+  if (named) {
+    const isDayFirst = /^\d/.test(named[1]);
+    const day = isDayFirst ? named[1] : named[2];
+    const monRaw = (isDayFirst ? named[2] : named[1]).toLowerCase();
+    const year = named[3];
+    const mon = monthMap[monRaw];
+    if (mon) return `${day.padStart(2, '0')}-${mon}-${year}`;
+  }
+  return s;
+}
+
+  // 2a. Handle Tamil BT வாழ்க்கைக் குறிப்பு -> பத்தி வினா + தன்விவரப் பட்டியல் (table answer)
+  const activeQMode = optionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
+  if (activeQMode === 'biography_to_profile' || ai.questionLayout === 'biography_to_profile') {
+    const rawRows: Array<[string, string]> = Array.isArray(ai.bioRows) && ai.bioRows.length > 0
+      ? ai.bioRows.map(r => [String(r.label || '').trim(), String(r.value || '').trim()])
+      : Array.isArray(ai.tableRows) && ai.tableRows.length > 0
+        ? ai.tableRows.map(r => [String(r[0] || '').trim(), String(r[1] || '').trim()])
+        : [
+            ['பெயர்', ''],
+            ['பிறப்பு', ''],
+            ['பெற்றோர்', ''],
+            ['கல்வி', ''],
+            ['பணி', ''],
+            ['விருது', ''],
+            ['இறப்பு', '']
+          ];
+    const filteredRows = rawRows
+      .filter(([label, val]) => label && (val || rawRows.length <= 7))
+      .map(([label, val]) => [
+        label,
+        /பிறப்பு|இறப்பு/i.test(label) ? formatBioDateDDMMYYYY(val) : val
+      ]);
+    const finalRows = filteredRows.length >= 6 ? filteredRows.slice(0, 7) : rawRows.map(([label, val]) => [
+      label,
+      /பிறப்பு|இறப்பு/i.test(label) ? formatBioDateDDMMYYYY(val) : val
+    ]);
+    const qText = stripHtmlPlain(sourceQuestionText) || ai.questionPrompt || 'கீழ்வரும் வாழ்க்கைக் குறிப்பைத் தன்விவரப்பட்டியலாக மாற்றி எழுதுக.';
+    setSide('questionContent', 'questionContentB', { type: 'text' });
+    setSide('mobileQuestionMode', 'mobileQuestionModeB', 'biography_to_profile');
+    setSide('questionText', 'questionTextB', qText);
+    setSide('questionPrompt', 'questionPromptB', qText);
+    setSide('answerPrompt', 'answerPromptB', 'தன்விவரப் பட்டியல்');
+    setSide('enableWriteContent', 'enableWriteContentB', true);
+    setSide('enableInputAnswer', 'enableInputAnswerB', true);
+
+    const tableBlock = {
+      id: makeId(),
+      type: 'table' as const,
+      tableRows: finalRows,
+      rowMarks: finalRows.map(() => ''),
+      bordered: true,
+      columnWidths: [35, 65]
+    };
+    setSide('mobileAnswerMode', 'mobileAnswerModeB', 'table');
+    setSide('answerBlocks', 'answerBlocksB', [tableBlock]);
+    setSide('answerText', 'answerTextB', buildAnswerBlockHtml(tableBlock, 'table'));
+    return patch;
+  }
+
   // 2. Handle வாழ்க்கைக் குறிப்பு -> CRS2 - SA + தன்விவர அட்டவணை
   if (mode === 'full' && (ai.questionLayout === 'profile_table' || (Array.isArray(ai.bioRows) && ai.bioRows.length > 0))) {
     const rows = (ai.bioRows && ai.bioRows.length > 0
@@ -338,32 +503,49 @@ export function buildAutoFillPatch(
     return patch;
   }
 
-  // 3. Handle சொற்சூரியன் -> word_sun + list answer
-  if (mode === 'full' && ai.questionLayout === 'word_sun') {
+  // 3. Handle சொற்சூரியன் -> word_sun content (full) + list answer (both modes)
+  const existingContent = optionB ? item.questionContentB : item.questionContent;
+  const isWordSun = existingContent?.type === 'word_sun';
+  if (isWordSun || (mode === 'full' && ai.questionLayout === 'word_sun')) {
     const center = (ai.wordSunCenter || '').trim();
     const rawNodes = Array.isArray(ai.wordSunNodes) && ai.wordSunNodes.length > 0
       ? ai.wordSunNodes
       : (ai.answerPoints || []);
-    const nodes = Array.from({ length: Math.max(6, rawNodes.length) }, (_, idx) => ({
-      id: makeId(),
-      text: String(rawNodes[idx] || '').trim(),
-      position: idx,
-      isBlank: true
-    }));
-    const existingContent = optionB ? item.questionContentB : item.questionContent;
-    const prompt = (ai.questionPrompt || stripHtmlPlain(sourceQuestionText) || 'சொற்சூரியனை நிரப்புக.').trim();
-    if (existingContent?.type !== 'word_sun' || center || rawNodes.length > 0) {
-      const wsContent: StructuredQuestionContent = {
-        type: 'word_sun',
-        wordSun: {
-          prompt: existingContent?.wordSun?.prompt || prompt,
-          centerText: center || existingContent?.wordSun?.centerText || '',
-          nodes: nodes.some(n => n.text) ? nodes : (existingContent?.wordSun?.nodes || nodes)
-        }
-      };
-      setSide('questionContent', 'questionContentB', wsContent);
-      setSide('questionText', 'questionTextB', [wsContent.wordSun?.prompt, wsContent.wordSun?.centerText, ...wsContent.wordSun!.nodes.map(n => '____________')].filter(Boolean).join('\n'));
+    let wsContent: StructuredQuestionContent | undefined = existingContent?.type === 'word_sun' ? existingContent : undefined;
+    if (mode === 'full') {
+      const nodes = Array.from({ length: Math.max(6, rawNodes.length) }, (_, idx) => ({
+        id: makeId(),
+        text: String(rawNodes[idx] || '').trim(),
+        position: idx,
+        isBlank: true
+      }));
+      const prompt = (ai.questionPrompt || stripHtmlPlain(sourceQuestionText) || 'சொற்சூரியனை நிரப்புக.').trim();
+      if (existingContent?.type !== 'word_sun' || center || rawNodes.length > 0) {
+        wsContent = {
+          type: 'word_sun',
+          wordSun: {
+            prompt: existingContent?.wordSun?.prompt || prompt,
+            centerText: center || existingContent?.wordSun?.centerText || '',
+            nodes: nodes.some(n => n.text) ? nodes : (existingContent?.wordSun?.nodes || nodes)
+          }
+        };
+        setSide('questionContent', 'questionContentB', wsContent);
+        setSide('questionText', 'questionTextB', [wsContent.wordSun?.prompt, wsContent.wordSun?.centerText, ...wsContent.wordSun!.nodes.map(n => '____________')].filter(Boolean).join('\n'));
+      }
     }
+    const fallbackAnswers = (Array.isArray(ai.answerPoints) ? ai.answerPoints : []).map(value => String(value || '').trim());
+    const aiNodes = (Array.isArray(ai.wordSunNodes) ? ai.wordSunNodes : []).map(value => String(value || '').trim());
+    const answerPatch = wsContent
+      ? buildWordSunAnswerPatch({ ...item, ...(optionB ? { questionContentB: wsContent } : { questionContent: wsContent }) }, optionB, fallbackAnswers, aiNodes)
+      : null;
+    if (answerPatch) {
+      Object.assign(patch, answerPatch);
+    } else {
+      setSide('answerPrompt', 'answerPromptB', 'சொற்சூரியன்');
+      setSide('mobileAnswerMode', 'mobileAnswerModeB', 'list');
+      setSide('enableInputAnswer', 'enableInputAnswerB', true);
+    }
+    return patch;
   }
 
   // 4. Handle Answer Title (விடைத் தலைப்பு)
@@ -573,6 +755,9 @@ export function applyLocalAutoDetection(
     if (currentAnsMode !== 'list') {
       setSide('mobileAnswerMode', 'mobileAnswerModeB', 'list');
     }
+    if (!(optionB ? item.answerPromptB : item.answerPrompt)) {
+      setSide('answerPrompt', 'answerPromptB', 'சொற்சூரியன்');
+    }
     setSide('enableInputAnswer', 'enableInputAnswerB', true);
     setSide('enableWriteContent', 'enableWriteContentB', true);
   }
@@ -629,7 +814,27 @@ export async function executeQpAutoFill(params: {
     : '';
   const questionText = (stripHtmlPlain(rawText) || centerFallback || answerTitleFallback).trim();
 
+  // சொற்சூரியன் answers live on the blank nodes themselves, so Auto Answer can
+  // build the list offline without depending on the AI service.
+  if (mode === 'answer-only') {
+    const wordSunPatch = buildWordSunAnswerPatch(item, optionB);
+    if (wordSunPatch) {
+      updateItem(item.id, wordSunPatch);
+      const blanks = content?.type === 'word_sun' ? (content.wordSun?.nodes || []).filter(node => node.isBlank) : [];
+      const complete = blanks.length > 0 && blanks.every(node => String(node.text || '').trim().length > 0);
+      if (complete) return { ok: true };
+    }
+  }
+
   if (!questionText) {
+    if (!silentError) {
+      await Swal.fire({
+        title: 'வினா உரை இல்லை',
+        text: 'Auto Answer பயன்படுத்துவதற்கு முன் வினாவை உள்ளிடவும்.',
+        icon: 'info',
+        confirmButtonText: 'சரி'
+      });
+    }
     return { ok: false };
   }
 
@@ -641,7 +846,8 @@ export async function executeQpAutoFill(params: {
   const effectiveItem = localPatch ? { ...item, ...localPatch } : item;
   const marks = Number(optionB ? (effectiveItem.marksPerQuestionB ?? effectiveItem.marksPerQuestion) : effectiveItem.marksPerQuestion) || undefined;
   const itemFormat = (optionB ? (effectiveItem.itemFormatB || effectiveItem.itemFormat) : effectiveItem.itemFormat) || undefined;
-  const questionLayout = layoutOverride || (optionB ? effectiveItem.questionContentB?.type : effectiveItem.questionContent?.type) || undefined;
+  const activeQMode = optionB ? effectiveItem.mobileQuestionModeB : effectiveItem.mobileQuestionMode;
+  const questionLayout = layoutOverride || (activeQMode === 'biography_to_profile' ? 'biography_to_profile' : (optionB ? effectiveItem.questionContentB?.type : effectiveItem.questionContent?.type)) || undefined;
   const answerMode = answerModeOverride || (optionB ? effectiveItem.mobileAnswerModeB : effectiveItem.mobileAnswerMode) || undefined;
   const resolvedDiscourseId = discourseId || (optionB ? item.discourseIdB : item.discourseId) || undefined;
   const resolvedUnitId = optionB ? (item.unitIdB || item.unitId) : item.unitId;
@@ -649,8 +855,18 @@ export async function executeQpAutoFill(params: {
   const matchedUnit = curriculum?.units?.find(u => u.id === resolvedUnitId);
   const matchedSubUnit = matchedUnit?.subUnits?.find(su => su.id === resolvedSubUnitId);
 
+  const profileDetails = content?.type === 'profile_table' && content.profileTable?.rows?.length
+    ? content.profileTable.rows
+        .filter(r => String(r.label || '').trim() || String(r.value || '').trim())
+        .map(r => `${String(r.label || '').trim()}: ${String(r.value || '').trim()}`)
+        .join('\n')
+    : '';
+  const effectiveQuestionText = profileDetails
+    ? `${questionText}\n\nதன்விவரப் பட்டியல்:\n${profileDetails}`
+    : questionText;
+
   const req: AutoFillQuestionRequest = {
-    questionText,
+    questionText: effectiveQuestionText,
     classLevel: blueprint?.classLevel ? String(blueprint.classLevel) : undefined,
     subject: blueprint?.subject || undefined,
     marks,

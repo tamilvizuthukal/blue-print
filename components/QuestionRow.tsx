@@ -5,6 +5,9 @@ import SimpleRichTextEditor from './SimpleRichTextEditor';
 import StructuredAnswerEditor from './StructuredAnswerEditor';
 import { UniversalAnswerBuilder, convertAnswerBlocksToHtml, convertHtmlToAnswerBlocks, parseDisplayMark } from './UniversalAnswerBuilder';
 import { evaluateShortResponseQuota } from '../utils/weightageValidation';
+import { buildWordSunAnswerPatch } from '../utils/qpAutoFill';
+import { matchLabelText } from '../questionPaper/matchLabels';
+import { isSR1 as isSR1Format, isSR2 as isSR2Format, getMC, getMatch } from '../utils/questionValidation';
 
 const getInitialBlocks = (
     answerBlocks: any[] | undefined,
@@ -55,7 +58,7 @@ const getInitialBlocks = (
     
     return [];
 };
-import { Discourse, DiscourseScores, BlueprintItem, Unit, SubUnit, AnswerMark, ItemFormat, CognitiveProcess } from '../types';
+import { Discourse, DiscourseScores, BlueprintItem, Unit, SubUnit, AnswerMark, ItemFormat, CognitiveProcess, KnowledgeLevel } from '../types';
 import { generateAIAnswer as generateAIAnswerAPI } from '../services/db';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
 
@@ -67,7 +70,7 @@ const normalizeHalfMarkInput = (raw: string): string => {
     return raw;
 };
 
-export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, section, sectionItems, allItems, totalBlueprintMarks, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false, onAutoAnswer, autoAnswerBusySide = null, onPreviewQuestion }: any) => {
+export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDiscourses, systemSettings, curriculum, subject, section, sectionItems, allItems, totalBlueprintMarks, isAdmin, activeEntryCategory, onChangeEntryCategory, desktopCombinedFlow = false, onAutoAnswer, autoAnswerBusySide = null, onPreviewQuestion }: any) => {
     const stripLeadingNbsp = (value?: string): string => {
         if (!value) return '';
         let result = value.replace(/^(?:\s|&amp;nbsp;|&nbsp;|\u00a0)+/gi, '');
@@ -92,35 +95,25 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         if (content.type === 'match_pairs') return [content.matchPairs?.prompt, ...(content.matchPairs?.leftItems || []).map((row: any) => row.text), ...(content.matchPairs?.rightItems || []).map((row: any) => row.text)].filter(Boolean).join('\n');
         if (content.type === 'profile_table') return (content.profileTable?.rows || []).map((row: any) => `${row.label}: ${row.value}`).join('\n');
         if (content.type === 'word_sun') return [content.wordSun?.prompt, content.wordSun?.centerText, ...(content.wordSun?.nodes || []).map((node: any) => node.isBlank ? '____________' : node.text)].filter(Boolean).join('\n');
+    if (content.type === 'passage_qa') return [content.passageQA?.prompt, content.passageQA?.passage, ...(content.passageQA?.questions || []).map((q: any) => `${q.qNo || ''} ${q.text || ''} (${q.marks || ''})`)].filter(Boolean).join('\n');
         if (content.type === 'multiple_choice') return content.multipleChoice?.prompt || '';
         return '';
     };
     const matchAnswerUpdates = (content: any, isOptionB: boolean) => {
         if (content?.type !== 'match_pairs' || !content.matchPairs) return null;
-        const { leftItems = [], rightItems = [], answerMappings = [] } = content.matchPairs;
-        const existingBlocks = (isOptionB ? item.answerBlocksB : item.answerBlocks) || [];
-        const blocks = leftItems.flatMap((left: any, index: number) => {
+        const { leftItems = [], rightItems = [], answerMappings = [], leftLabelStyle = '1', rightLabelStyle = 'ta' } = content.matchPairs;
+        const lines = leftItems.map((left: any, index: number) => {
             const mapping = answerMappings.find((entry: any) => entry.leftId === left.id);
             const rightIndex = rightItems.findIndex((right: any) => right.id === mapping?.rightId);
-            if (rightIndex < 0) return [];
-            const right = rightItems[rightIndex];
-            const label = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'][rightIndex] || String(rightIndex + 1);
-            const text = `${index + 1}. ${label}) ${right.text || ''}`.trim();
-            const blockId = `match-answer-${isOptionB ? 'b-' : ''}${left.id}`;
-            const prev = existingBlocks.find((entry: any) => entry.id === blockId || entry.id === `match-answer-${left.id}`);
-            return [{
-                id: blockId,
-                type: 'paragraph',
-                content: text,
-                textAlign: 'left',
-                ...(prev?.marks !== undefined ? { marks: prev.marks } : {}),
-                ...(prev?.marksInput !== undefined ? { marksInput: prev.marksInput } : {}),
-            }];
-        });
-        const html = convertAnswerBlocksToHtml(blocks);
+            if (rightIndex < 0) return '';
+            const leftLabel = matchLabelText(leftLabelStyle, index);
+            const rightLabel = matchLabelText(rightLabelStyle, rightIndex);
+            return `${leftLabel} ${left.text || ''} - ${rightLabel} ${rightItems[rightIndex].text || ''}`.trim();
+        }).filter(Boolean);
+        const html = lines.join('\n');
         return isOptionB
-            ? { answerBlocksB: blocks, answerTextB: html, structuredAnswersB: [], mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true }
-            : { answerBlocks: blocks, answerText: html, structuredAnswers: [], mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true };
+            ? { answerBlocksB: undefined, answerTextB: html, answerPromptB: 'பொருத்துக', structuredAnswersB: [], mobileAnswerModeB: 'list', enableInputAnswerB: true, enableWriteContentB: true }
+            : { answerBlocks: undefined, answerText: html, answerPrompt: 'பொருத்துக', structuredAnswers: [], mobileAnswerMode: 'list', enableInputAnswer: true, enableWriteContent: true };
     };
     const mappingsChanged = (before: any, after: any) => JSON.stringify(before || []) !== JSON.stringify(after || []);
     const multipleChoiceAnswerUpdates = (content: any, optionB = false): Partial<BlueprintItem> => {
@@ -131,62 +124,72 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
             : (mc.correctOptionId ? [mc.correctOptionId] : (mc.correctOptionIds || []).slice(0, 1));
         const selected = (mc.options || []).filter((option: any) => ids.includes(option.id));
         const labels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
-        const existingBlocks = (optionB ? item.answerBlocksB : item.answerBlocks) || [];
+        const itemTotalMarks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 1;
+        const perMark = selected.length > 0 ? itemTotalMarks / selected.length : itemTotalMarks;
+        const formatSplitMark = (val: number): string => {
+            const whole = Math.floor(val);
+            const frac = val - whole;
+            if (Math.abs(frac - 0.5) < 0.01) return whole > 0 ? `${whole}½` : '½';
+            return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+        };
+        const splitMarkInput = formatSplitMark(perMark);
         const answerBlocks = selected.map((option: any, index: number) => {
             const optionIndex = mc.options.findIndex((candidate: any) => candidate.id === option.id);
             const line = `${labels[optionIndex] || optionIndex + 1}) ${option.text || ''}`;
             const blockId = `mcq-answer-${optionB ? 'b-' : ''}${option.id || index}`;
-            const prev = existingBlocks.find((entry: any) => entry.id === blockId);
             return {
                 id: blockId,
                 type: 'paragraph',
                 content: line,
                 textAlign: 'left',
-                ...(prev?.marks !== undefined ? { marks: prev.marks } : {}),
-                ...(prev?.marksInput !== undefined ? { marksInput: prev.marksInput } : {}),
+                marks: perMark,
+                marksInput: splitMarkInput,
             };
         });
         const answerHtml = convertAnswerBlocksToHtml(answerBlocks);
+        const fmt = optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat;
+        const nextAnswerPrompt = isSR1Format(fmt) ? '' : (mc.selectionMode === 'multiple' ? 'சரியான கூற்று' : ((optionB ? item.answerPromptB : item.answerPrompt) || ''));
         return optionB
-            ? { answerTextB: answerHtml, answerBlocksB: answerBlocks, structuredAnswersB: [], mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true, mobileQuestionModeB: mc.selectionMode === 'multiple' ? 'choose_statements' : 'multiple_choice' }
-            : { answerText: answerHtml, answerBlocks, structuredAnswers: [], mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true, mobileQuestionMode: mc.selectionMode === 'multiple' ? 'choose_statements' : 'multiple_choice' };
+            ? { answerTextB: answerHtml, answerPromptB: nextAnswerPrompt, answerBlocksB: answerBlocks, structuredAnswersB: [], mobileAnswerModeB: mc.selectionMode === 'multiple' ? 'list' : 'paragraph', enableInputAnswerB: true, enableWriteContentB: true, mobileQuestionModeB: mc.selectionMode === 'multiple' ? 'choose_statements' : 'multiple_choice' }
+            : { answerText: answerHtml, answerPrompt: nextAnswerPrompt, answerBlocks, structuredAnswers: [], mobileAnswerMode: mc.selectionMode === 'multiple' ? 'list' : 'paragraph', enableInputAnswer: true, enableWriteContent: true, mobileQuestionMode: mc.selectionMode === 'multiple' ? 'choose_statements' : 'multiple_choice' };
     };
 
     // Keep answer content in sync with structured questions that contain their
     // own answer key (word-sun blanks and profile-table values).
     const structuredAnswerUpdates = (content: any, optionB = false): Partial<BlueprintItem> => {
-        const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         if (content?.type === 'word_sun' && content.wordSun) {
-            const answers = (content.wordSun.nodes || []).filter((node: any) => node.isBlank && String(node.text || '').trim());
-            const labels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
-            const existingBlocks = (optionB ? item.answerBlocksB : item.answerBlocks) || [];
-            const answerBlocks = answers.map((node: any, index: number) => {
-                const blockId = `word-sun-answer-${optionB ? 'b-' : ''}${node.id || index}`;
-                const prev = existingBlocks.find((entry: any) => entry.id === blockId);
-                return {
-                    id: blockId,
-                    type: 'paragraph' as const,
-                    content: `${labels[index] || index + 1}) ${node.text}`,
-                    textAlign: 'left' as const,
-                    ...(prev?.marks !== undefined ? { marks: prev.marks } : {}),
-                    ...(prev?.marksInput !== undefined ? { marksInput: prev.marksInput } : {}),
-                };
-            });
-            const answerHtml = convertAnswerBlocksToHtml(answerBlocks);
-            return optionB
-                ? { answerTextB: answerHtml, answerBlocksB: answerBlocks, structuredAnswersB: [], mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true }
-                : { answerText: answerHtml, answerBlocks, structuredAnswers: [], mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true };
+            const wordSunPatch = buildWordSunAnswerPatch(
+                { ...item, ...(optionB ? { questionContentB: content } : { questionContent: content }) },
+                optionB
+            );
+            if (!wordSunPatch) return {};
+            const manualTitle = ((optionB ? item.answerPromptB : item.answerPrompt) || '').trim();
+            if (manualTitle) delete (wordSunPatch as any)[optionB ? 'answerPromptB' : 'answerPrompt'];
+            return wordSunPatch;
         }
         if (content?.type === 'profile_table' && content.profileTable) {
-            const rows = (content.profileTable.rows || []).map((row: any) => [String(row.label || ''), String(row.value || '')]);
             const existingBlocks = (optionB ? item.answerBlocksB : item.answerBlocks) || [];
-            const existingTable = existingBlocks.find((entry: any) => entry.type === 'table');
-            const rowMarks = rows.map((_: string[], idx: number) => existingTable?.rowMarks?.[idx] ?? '');
-            const answerBlock = { id: `profile-answer-${optionB ? 'b-' : ''}${item.id}`, type: 'table' as const, tableRows: rows, rowMarks, bordered: content.profileTable.bordered !== false, columnWidths: [40, 60] };
-            const answerHtml = `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row: string[]) => `<tr><td style="border:1px solid #333;padding:4px">${escapeHtml(row[0])}</td><td style="border:1px solid #333;padding:4px">${escapeHtml(row[1])}</td></tr>`).join('')}</tbody></table>`;
+            const prevParagraph = existingBlocks.find((b: any) => b.type === 'paragraph');
+            const filledRows = (content.profileTable.rows || [])
+                .map((row: any) => [String(row.label || '').trim(), String(row.value || '').trim()])
+                .filter(([, value]: string[]) => value.length > 0);
+            const nameRow = filledRows.find(([label]: string[]) => /பெயர்/i.test(label));
+            const personName = nameRow?.[1] || '';
+            const currentPrompt = ((optionB ? item.answerPromptB : item.answerPrompt) || '').trim();
+            const shouldUpdateTitle = !currentPrompt || currentPrompt.endsWith('- வாழ்க்கைக் குறிப்பு');
+            const nextTitle = personName ? `${personName} - வாழ்க்கைக் குறிப்பு` : '';
+            const answerContent = prevParagraph?.content || '';
+            const answerBlock = {
+                id: prevParagraph?.id || `profile-answer-${optionB ? 'b-' : ''}${item.id || 'new'}`,
+                type: 'paragraph' as const,
+                content: answerContent,
+                textAlign: 'left' as const,
+                ...(prevParagraph?.marks !== undefined ? { marks: prevParagraph.marks } : {}),
+                ...(prevParagraph?.marksInput !== undefined ? { marksInput: prevParagraph.marksInput } : {}),
+            };
             return optionB
-                ? { answerTextB: answerHtml, answerBlocksB: [answerBlock], structuredAnswersB: [], mobileAnswerModeB: 'table', enableInputAnswerB: true, enableWriteContentB: true }
-                : { answerText: answerHtml, answerBlocks: [answerBlock], structuredAnswers: [], mobileAnswerMode: 'table', enableInputAnswer: true, enableWriteContent: true };
+                ? { answerTextB: answerContent, answerBlocksB: [answerBlock], mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true, ...(shouldUpdateTitle ? { answerPromptB: nextTitle } : {}) }
+                : { answerText: answerContent, answerBlocks: [answerBlock], mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true, ...(shouldUpdateTitle ? { answerPrompt: nextTitle } : {}) };
         }
         return {};
     };
@@ -445,6 +448,9 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         const isCRS1 = normalizedVal.includes('CRS1') || normalizedVal.includes('VSA');
         const isCRS2 = normalizedVal.includes('CRS2') || normalizedVal.includes('SA');
 
+        const isCRL1 = normalizedVal.startsWith('CRL1') || normalizedVal.includes('(SE)') || normalizedVal.includes('SHORT ESSAY') || normalizedVal.includes('CRS3');
+        const isCRL2 = normalizedVal.startsWith('CRL2') || normalizedVal.startsWith('CRL') || normalizedVal.includes('ESSAY');
+
         if (marks === 1 || marks === 2) {
             if (!isSR1 && !isSR2 && !isCRS1) {
                 Swal.fire({
@@ -457,21 +463,32 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 return;
             }
         } else if (marks === 3 || marks === 4) {
-            if (!isSR1 && !isSR2 && !isCRS1 && !isCRS2) {
+            if (!isCRS1 && !isCRS2) {
                 Swal.fire({
                     title: 'பொருந்தாது!',
-                    text: `${marks} மதிப்பெண் பிரிவுக்கு MCI (SR1), MI (SR2), VSA (CRS1), SA (CRS2) மட்டுமே பொருந்தும்.`,
+                    text: `${marks} மதிப்பெண் பிரிவுக்கு VSA (CRS1), SA (CRS2) மட்டுமே பொருந்தும்.`,
                     icon: 'error',
                     confirmButtonColor: '#4f46e5',
                     confirmButtonText: 'சரி'
                 });
                 return;
             }
-        } else if (marks >= 5) {
-            if (isSR1 || isSR2 || isCRS1 || isCRS2) {
+        } else if (marks === 5) {
+            if (!isCRL1 && !isCRL2) {
                 Swal.fire({
                     title: 'பொருந்தாது!',
-                    text: `${marks} மதிப்பெண் பிரிவுக்கு இந்த Item Format பொருந்தாது. CRL (Essay) இந்த பிரிவுக்கு பொருத்தமானது.`,
+                    text: `5 மதிப்பெண் பிரிவுக்கு CRL1 - Essay (SE), CRL2 - Essay (E) மட்டுமே பொருந்தும்.`,
+                    icon: 'warning',
+                    confirmButtonColor: '#4f46e5',
+                    confirmButtonText: 'சரி'
+                });
+                return;
+            }
+        } else if (marks >= 6) {
+            if (!isCRL2 || isCRL1) {
+                Swal.fire({
+                    title: 'பொருந்தாது!',
+                    text: `${marks} மதிப்பெண் பிரிவுக்கு CRL2 - Essay (E) மட்டுமே பொருந்தும்.`,
                     icon: 'warning',
                     confirmButtonColor: '#4f46e5',
                     confirmButtonText: 'சரி'
@@ -546,21 +563,43 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         const cognitive = optionB ? (item.cognitiveProcessB || item.cognitiveProcess) : item.cognitiveProcess;
         const discourseId = optionB ? item.discourseIdB : item.discourseId;
         const matchingDiscourses = availableDiscourses.filter((discourse: Discourse) => Number(discourse.marks) === Number(marks));
-        const formatOptions = systemSettings.itemFormats.filter((entry: any) => {
-            const code = String(entry.code).toUpperCase();
-            if (marks <= 2) return ['SR1', 'SR2', 'CRS1'].includes(code);
-            if (marks <= 4) return ['SR1', 'SR2', 'CRS1', 'CRS2'].includes(code);
-            return !['SR1', 'SR2', 'CRS1', 'CRS2'].includes(code);
-        });
+        const formatOptions = (() => {
+            const m = Number(marks) || 0;
+            if (m <= 2) {
+                return systemSettings.itemFormats.filter((entry: any) =>
+                    ['SR1', 'SR2', 'CRS1'].includes(String(entry.code).toUpperCase())
+                );
+            }
+            if (m <= 4) {
+                return systemSettings.itemFormats.filter((entry: any) =>
+                    ['CRS1', 'CRS2'].includes(String(entry.code).toUpperCase())
+                );
+            }
+            if (m === 5) {
+                return [
+                    { code: 'CRL1', name: ItemFormat.CRL1 },
+                    { code: 'CRL2', name: ItemFormat.CRL2 },
+                ];
+            }
+            return [
+                { code: 'CRL2', name: ItemFormat.CRL2 },
+            ];
+        })();
         const format = (() => {
-            if (!rawFormat) return '';
+            if (!rawFormat) return Number(marks) === 3 ? (formatOptions.find((e: any) => e.code === 'CRS1')?.name || ItemFormat.CRS1) : Number(marks) >= 5 ? ItemFormat.CRL2 : '';
             if (formatOptions.some((entry: any) => entry.name === rawFormat)) return rawFormat;
             const upper = String(rawFormat).toUpperCase();
+            if (Number(marks) >= 5) {
+                if (upper.startsWith('CRL1') || upper.includes('(SE)') || upper.includes('CRS3')) {
+                    return Number(marks) === 5 ? ItemFormat.CRL1 : ItemFormat.CRL2;
+                }
+                return ItemFormat.CRL2;
+            }
             const matched = formatOptions.find((entry: any) => {
                 const code = String(entry.code).toUpperCase();
                 return upper.startsWith(code) || (code === 'CRS1' && upper.startsWith('CSR1')) || (code === 'CRS2' && upper.startsWith('CSR2'));
             });
-            return matched ? matched.name : rawFormat;
+            return matched ? matched.name : (formatOptions[0]?.name || rawFormat);
         })();
         const setDiscourse = (id: string) => {
             const updates: Partial<BlueprintItem> = optionB
@@ -575,34 +614,192 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         };
         const selectedDiscourse = Number(marks) >= 3 ? availableDiscourses.find((d: Discourse) => d.id === discourseId) : undefined;
         const currentContentObj = (optionB ? item.questionContentB : item.questionContent) || { type: 'text' as const };
-        const currentLayout = currentContentObj.type === 'word_sun' || currentContentObj.type === 'profile_table' ? currentContentObj.type : 'text';
-        const chooseQuestionLayout = (next: 'text' | 'word_sun' | 'profile_table') => {
+        const allowStructuredLayouts = Number(marks) < 5;
+        const isOneMark = Number(marks) === 1;
+        const isTwoMark = Number(marks) === 2;
+        const activeQuestionMode = optionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
+        const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
+        const isTamilBT = String(subject || curriculum?.subject || '').toLowerCase().includes('bt');
+        const isFiveMarkCRL1 = isTamilBT && Number(marks) === 5 && String(format || '').toUpperCase().includes('CRL1');
+        const currentLayout = (allowStructuredLayouts && (currentContentObj.type === 'word_sun' || (isTamilBT && currentContentObj.type === 'profile_table') || currentContentObj.type === 'match_pairs')) || (isFiveMarkCRL1 && currentContentObj.type === 'passage_qa')
+            ? currentContentObj.type
+            : (activeQuestionMode === 'fill_blank' || activeQuestionMode === 'choose_statements' || activeQuestionMode === 'short_note' || (allowStructuredLayouts && activeQuestionMode === 'biography_to_profile'))
+                ? activeQuestionMode
+                : 'text';
+        const chooseQuestionLayout = (next: 'text' | 'word_sun' | 'profile_table' | 'match_pairs' | 'fill_blank' | 'choose_statements' | 'short_note' | 'passage_qa' | 'biography_to_profile') => {
+            if (item.hasInternalChoice) {
+                const otherContent = optionB ? item.questionContent : item.questionContentB;
+                const otherMode = optionB ? item.mobileQuestionMode : item.mobileQuestionModeB;
+                const otherLayout = otherContent?.type && otherContent.type !== 'text'
+                    ? otherContent.type
+                    : (otherMode && otherMode !== 'paragraph' ? otherMode : 'text');
+                if (otherLayout === next) {
+                    void Swal.fire({
+                        title: 'ஒரே வினா வடிவம்!',
+                        text: 'உள்-விருப்பம் (Internal Choice) A மற்றும் B இரண்டிற்கும் ஒரே வினா வடிவத்தை அமைக்க வேண்டாம். வேறு வடிவத்தைத் தேர்வு செய்யவும்.',
+                        icon: 'warning',
+                        confirmButtonColor: '#4f46e5',
+                        confirmButtonText: 'சரி'
+                    });
+                    return;
+                }
+            }
             const contentField = optionB ? 'questionContentB' : 'questionContent';
             const textField = optionB ? 'questionTextB' : 'questionText';
             const promptField = optionB ? 'questionPromptB' : 'questionPrompt';
+            const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
+            const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+            const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+            const answerTextField = optionB ? 'answerTextB' : 'answerText';
+            const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+            const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
+            const formatField = optionB ? 'itemFormatB' : 'itemFormat';
+            const crs1Format = getQuestionFormatName('CRS1', ItemFormat.CRS1) as any;
             const qText = optionB ? item.questionTextB : item.questionText;
             const qPrompt = optionB ? (item.questionPromptB ?? readPlainText(qText)) : (item.questionPrompt ?? readPlainText(qText));
-            if (next === 'text') {
-                onUpdateItem(item.id, { [contentField]: { type: 'text' }, [textField]: qText || '', [promptField]: qPrompt || '' });
+            if (next === 'choose_statements') {
+                const baseMc = getMC(item, optionB);
+                handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: { ...baseMc, selectionMode: 'multiple', optionsPerLine: 1 } }, optionB);
+            } else if (next === 'match_pairs') {
+                const m = getMatch(item, optionB);
+                handleStructuredQuestionChange({ type: 'match_pairs', matchPairs: { ...m, prompt: readPlainText(m.prompt || '').trim() || 'இணைத்து எழுதுக.' } }, optionB);
+            } else if (next === 'text' || next === 'fill_blank' || next === 'short_note') {
+                const nextAnswerPrompt = next === 'fill_blank' ? 'விடுபட்டதை நிரப்புதல்' : '';
+                const nextAnswerMode = next === 'fill_blank' ? 'list' : 'paragraph';
+                onUpdateItem(item.id, {
+                    ...(Number(marks) <= 4 ? { [formatField]: crs1Format } : {}),
+                    [contentField]: { type: 'text' },
+                    [modeField]: next === 'text' ? 'paragraph' : next,
+                    [textField]: qText || '',
+                    [promptField]: qPrompt || '',
+                    [answerPromptField]: nextAnswerPrompt,
+                    [answerModeField]: nextAnswerMode,
+                    [answerBlocksField]: undefined
+                } as Partial<BlueprintItem>);
             } else if (next === 'word_sun') {
-                const nextContent = { type: 'word_sun' as const, wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 6 }, (_, idx) => ({ id: Math.random().toString(36).slice(2, 11), text: '', position: idx, isBlank: true })) } };
-                onUpdateItem(item.id, { [contentField]: nextContent, [textField]: qPrompt || '' });
+                const nextContent = { type: 'word_sun' as const, wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 4 }, (_, idx) => ({ id: Math.random().toString(36).slice(2, 11), text: '', position: idx, isBlank: idx < 2 })) } };
+                onUpdateItem(item.id, {
+                    ...(Number(marks) <= 4 ? { [formatField]: crs1Format } : {}),
+                    [contentField]: nextContent,
+                    [modeField]: 'word_sun',
+                    [textField]: qPrompt || '',
+                    [answerPromptField]: 'சொற்சூரியன்',
+                    [answerModeField]: 'list',
+                    [answerBlocksField]: undefined,
+                    [enableInputField]: true,
+                    [enableWriteField]: true
+                } as Partial<BlueprintItem>);
+            } else if (next === 'passage_qa') {
+                const defaultQuestions = [
+                    { id: Math.random().toString(36).slice(2, 11), qNo: '1.', text: '', marks: '1' },
+                    { id: Math.random().toString(36).slice(2, 11), qNo: '2.', text: '', marks: '2' },
+                    { id: Math.random().toString(36).slice(2, 11), qNo: '3.', text: '', marks: '2' }
+                ];
+                const nextContent = {
+                    type: 'passage_qa' as const,
+                    passageQA: {
+                        prompt: 'பின்வரும் பத்தியை வாசித்து, அதற்கான வினாக்களுக்கு விடை எழுதுக.',
+                        passage: '',
+                        questions: defaultQuestions
+                    }
+                };
+                const listBlock = {
+                    id: Math.random().toString(36).slice(2, 11),
+                    type: 'list' as const,
+                    listStyle: '1' as const,
+                    items: defaultQuestions.map(q => ({ id: Math.random().toString(36).slice(2, 11), text: '', marks: q.marks }))
+                };
+                const discourseField = optionB ? 'discourseIdB' : 'discourseId';
+                const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
+                const matchedPassageDiscourse = matchingDiscourses.find((d: Discourse) => /பத்தி\s*வாசி|பத்தி\s*படி|passage|comprehension/i.test(d.name)) || matchingDiscourses.find((d: Discourse) => /பத்தி/i.test(d.name));
+                onUpdateItem(item.id, {
+                    [contentField]: nextContent,
+                    [modeField]: 'passage_qa',
+                    [textField]: 'பின்வரும் பத்தியை வாசித்து, அதற்கான வினாக்களுக்கு விடை எழுதுக.',
+                    [answerPromptField]: 'பத்திவாசித்து விடை',
+                    [answerModeField]: 'list',
+                    [answerBlocksField]: [listBlock],
+                    [enableInputField]: true,
+                    [enableWriteField]: true,
+                    ...(matchedPassageDiscourse ? { [discourseField]: matchedPassageDiscourse.id, [enableDiscourseField]: true } : {})
+                } as Partial<BlueprintItem>);
+            } else if (next === 'biography_to_profile') {
+                const discourseField = optionB ? 'discourseIdB' : 'discourseId';
+                const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
+                const matchedBioDiscourse = matchingDiscourses.find((d: Discourse) => /தன்விவர|வாழ்க்கை|bio/i.test(d.name));
+                const defaultRows = ['பெயர்', 'பிறப்பு', 'பெற்றோர்', 'கல்வி', 'பணி', 'விருது', 'இறப்பு'].map(label => [label, '']);
+                const tableBlock = {
+                    id: Math.random().toString(36).slice(2, 11),
+                    type: 'table' as const,
+                    tableRows: defaultRows,
+                    rowMarks: defaultRows.map(() => ''),
+                    bordered: true,
+                    columnWidths: [35, 65]
+                };
+                onUpdateItem(item.id, {
+                    ...(Number(marks) <= 4 ? { [formatField]: crs1Format } : {}),
+                    [contentField]: { type: 'text' },
+                    [modeField]: 'biography_to_profile',
+                    [textField]: qText || '',
+                    [promptField]: qPrompt || '',
+                    [answerPromptField]: 'தன்விவரப் பட்டியல்',
+                    [answerModeField]: 'table',
+                    [answerBlocksField]: [tableBlock],
+                    [enableInputField]: true,
+                    [enableWriteField]: true,
+                    ...(matchedBioDiscourse ? { [discourseField]: matchedBioDiscourse.id, [enableDiscourseField]: true } : {})
+                } as Partial<BlueprintItem>);
             } else {
-                const nextContent = { type: 'profile_table' as const, profileTable: { prompt: '', rows: [{ id: Math.random().toString(36).slice(2, 11), label: '', value: '' }, { id: Math.random().toString(36).slice(2, 11), label: '', value: '' }], bordered: true } };
-                const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
-                onUpdateItem(item.id, { [contentField]: nextContent, [textField]: qPrompt || '', [answerModeField]: 'paragraph' });
+                const nextContent = {
+                    type: 'profile_table' as const,
+                    profileTable: {
+                        prompt: 'கீழ்வரும் தன்விவரப்பட்டியலை வாழ்க்கைக் குறிப்பாக மாற்றி எழுதுக.',
+                        rows: ['பெயர்', 'பிறப்பு', 'பெற்றோர்', 'கல்வி', 'பணி', 'விருது', 'இறப்பு'].map(label => ({
+                            id: Math.random().toString(36).slice(2, 11),
+                            label,
+                            value: ''
+                        })),
+                        bordered: true
+                    }
+                };
+                const discourseField = optionB ? 'discourseIdB' : 'discourseId';
+                const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
+                const matchedProfileDiscourse = matchingDiscourses.find((d: Discourse) => /தன்விவர|வாழ்க்கை|bio/i.test(d.name));
+                onUpdateItem(item.id, {
+                    ...(Number(marks) <= 4 ? { [formatField]: crs1Format } : {}),
+                    [contentField]: nextContent,
+                    [modeField]: 'profile_table',
+                    [textField]: qPrompt || '',
+                    [answerPromptField]: '',
+                    [answerTextField]: '',
+                    [answerModeField]: 'paragraph',
+                    [answerBlocksField]: undefined,
+                    [enableInputField]: true,
+                    [enableWriteField]: true,
+                    ...(matchedProfileDiscourse ? { [discourseField]: matchedProfileDiscourse.id, [enableDiscourseField]: true } : {})
+                } as Partial<BlueprintItem>);
             }
         };
 
         const sr1Mode: 'single' | 'multi' =
-            (optionB ? item.mobileQuestionModeB : item.mobileQuestionMode) === 'choose_statements' ||
+            activeQuestionMode === 'choose_statements' ||
             currentContentObj.multipleChoice?.selectionMode === 'multiple'
                 ? 'multi'
                 : 'single';
+        const sr2Mode: 'match_pairs' | 'choose_statements' =
+            activeQuestionMode === 'choose_statements' && currentContentObj.type !== 'match_pairs'
+                ? 'choose_statements'
+                : 'match_pairs';
         return (
             <>
             <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2 mb-2">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
+                    <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                        <span>Level <span className="text-red-600">*</span></span>
+                        <select disabled={optionB && item.hasInternalChoice} value={optionB ? (item.knowledgeLevelB || item.knowledgeLevel) : item.knowledgeLevel} onChange={e => onUpdateItem(item.id, optionB ? { knowledgeLevelB: e.target.value } : { knowledgeLevel: e.target.value, ...(item.hasInternalChoice ? { knowledgeLevelB: e.target.value } : {}) })} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-200">
+                            {Object.values(KnowledgeLevel).map(lvl => <option key={lvl} value={lvl}>{lvl}</option>)}
+                        </select>
+                    </label>
                     <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                         <span>Cognitive <span className="text-red-600">*</span></span>
                         <select value={cognitive} onChange={e => onUpdateItem(item.id, optionB ? 'cognitiveProcessB' : 'cognitiveProcess', e.target.value)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
@@ -611,7 +808,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                     </label>
                     <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                         <span>Time (நிமி.) <span className="text-red-600">*</span></span>
-                        <input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" readOnly={optionB && item.hasInternalChoice} title={optionB && item.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} onChange={e => onUpdateItem(item.id, optionB ? 'timeB' : 'time', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)} className="w-full border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal read-only:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+                        <input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" disabled={optionB && item.hasInternalChoice} title={optionB && item.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} onChange={e => { const val = e.target.value ? Math.max(1, Number(e.target.value)) : undefined; onUpdateItem(item.id, optionB ? { timeB: val } : { time: val, ...(item.hasInternalChoice ? { timeB: val } : {}) }); }} className="w-full border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-200" />
                     </label>
                     <div className="hidden" aria-hidden="true">
                         <span>Mark 🔒</span>
@@ -621,7 +818,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                 <div className="grid grid-cols-2 gap-2">
                     <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                         <span>Type <span className="text-red-600">*</span></span>
-                        <select value={format} onChange={e => handleFormatChange(e.target.value, optionB)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
+                        <select disabled={optionB && item.hasInternalChoice} value={format} onChange={e => handleFormatChange(e.target.value, optionB)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-200">
                             {formatOptions.map((entry: any) => {
                                 const code = String(entry.code || '').toUpperCase();
                                 const name = String(entry.name || '').trim();
@@ -653,33 +850,60 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 }}
                                 className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200"
                             >
-                                <option value="single">சிங்கிள் ஆப்ஷன் (ஒரு சரியான தேர்வு)</option>
+                                <option value="single">சரியான விடையைத் தேர்வு செய்க</option>
                                 <option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option>
                             </select>
                         </label>
                     )}
-                    {isMatchingFormat(optionB) && (
+                    {isMatchingFormat(optionB) && !isTwoMark && (
                         <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                             <span>வினா வடிவம் <span className="text-red-600">*</span></span>
                             <select
-                                value="match_pairs"
-                                onChange={() => {
-                                    const mp = currentContentObj.matchPairs || { prompt: readPlainText(optionB ? item.questionTextB : item.questionText), leftTitle: '', rightTitle: '', leftItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), rightItems: Array.from({ length: 2 }, () => ({ id: Math.random().toString(36).slice(2, 11), text: '' })), answerMappings: [] };
-                                    handleStructuredQuestionChange({ type: 'match_pairs', matchPairs: mp }, optionB);
+                                value={sr2Mode}
+                                onChange={e => {
+                                    const next = e.target.value as 'choose_statements' | 'match_pairs';
+                                    if (next === 'match_pairs') {
+                                        const mp = getMatch(item, optionB);
+                                        handleStructuredQuestionChange({ type: 'match_pairs', matchPairs: { ...mp, prompt: readPlainText(mp.prompt || '').trim() || 'இணைத்து எழுதுக.' } }, optionB);
+                                    } else {
+                                        const baseMc = getMC(item, optionB);
+                                        handleStructuredQuestionChange({ type: 'multiple_choice', multipleChoice: { ...baseMc, selectionMode: 'multiple', optionsPerLine: 1 } }, optionB);
+                                    }
                                 }}
                                 className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200"
                             >
+                                <option value="choose_statements">சரியான கூற்று</option>
                                 <option value="match_pairs">பொருத்துக (Matching)</option>
                             </select>
                         </label>
                     )}
-                    {!isChoiceFormat(optionB) && !isMatchingFormat(optionB) && (
+                    {((!isChoiceFormat(optionB) && !isMatchingFormat(optionB)) || (isMatchingFormat(optionB) && isTwoMark)) && (
                         <label className="min-w-0 flex flex-col gap-0.5 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
                             <span>வினா வடிவம் <span className="text-red-600">*</span></span>
-                            <select value={Number(marks) >= 5 ? 'text' : currentLayout} onChange={e => chooseQuestionLayout(e.target.value as 'text' | 'word_sun' | 'profile_table')} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
-                                <option value="text">சாதாரண வினா</option>
-                                {Number(marks) < 5 && <option value="word_sun">சொற்சூரியன்</option>}
-                                {Number(marks) < 5 && <option value="profile_table">தன்விவர அட்டவணை</option>}
+                            <select value={currentLayout} onChange={e => chooseQuestionLayout(e.target.value as any)} className="w-full min-w-0 border border-slate-200 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-800 normal-case tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-200">
+                                {isOneMark ? (
+                                    <>
+                                        <option value="fill_blank">கோடிட்ட இடம்</option>
+                                        <option value="text">சாதாரண வினா</option>
+                                    </>
+                                ) : isTwoMark ? (
+                                    <>
+                                        <option value="text">சாதாரண வினா</option>
+                                        <option value="fill_blank">விடுபட்டதை நிரப்புக</option>
+                                        <option value="choose_statements">சரியான கூற்றுகள்</option>
+                                        <option value="match_pairs">பொருத்துக</option>
+                                        <option value="word_sun">சொற்சூரியன்</option>
+                                        <option value="short_note">சிறுகுறிப்பு</option>
+                                    </>
+                                ) : (
+                                    <>
+                                        <option value="text">சாதாரண வினா</option>
+                                        {isFiveMarkCRL1 && <option value="passage_qa">பத்தி வாசித்து வினா விடை</option>}
+                                        {allowStructuredLayouts && <option value="word_sun">சொற்சூரியன்</option>}
+                                        {isTamilBT && allowStructuredLayouts && <option value="profile_table">தன்விவர அட்டவணை</option>}
+                                        {allowStructuredLayouts && <option value="biography_to_profile">வாழ்க்கைக் குறிப்பு</option>}
+                                    </>
+                                )}
                             </select>
                         </label>
                     )}
@@ -725,7 +949,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         if (mode === 'table') {
             const rows: string[][] = block?.tableRows || [['', ''], ['', '']];
             const columns = Math.max(1, ...rows.map(row => row.length));
-            const table = `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row, ri) => `<tr>${Array.from({ length: columns }, (_, ci) => `<td style="${block.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:${block.columnWidths?.[ci] || Math.floor(100 / columns)}%;padding:4px">${escapeModeHtml(row[ci] || '').replace(/\n/g, '<br/>')}</td>`).join('')}<td class="english-font rubric-mark" style="${block.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${escapeModeHtml(markText(block.rowMarks?.[ri]))}</td></tr>`).join('')}</tbody></table>`;
+            const table = `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row, ri) => `<tr>${Array.from({ length: columns }, (_, ci) => `${ci === 1 && columns === 2 ? `<td style="${block.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:14px;text-align:center;font-weight:bold;padding:4px 2px;">:</td>` : ''}<td style="${block.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:${block.columnWidths?.[ci] || Math.floor(100 / columns)}%;padding:4px">${escapeModeHtml(row[ci] || '').replace(/\n/g, '<br/>')}</td>`).join('')}<td class="english-font rubric-mark" style="${block.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${escapeModeHtml(markText(block.rowMarks?.[ri]))}</td></tr>`).join('')}</tbody></table>`;
             return `${prompt ? `<p>${prompt}</p>` : ''}${table}`;
         }
         if (mode === 'list') {
@@ -749,7 +973,8 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         }
         if (mode === 'split_list') {
             const getMarker = (index: number) => ['அ', 'ஆ', 'இ', 'ஈ', 'உ', 'ஊ', 'எ', 'ஏ', 'ஐ', 'ஒ', 'ஓ', 'ஔ'][index] || String(index + 1);
-            const rows = (block?.items || []).map((entry: any, index: number) => `<tr><td style="padding:3px;white-space:nowrap">${getMarker(index)})</td><td style="padding:3px">${escapeModeHtml(entry.left)}</td><td style="padding:3px">${escapeModeHtml(entry.right)}</td><td class="english-font rubric-mark" style="padding:3px;text-align:right;white-space:nowrap;font-weight:bold;">${escapeModeHtml(markText(entry.marks))}</td></tr>`).join('');
+            const sep = String(block?.splitSeparator || '');
+            const rows = (block?.items || []).map((entry: any, index: number) => `<tr><td style="padding:3px;white-space:nowrap">${getMarker(index)})</td><td style="padding:3px">${escapeModeHtml(entry.left)}</td>${sep ? `<td style="padding:3px;text-align:center;white-space:nowrap;font-weight:bold;">${escapeModeHtml(sep)}</td>` : ''}<td style="padding:3px">${escapeModeHtml(entry.right)}</td><td class="english-font rubric-mark" style="padding:3px;text-align:right;white-space:nowrap;font-weight:bold;">${escapeModeHtml(markText(entry.marks))}</td></tr>`).join('');
             return `${prompt ? `<p>${prompt}</p>` : ''}<table style="width:100%;border-collapse:collapse"><tbody>${rows}</tbody></table>`;
         }
         if (mode === 'paragraph') {
@@ -1141,7 +1366,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                 </div>
                                 <div className="space-y-3">
                                     {renderTeacherQuestionMetadata(false)}
-                                    {isChoiceFormat(false) || isMatchingFormat(false) ? (
+                                    {isChoiceFormat(false) || isMatchingFormat(false) || ['word_sun', 'profile_table', 'passage_qa'].includes(item.questionContent?.type || '') ? (
                                         <StructuredQuestionEditor item={item} contentValue={item.questionContent || formatQuestionContent(item.itemFormat, false).questionContent as any} lockType onChange={content => handleStructuredQuestionChange(content, false)} />
                                     ) : (
                                         <>
@@ -1235,7 +1460,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
                                     </div>
                                     <div className="space-y-3">
                                         {renderTeacherQuestionMetadata(true)}
-                                        {isChoiceFormat(true) || isMatchingFormat(true) ? <StructuredQuestionEditor item={item} contentValue={item.questionContentB || formatQuestionContent(item.itemFormatB || item.itemFormat, true).questionContentB as any} lockType onChange={content => handleStructuredQuestionChange(content, true)} /> : renderMobileModeEditor(true)}
+                                        {isChoiceFormat(true) || isMatchingFormat(true) || ['word_sun', 'profile_table', 'passage_qa'].includes(item.questionContentB?.type || '') ? <StructuredQuestionEditor item={item} contentValue={item.questionContentB || formatQuestionContent(item.itemFormatB || item.itemFormat, true).questionContentB as any} lockType onChange={content => handleStructuredQuestionChange(content, true)} /> : renderMobileModeEditor(true)}
                                     </div>
                                 </div>
                             )}
@@ -1460,7 +1685,7 @@ const QuestionModeTable: React.FC<{ block: any; onChange: (block: any) => void }
     return (
         <div className="space-y-1.5 rounded-xl border border-slate-200 p-2.5">
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={block.bordered !== false} onChange={e => onChange({ ...block, bordered: e.target.checked })} /> எல்லை கோடுகளைக் காட்டு</label>
-            <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse"><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} className={block.bordered === false ? 'border-0 p-1' : 'border border-slate-300 p-1'} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><AutoGrowTextarea rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => updateCell(ri, ci, e.target.value)} className="w-full resize-none overflow-hidden rounded border border-slate-200 bg-white px-2 py-1 text-sm leading-snug outline-none focus:border-blue-400" /></td>)}<td className="w-[82px] p-1"><input value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={e => { const next = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); next[ri] = normalizeHalfMarkInput(e.target.value); onChange({ ...block, rowMarks: next }); }} className="w-full rounded border border-slate-200 px-1.5 py-1 text-center text-xs" /></td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-fixed border-collapse"><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <React.Fragment key={ci}>{ci === 1 && columns === 2 && <td className={`${block.bordered === false ? 'border-0' : 'border border-slate-300'} w-4 px-0.5 text-center font-bold text-slate-700 select-none`}>:</td>}<td className={block.bordered === false ? 'border-0 p-1' : 'border border-slate-300 p-1'} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><AutoGrowTextarea rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => updateCell(ri, ci, e.target.value)} className="w-full resize-none overflow-hidden rounded border border-slate-200 bg-white px-2 py-1 text-sm leading-snug outline-none focus:border-blue-400" /></td></React.Fragment>)}<td className="w-[82px] p-1"><input value={rowMarks[ri] ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${ri + 1} மதிப்பெண்`} onChange={e => { const next = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); next[ri] = normalizeHalfMarkInput(e.target.value); onChange({ ...block, rowMarks: next }); }} className="w-full rounded border border-slate-200 px-1.5 py-1 text-center text-xs" /></td></tr>)}</tbody></table></div>
             <div className="grid grid-cols-2 gap-2">{Array.from({ length: columns }, (_, ci) => <label key={ci} className="text-[10px] text-slate-500">காலம் {ci + 1} (%)<input type="number" min={5} max={95} value={widths[ci] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, index) => widths[index] || Math.floor(100 / columns)); next[ci] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onChange({ ...block, columnWidths: next }); }} className="mt-0.5 w-full rounded border border-slate-200 px-2 py-1 text-xs" /></label>)}</div>
             <div className="flex flex-wrap gap-1.5"><button type="button" onClick={() => onChange({ ...block, tableRows: [...normalizedRows, Array.from({ length: columns }, () => '')], rowMarks: [...rowMarks, ''] })} className="rounded-md border px-2 py-1 text-xs font-semibold">+ வரிசை</button><button type="button" onClick={() => { onChange({ ...block, tableRows: normalizedRows.map(row => [...row, '']), columnWidths: [...widths, Math.floor(100 / (columns + 1))] }); }} className="rounded-md border px-2 py-1 text-xs font-semibold">+ நெடுவரிசை</button><button type="button" disabled={normalizedRows.length <= 1} onClick={() => onChange({ ...block, tableRows: normalizedRows.slice(0, -1), rowMarks: rowMarks.slice(0, -1) })} className="rounded-md border px-2 py-1 text-xs font-semibold disabled:opacity-50">கடைசி வரிசை</button></div>
         </div>
@@ -1480,11 +1705,15 @@ const QuestionModeList: React.FC<{ block: any; onChange: (block: any) => void }>
 
 const QuestionModeSplitList: React.FC<{ block: any; onChange: (block: any) => void }> = ({ block, onChange }) => {
     const items = block.items || [{ id: Math.random().toString(36).slice(2), left: '', right: '', marks: '' }];
+    const splitSep = String(block.splitSeparator || '');
     return (
         <div className="space-y-2 rounded-xl border border-slate-200 p-3">
-            <label className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">லிஸ்ட் வகை<select value={block.listStyle || 'ta'} onChange={e => onChange({ ...block, listStyle: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">இடைக் குறியீடு<select value={splitSep} onChange={e => onChange({ ...block, splitSeparator: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value="">None</option><option value=":">:</option><option value="-">-</option><option value="=">=</option><option value="→">→</option></select></label>
+            </div>
             <div className="grid grid-cols-[1fr_1fr_110px] gap-2 text-[10px] font-bold text-slate-500"><span>ஸ்பிளிட் லிஸ்ட்</span><span></span><span>ஒவ்வொரு வரிக்கும் மதிப்பெண்</span></div>
-            {items.map((entry: any, index: number) => <div key={entry.id || index} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_110px_auto] items-center gap-2"><span className="text-xs font-bold text-slate-500">{index + 1}.</span><AutoGrowTextarea rows={1} value={entry.left || ''} placeholder="இடது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, left: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><AutoGrowTextarea rows={1} value={entry.right || ''} placeholder="வலது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, right: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${index + 1} மதிப்பெண்`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="ஸ்பிளிட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
+            {items.map((entry: any, index: number) => <div key={entry.id || index} className={`grid ${splitSep ? 'grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)_110px_auto]' : 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_110px_auto]'} items-center gap-2`}><span className="text-xs font-bold text-slate-500">{index + 1}.</span><AutoGrowTextarea rows={1} value={entry.left || ''} placeholder="இடது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, left: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" />{splitSep && <span className="px-1 text-center text-sm font-bold text-slate-600 select-none" aria-hidden="true">{splitSep}</span>}<AutoGrowTextarea rows={1} value={entry.right || ''} placeholder="வலது உரை" onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, right: e.target.value } : value) })} className="min-w-0 resize-none overflow-hidden rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm leading-snug" /><input value={entry.marks ?? ''} placeholder="மதிப்பெண்" aria-label={`வரிசை ${index + 1} மதிப்பெண்`} onChange={e => onChange({ ...block, items: items.map((value: any, i: number) => i === index ? { ...value, marks: normalizeHalfMarkInput(e.target.value) } : value) })} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" /><button type="button" disabled={items.length <= 1} aria-label="ஸ்பிளிட் உருப்படியை நீக்கு" onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })} className="rounded p-1 text-slate-500 disabled:opacity-40"><Trash2 size={14}/></button></div>)}
             <button type="button" onClick={() => onChange({ ...block, items: [...items, { id: Math.random().toString(36).slice(2), left: '', right: '', marks: '' }] })} className="rounded-md border px-2.5 py-1.5 text-xs font-semibold">+ ஸ்பிளிட் லிஸ்ட் உருப்படி சேர்</button>
         </div>
     );

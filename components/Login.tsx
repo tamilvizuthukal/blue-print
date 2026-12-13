@@ -73,47 +73,63 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
                 </div>
 
                 {error && (
-                    <div className="bg-red-50 border-l-4 border-red-500 text-red-700 p-3 mb-6 rounded-xl text-xs sm:text-sm font-semibold">
+                    <div id="login-error" role="alert" className="bg-red-50 border-l-4 border-red-500 text-red-700 p-3 mb-6 rounded-xl text-xs sm:text-sm font-semibold">
                         {error}
                     </div>
                 )}
 
-                <form onSubmit={handleLogin} className="space-y-4 sm:space-y-6">
+                <form onSubmit={handleLogin} className="space-y-4 sm:space-y-6" autoComplete="on">
                     <div>
-                        <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5">Username</label>
+                        <label htmlFor="login-username" className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5">Username</label>
                         <div className="relative">
                             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                                 <UserCircle size={18} />
                             </div>
                             <input
+                                id="login-username"
+                                name="username"
                                 type="text"
+                                autoComplete="username"
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellCheck={false}
                                 placeholder="Enter username"
                                 className="block w-full pl-10 pr-3 py-2.5 sm:py-3 rounded-xl border-gray-200 border bg-gray-50/50 focus:bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 transition-all outline-none text-sm"
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
+                                aria-invalid={error ? true : undefined}
+                                aria-describedby={error ? "login-error" : undefined}
                             />
                         </div>
                     </div>
 
                     <div>
-                        <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5">Password</label>
+                        <label htmlFor="login-password" className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5">Password</label>
                         <div className="relative">
                             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                                 <Lock size={18} />
                             </div>
                             <input
+                                id="login-password"
+                                name="password"
                                 type={showPassword ? "text" : "password"}
+                                autoComplete="current-password"
                                 placeholder="Enter password"
                                 className="block w-full pl-10 pr-12 py-2.5 sm:py-3 rounded-xl border-gray-200 border bg-gray-50/50 focus:bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 transition-all outline-none text-sm"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
+                                aria-invalid={error ? true : undefined}
+                                aria-describedby={error ? "login-error" : undefined}
                             />
                             <button
                                 type="button"
-                                className="absolute inset-y-0 right-0 pr-4 flex items-center text-gray-400 hover:text-blue-600 focus:outline-none transition-colors touch-manipulation"
+                                className="absolute inset-y-0 right-0 pr-4 flex items-center text-gray-400 hover:text-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 rounded-lg transition-colors touch-manipulation"
                                 onClick={() => setShowPassword(!showPassword)}
+                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                aria-pressed={showPassword}
+                                title={showPassword ? "Hide password" : "Show password"}
                             >
-                                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                                {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                             </button>
                         </div>
                     </div>

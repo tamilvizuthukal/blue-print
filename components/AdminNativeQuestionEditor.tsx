@@ -8,10 +8,11 @@ import {
 import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import {
   Blueprint, BlueprintItem, CognitiveProcess, Curriculum,
-  Discourse, ItemFormat, QuestionPaperType, StructuredQuestionContent
+  Discourse, ItemFormat, KnowledgeLevel, QuestionPaperType, StructuredQuestionContent
 } from '../types';
 import { reviewQuestionWithGemini, QuestionReviewSuggestion } from '../services/db';
-import { applyLocalAutoDetection, executeQpAutoFill, parseQuestionOptionsFromText, stripHtmlPlain } from '../utils/qpAutoFill';
+import { applyLocalAutoDetection, buildWordSunAnswerPatch, distributeAutoMarks, executeQpAutoFill, parseQuestionOptionsFromText, stripHtmlPlain } from '../utils/qpAutoFill';
+import { matchLabelText } from '../questionPaper/matchLabels';
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
 import { QuestionPreviewModal } from './QuestionPreviewModal';
@@ -22,6 +23,7 @@ import {
   TableContextMenu, TableInsertModal, TablePropertiesModal, uploadQuestionImage
 } from './QuestionRichTableTools';
 import './TeacherMobileApp.css';
+import { scheduleTextareaFit, scheduleAllTextareasFit } from '../utils/textareaAutoFit';
 
 type SpellTarget = 'question' | 'answer';
 let lastRichEditorSelection: { element: HTMLDivElement; range: Range; target?: SpellTarget } | null = null;
@@ -60,10 +62,7 @@ type ListStyle = 'ta' | '1' | 'a' | 'i' | 'bullet' | 'none';
 
 const idOf = () => globalThis.crypto?.randomUUID?.() || `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const fitTextareaToContent = (textarea: HTMLTextAreaElement) => {
-  textarea.style.height = 'auto';
-  const style = window.getComputedStyle(textarea);
-  const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
-  textarea.style.height = `${textarea.scrollHeight + borders}px`;
+  scheduleTextareaFit(textarea);
 };
 const htmlEscape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const stripHtml = (value?: string) => (value || '').replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').trim();
@@ -160,7 +159,8 @@ function getMatch(item: BlueprintItem, optionB = false): MatchData {
   const leftItems = m?.leftItems?.length ? m.leftItems : [1, 2].map(i => ({ id: `${item.id}-${optionB ? 'b' : 'a'}-match-left-${i}`, text: '' }));
   const rightItems = m?.rightItems?.length ? m.rightItems : [1, 2].map(i => ({ id: `${item.id}-${optionB ? 'b' : 'a'}-match-right-${i}`, text: '' }));
   return {
-    prompt: m?.prompt || (optionB ? item.questionTextB : item.questionText) || '', leftTitle: m?.leftTitle || '', rightTitle: m?.rightTitle || '',
+    prompt: m?.prompt || (optionB ? item.questionTextB : item.questionText) || 'இணைத்து எழுதுக.', leftTitle: m?.leftTitle || '', rightTitle: m?.rightTitle || '',
+    leftLabelStyle: m?.leftLabelStyle || '1', rightLabelStyle: m?.rightLabelStyle || 'ta',
     leftItems, rightItems, answerMappings: m?.answerMappings || []
   };
 }
@@ -173,6 +173,7 @@ function structuredQuestionText(content?: StructuredQuestionContent): string {
   if (content.type === 'match_pairs') return [content.matchPairs?.prompt, ...(content.matchPairs?.leftItems || []).map(row => row.text), ...(content.matchPairs?.rightItems || []).map(row => row.text)].filter(Boolean).join('\n');
   if (content.type === 'profile_table') return [content.profileTable?.prompt, ...(content.profileTable?.rows || []).map(row => `${row.label}: ${row.value}`)].filter(Boolean).join('\n');
   if (content.type === 'word_sun') return [content.wordSun?.prompt, content.wordSun?.centerText, ...(content.wordSun?.nodes || []).map(node => node.isBlank ? '____________' : node.text)].filter(Boolean).join('\n');
+  if (content.type === 'passage_qa') return [content.passageQA?.prompt, content.passageQA?.passage, ...(content.passageQA?.questions || []).map(q => `${q.qNo} ${q.text} (${q.marks})`)].filter(Boolean).join('\n');
   return '';
 }
 
@@ -211,7 +212,7 @@ function blockHTML(block: any, mode: ContentMode): string {
     const rows = (block?.tableRows || [['']]) as string[][];
     const widths = block?.columnWidths || [];
     const columns = Math.max(1, ...rows.map(row => row.length));
-    return `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row, ri) => `<tr>${Array.from({ length: columns }, (_, ci) => `<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:${widths[ci] || Math.floor(100 / columns)}%;padding:4px">${htmlEscape(row[ci] || '').replace(/\n/g, '<br/>')}</td>`).join('')}<td class="english-font rubric-mark" style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(block?.rowMarks?.[ri]))}</td></tr>`).join('')}</tbody></table>`;
+    return `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row, ri) => `<tr>${Array.from({ length: columns }, (_, ci) => `${ci === 1 && columns === 2 ? `<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:14px;text-align:center;font-weight:bold;padding:4px 2px;">:</td>` : ''}<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:${widths[ci] || Math.floor(100 / columns)}%;padding:4px">${htmlEscape(row[ci] || '').replace(/\n/g, '<br/>')}</td>`).join('')}<td class="english-font rubric-mark" style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(block?.rowMarks?.[ri]))}</td></tr>`).join('')}</tbody></table>`;
   }
   if (mode === 'list') {
     const style: ListStyle = block?.listStyle || 'ta';
@@ -225,7 +226,8 @@ function blockHTML(block: any, mode: ContentMode): string {
   }
   if (mode === 'split_list') {
     const style: ListStyle = block?.listStyle || 'ta';
-    return `<table style="width:100%;border-collapse:collapse"><tbody>${(block?.items || []).map((item: any, index: number) => `<tr><td style="padding:3px;white-space:nowrap">${listMarker(style, index)}</td><td style="padding:3px">${htmlEscape(item.left || '')}</td><td style="padding:3px">${htmlEscape(item.right || '')}</td><td class="english-font rubric-mark" style="padding:3px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(item.marks))}</td></tr>`).join('')}</tbody></table>`;
+    const sep = String(block?.splitSeparator || '');
+    return `<table style="width:100%;border-collapse:collapse"><tbody>${(block?.items || []).map((item: any, index: number) => `<tr><td style="padding:3px;white-space:nowrap">${listMarker(style, index)}</td><td style="padding:3px">${htmlEscape(item.left || '')}</td>${sep ? `<td style="padding:3px;text-align:center;white-space:nowrap;font-weight:bold;">${htmlEscape(sep)}</td>` : ''}<td style="padding:3px">${htmlEscape(item.right || '')}</td><td class="english-font rubric-mark" style="padding:3px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(item.marks))}</td></tr>`).join('')}</tbody></table>`;
   }
   const body = block?.content || '';
   const m = markSpan(block?.marks);
@@ -276,7 +278,7 @@ function AnswerTableEditor({ rows: sourceRows, rowMarks = [], disabled = false, 
   const columns = Math.max(2, ...rows.map(row => row.length));
   const normalizedRows = rows.map(row => Array.from({ length: columns }, (_, i) => row[i] || ''));
   const updateCell = (r: number, c: number, value: string) => onChange(normalizedRows.map((row, ri) => row.map((cell, ci) => ri === r && ci === c ? value : cell)));
-  return <div className="tm-answer-table-editor"><label className="tm-table-border-toggle"><input type="checkbox" disabled={disabled} checked={bordered} onChange={e => onBorderChange?.(e.target.checked)}/> எல்லை கோடுகளைக் காட்டு</label><div className={`tm-table-scroll ${bordered ? 'has-borders' : 'no-borders'}`}><table><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci} style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea disabled={disabled} rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => { fitTextareaToContent(e.target); updateCell(ri, ci, e.target.value); }}/></td>)}<td className="tm-table-score-cell"><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:table:${ri}`)} value={rowMarks[ri] ?? ''} placeholder="Mark" aria-label={`வரிசை ${ri + 1} Mark`} onChange={mark => { const marks = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); marks[ri] = mark; onRowMarksChange?.(marks); }}/></td></tr>)}</tbody></table></div><div className="tm-column-widths">{Array.from({ length: columns }, (_, i) => <label key={i}><span>காலம் {i + 1} (%)</span><input disabled={disabled} type="number" min={5} max={95} value={widths[i] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, j) => widths[j] || Math.floor(100 / columns)); next[i] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onWidthChange?.(next); }}/></label>)}</div><div className="tm-table-actions"><button disabled={disabled} onClick={() => onChange([...normalizedRows, Array.from({ length: columns }, () => '')])}><Plus size={14}/> வரிசை</button><button disabled={disabled} onClick={() => { onChange(normalizedRows.map(row => [...row, ''])); onWidthChange?.([...widths, Math.floor(100 / (columns + 1))]); }}><Plus size={14}/> நெடுவரிசை</button><button disabled={disabled} onClick={() => onChange(normalizedRows.length > 1 ? normalizedRows.slice(0, -1) : normalizedRows)}><Trash2 size={14}/> கடைசி வரிசை</button></div></div>;
+  return <div className="tm-answer-table-editor"><label className="tm-table-border-toggle"><input type="checkbox" disabled={disabled} checked={bordered} onChange={e => onBorderChange?.(e.target.checked)}/> எல்லை கோடுகளைக் காட்டு</label><div className={`tm-table-scroll ${bordered ? 'has-borders' : 'no-borders'}`}><table><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <React.Fragment key={ci}>{ci === 1 && columns === 2 && <td className="tm-table-colon-cell" style={{ width: '16px', textAlign: 'center', fontWeight: 700, padding: '2px', userSelect: 'none' }}>:</td>}<td style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea disabled={disabled} rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => { fitTextareaToContent(e.target); updateCell(ri, ci, e.target.value); }}/></td></React.Fragment>)}<td className="tm-table-score-cell"><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:table:${ri}`)} value={rowMarks[ri] ?? ''} placeholder="Mark" aria-label={`வரிசை ${ri + 1} Mark`} onChange={mark => { const marks = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); marks[ri] = mark; onRowMarksChange?.(marks); }}/></td></tr>)}</tbody></table></div><div className="tm-column-widths">{Array.from({ length: columns }, (_, i) => <label key={i}><span>காலம் {i + 1} (%)</span><input disabled={disabled} type="number" min={5} max={95} value={widths[i] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, j) => widths[j] || Math.floor(100 / columns)); next[i] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onWidthChange?.(next); }}/></label>)}</div><div className="tm-table-actions"><button disabled={disabled} onClick={() => onChange([...normalizedRows, Array.from({ length: columns }, () => '')])}><Plus size={14}/> வரிசை</button><button disabled={disabled} onClick={() => { onChange(normalizedRows.map(row => [...row, ''])); onWidthChange?.([...widths, Math.floor(100 / (columns + 1))]); }}><Plus size={14}/> நெடுவரிசை</button><button disabled={disabled} onClick={() => onChange(normalizedRows.length > 1 ? normalizedRows.slice(0, -1) : normalizedRows)}><Trash2 size={14}/> கடைசி வரிசை</button></div></div>;
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
@@ -606,7 +608,7 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
   </div>;
 }
 
-function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextChange, pasteTarget, onCheck, checkBusy, onCopy, onPaste, missingMarkKeys, keyPrefix = 'a', compactSingleLine = false }: { mode: ContentMode; block: any; disabled?: boolean; onChange: (block: any) => void; value?: string; onTextChange?: (value: string) => void; pasteTarget?: SpellTarget; onCheck?: () => void; checkBusy?: boolean; onCopy?: () => void; onPaste?: () => void; missingMarkKeys?: Set<string>; keyPrefix?: string; compactSingleLine?: boolean }) {
+function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextChange, pasteTarget, onCheck, checkBusy, onCopy, onPaste, missingMarkKeys, keyPrefix = 'a', compactSingleLine = false, hideListStyle = false }: { mode: ContentMode; block: any; disabled?: boolean; onChange: (block: any) => void; value?: string; onTextChange?: (value: string) => void; pasteTarget?: SpellTarget; onCheck?: () => void; checkBusy?: boolean; onCopy?: () => void; onPaste?: () => void; missingMarkKeys?: Set<string>; keyPrefix?: string; compactSingleLine?: boolean; hideListStyle?: boolean }) {
   const items = block?.items || [];
   const listStyle = (block?.listStyle || 'ta') as ListStyle;
   const listStyleControl = <label className="tm-list-style-control"><span>லிஸ்ட் வகை</span><select value={listStyle} disabled={disabled} onChange={event => onChange({ ...block, listStyle: event.target.value as ListStyle })}><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>;
@@ -621,7 +623,7 @@ function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextC
     return <AnswerTableEditor rows={rows} rowMarks={block?.rowMarks || rows.map(() => '')} disabled={disabled} bordered={block?.bordered ?? true} widths={block?.columnWidths || []} missingMarkKeys={missingMarkKeys} keyPrefix={keyPrefix} onChange={tableRows => onChange({ ...block, tableRows, rowMarks: Array.from({ length: tableRows.length }, (_, index) => block?.rowMarks?.[index] ?? ''), bordered: block?.bordered ?? true, columnWidths: block?.columnWidths || [] })} onRowMarksChange={rowMarks => onChange({ ...block, tableRows: rows, rowMarks })} onBorderChange={bordered => onChange({ ...block, tableRows: rows, bordered })} onWidthChange={columnWidths => onChange({ ...block, tableRows: rows, columnWidths })}/>;
   }
   if (mode === 'list') return <div className="tm-structured-list">
-    {listStyleControl}
+    {!hideListStyle && listStyleControl}
     {items.map((item: any, index: number) => <div className="tm-structured-item" key={item.id || index}>
       <span className="tm-option-letter" aria-hidden="true">{listMarker(listStyle, index)}</span>
       <textarea rows={1} className="tm-plain-list-input" value={item.text || ''} disabled={disabled} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, text: e.target.value } : entry) }); }}/>
@@ -630,12 +632,14 @@ function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextC
     </div>)}
     <button className="tm-add-item" disabled={disabled} onClick={() => onChange({ ...block, items: [...items, { id: idOf(), text: '', marks: '' }] })}><Plus size={15}/> லிஸ்ட் உருப்படி சேர்</button>
   </div>;
+  const splitSep = String(block?.splitSeparator || '');
+  const splitSeparatorControl = <label className="tm-list-style-control"><span>இடைக் குறியீடு</span><select value={splitSep} disabled={disabled} onChange={event => onChange({ ...block, splitSeparator: event.target.value })}><option value="">None</option><option value=":">:</option><option value="-">-</option><option value="=">=</option><option value="→">→</option></select></label>;
   return <div className="tm-structured-list">
-    {listStyleControl}
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>{listStyleControl}{splitSeparatorControl}</div>
     <div className="tm-split-list-heading"><span>ஸ்பிளிட் லிஸ்ட்</span><span>ஒவ்வொரு வரிக்கும் Mark</span></div>
     {items.map((item: any, index: number) => <div className="tm-split-entry" key={item.id || index}>
       <div className="tm-split-entry-heading"><span className="tm-option-letter" aria-hidden="true">{listMarker(listStyle, index)}</span><button className="tm-remove-item" aria-label="ஸ்பிளிட் லிஸ்ட் உருப்படியை நீக்கு" title="ஸ்பிளிட் லிஸ்ட் உருப்படியை நீக்கு" disabled={disabled || items.length <= 1} onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })}><Trash2 size={14}/></button></div>
-      <div className="tm-split-item"><textarea rows={1} className="tm-plain-list-input" value={item.left || ''} disabled={disabled} placeholder="இடது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, left: e.target.value } : entry) }); }}/><textarea rows={1} className="tm-plain-list-input" value={item.right || ''} disabled={disabled} placeholder="வலது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, right: e.target.value } : entry) }); }}/><MarkInput ariaLabel={`வரிசை ${index + 1} Mark`} disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:split:${index}`)} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></div>
+      <div className={`tm-split-item ${splitSep ? 'has-sep' : ''}`}><textarea rows={1} className="tm-plain-list-input" value={item.left || ''} disabled={disabled} placeholder="இடது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, left: e.target.value } : entry) }); }}/>{splitSep && <span className="tm-split-sep" aria-hidden="true">{splitSep}</span>}<textarea rows={1} className="tm-plain-list-input" value={item.right || ''} disabled={disabled} placeholder="வலது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, right: e.target.value } : entry) }); }}/><MarkInput ariaLabel={`வரிசை ${index + 1} Mark`} disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:split:${index}`)} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></div>
     </div>)}
     <button className="tm-add-item" disabled={disabled} onClick={() => onChange({ ...block, items: [...items, { id: idOf(), left: '', right: '', marks: '' }] })}><Plus size={15}/> ஸ்பிளிட் லிஸ்ட் உருப்படி சேர்</button>
   </div>;
@@ -680,7 +684,36 @@ function MatchEditor({ item, optionB = false, disabled = false, onChange, onCopy
       <div>{data.rightItems[i] && <textarea rows={1} disabled={disabled} value={data.rightItems[i].text} placeholder={`பொருத்தம் ${i + 1}`} onChange={e => patchRight(data.rightItems[i].id, e.target.value)}/>}</div>
     </div>)}
     <div className="tm-match-actions"><button disabled={disabled} onClick={() => onChange({ ...data, leftItems: [...data.leftItems, { id: idOf(), text: '' }] })}><Plus size={14}/> இடது உரை சேர்</button><button disabled={disabled} onClick={() => onChange({ ...data, rightItems: [...data.rightItems, { id: idOf(), text: '' }] })}><Plus size={14}/> வலது உரை சேர்</button></div>
-    <div className="tm-mapping-panel"><strong>விடை பொருத்தம்</strong><p>ஒவ்வொரு உரைக்கும் சரியான பொருத்தத்தைத் தேர்வு செய்யவும்.</p>{data.leftItems.map((left, index) => <label className="tm-mapping-row" key={left.id}><span>{index + 1}. {left.text || 'வினா உரை'}</span><select disabled={disabled} value={data.answerMappings.find(m => m.leftId === left.id)?.rightId || ''} onChange={e => onChange({ ...data, answerMappings: [...data.answerMappings.filter(m => m.leftId !== left.id), ...(e.target.value ? [{ leftId: left.id, rightId: e.target.value }] : [])] })}><option value="">பொருத்தம் தேர்வு செய்க</option>{data.rightItems.map((right, i) => <option key={right.id} value={right.id}>{formatLetter(i)}) {right.text || `பொருத்தம் ${i + 1}`}</option>)}</select></label>)}</div>
+    <div className="tm-mapping-panel">
+      <strong>விடை பொருத்தம்</strong>
+      <p>ஒவ்வொரு உரைக்கும் சரியான பொருத்தத்தைத் தேர்வு செய்யவும்.</p>
+      {(() => {
+        const unmappedCount = data.leftItems.filter(left => !data.answerMappings.find(m => m.leftId === left.id && data.rightItems.some(r => r.id === m.rightId))).length;
+        return unmappedCount > 0 ? (
+          <div style={{ marginBottom: '8px', padding: '6px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '11px', fontWeight: 700 }}>
+            ⚠️ {unmappedCount} வரிசைக்கு பொருத்தம் தேர்வு செய்யப்படவில்லை.
+          </div>
+        ) : null;
+      })()}
+      {data.leftItems.map((left, index) => {
+        const mappedRightId = data.answerMappings.find(m => m.leftId === left.id)?.rightId || '';
+        const isMissing = !mappedRightId || !data.rightItems.some(r => r.id === mappedRightId);
+        return (
+          <label className="tm-mapping-row" key={left.id}>
+            <span>{index + 1}. {left.text || 'வினா உரை'}</span>
+            <select
+              disabled={disabled}
+              value={mappedRightId}
+              style={isMissing ? { borderColor: '#ef4444', backgroundColor: '#fef2f2' } : undefined}
+              onChange={e => onChange({ ...data, answerMappings: [...data.answerMappings.filter(m => m.leftId !== left.id), ...(e.target.value ? [{ leftId: left.id, rightId: e.target.value }] : [])] })}
+            >
+              <option value="">பொருத்தம் தேர்வு செய்க</option>
+              {data.rightItems.map((right, i) => <option key={right.id} value={right.id}>{formatLetter(i)}) {right.text || `பொருத்தம் ${i + 1}`}</option>)}
+            </select>
+          </label>
+        );
+      })}
+    </div>
   </div>;
 }
 
@@ -754,8 +787,21 @@ function isItemComplete(item: BlueprintItem, discourses?: Discourse[], subject?:
       }
       return isNonEmpty(answer) || !!discourseId;
     }
-    const answerEntered = isNonEmpty(answer) || !!discourseId;
-    const titleOk = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) < 2 || !!discourseId || isNonEmpty(prompt);
+    const marks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
+    const isThreeToSix = marks >= 3 && marks <= 6;
+    const answerInputEnabled = !isThreeToSix || !!(optionB ? item.enableInputAnswerB : item.enableInputAnswer);
+    if (!answerInputEnabled) return true;
+    const answerBlocks = optionB ? item.answerBlocksB : item.answerBlocks;
+    const hasBlockAnswer = !!answerBlocks?.some((b: any) =>
+      isNonEmpty(b?.content) ||
+      !!b?.imageUrl ||
+      !!b?.items?.some((entry: any) => isNonEmpty(entry?.text) || isNonEmpty(entry?.left) || isNonEmpty(entry?.right)) ||
+      !!b?.tableRows?.some((row: any[]) => row.some(cell => isNonEmpty(cell)))
+    );
+    const answerEntered = isThreeToSix
+      ? (isNonEmpty(answer) || hasBlockAnswer)
+      : (isNonEmpty(answer) || hasBlockAnswer || !!discourseId);
+    const titleOk = marks < 2 || !!discourseId || isNonEmpty(prompt);
     return answerEntered && titleOk;
   };
 
@@ -891,8 +937,8 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
   const nextQuestion = activeIndex >= 0 && activeIndex < sortedItems.length - 1 ? sortedItems[activeIndex + 1] : null;
 
   useEffect(() => {
-    mobileRootRef.current?.querySelectorAll('textarea').forEach(fitTextareaToContent);
-  }, [activeQuestionId, blueprint]);
+    scheduleAllTextareasFit(mobileRootRef.current);
+  }, [activeQuestionId]);
 
   const completedCount = blueprint.items.filter(item => isItemComplete(item, discourses, blueprint.subject)).length;
   const questionMetaReady = activeItem ? isQuestionMetaComplete(activeItem) : false;
@@ -961,18 +1007,27 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     const correctOptions = mc.options.filter(option => selectedIds.includes(option.id));
     const existingBlocks = (optionB ? item.answerBlocksB : item.answerBlocks) || [];
     const existingListBlock = existingBlocks.find((b: any) => b.type === 'list');
+    const itemTotalMarks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 1;
+    const formatSplitMark = (total: number, count: number): string => {
+      if (count <= 0) return '1';
+      const per = total / count;
+      const whole = Math.floor(per);
+      const frac = per - whole;
+      if (Math.abs(frac - 0.5) < 0.01) return whole > 0 ? `${whole}½` : '½';
+      return Number.isInteger(per) ? String(per) : String(Number(per.toFixed(2)));
+    };
+    const splitMarkStr = formatSplitMark(itemTotalMarks, correctOptions.length);
     const answerBlocks = type === 'multi'
       ? [{
           id: `mcq-answer-${optionB ? 'b-' : ''}list`,
           type: 'list' as const,
           listStyle: existingListBlock?.listStyle || ('none' as const),
           items: correctOptions.map((o, index) => {
-            const prevItem = existingListBlock?.items?.find((it: any) => it.id === o.id);
             const line = `${formatLetter(mc.options.findIndex(v => v.id === o.id))}) ${o.text}`;
             return {
               id: o.id || `mcq-opt-${index}`,
               text: line,
-              marks: prevItem?.marks !== undefined && prevItem?.marks !== '' ? prevItem.marks : '1',
+              marks: splitMarkStr,
             };
           }),
         }]
@@ -987,8 +1042,8 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
               type: 'paragraph' as const,
               content: answer,
               textAlign: 'left' as const,
-              marks: 1,
-              marksInput: '1',
+              marks: itemTotalMarks,
+              marksInput: String(itemTotalMarks),
             }]
           : undefined)
       : answerBlocks;
@@ -1006,9 +1061,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     const nextAnswerPrompt = isSR1(optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat)
       ? ''
       : type === 'multi'
-        ? (!oldAnswerPrompt?.trim() || oldAnswerPrompt.trim() === 'பொருத்துக :' || oldAnswerPrompt === oldQuestionText
-            ? 'சரியான கூற்று : '
-            : oldAnswerPrompt)
+        ? 'சரியான கூற்று'
         : (!oldAnswerPrompt || oldAnswerPrompt === oldQuestionText ? mc.prompt : oldAnswerPrompt);
     const singleAnswerHtml = correctOptions.length > 0
       ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;"><div style="flex-grow:1;text-align:left;min-width:0;">${htmlEscape(answer)}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;padding-right:4px;white-space:nowrap;">1</div></div>`
@@ -1032,38 +1085,41 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       const mapping = match.answerMappings.find(m => m.leftId === left.id);
       const rightIdx = match.rightItems.findIndex(right => right.id === mapping?.rightId);
       if (rightIdx < 0) return '';
-      return `${i + 1}. ${left.text} — ${formatLetter(rightIdx)}) ${match.rightItems[rightIdx].text}`;
+      const leftLabel = matchLabelText(match.leftLabelStyle || '1', i);
+      const rightLabel = matchLabelText(match.rightLabelStyle || 'ta', rightIdx);
+      return `${leftLabel} ${left.text} - ${rightLabel} ${match.rightItems[rightIdx].text}`;
     }).filter(Boolean);
     const content: StructuredQuestionContent = { type: 'match_pairs', matchPairs: match };
-    const oldAnswerPrompt = (optionB ? item.answerPromptB : item.answerPrompt) || '';
-    const oldQuestionText = optionB ? item.questionTextB : item.questionText;
-    const nextAnswerPrompt = !oldAnswerPrompt.trim() || oldAnswerPrompt.trim() === 'சரியான கூற்று :' || oldAnswerPrompt === oldQuestionText
-      ? 'பொருத்துக : '
-      : oldAnswerPrompt;
+    const nextAnswerPrompt = 'பொருத்துக';
     updateItem(item.id, optionB
       ? { questionTextB: match.prompt, questionContentB: content, answerTextB: lines.join('\n'), answerPromptB: nextAnswerPrompt, answerBlocksB: undefined, mobileAnswerModeB: 'list', mobileQuestionModeB: 'match_pairs', enableInputAnswerB: true }
       : { questionText: match.prompt, questionContent: content, answerText: lines.join('\n'), answerPrompt: nextAnswerPrompt, answerBlocks: undefined, mobileAnswerMode: 'list', mobileQuestionMode: 'match_pairs', enableInputAnswer: true });
   };
 
   const structuredQuestionAnswerPatch = (content: StructuredQuestionContent, optionB = false): Partial<BlueprintItem> => {
-    const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    if (!activeItem) return {};
     if (content.type === 'word_sun' && content.wordSun) {
-      const answers = (content.wordSun.nodes || []).filter(node => node.isBlank && String(node.text || '').trim());
-      const labels = ['அ','ஆ','இ','ஈ','உ','ஊ','எ','ஏ','ஐ','ஒ','ஓ','ஔ'];
-      const answerBlocks = answers.map((node, index) => ({ id: `word-sun-answer-${optionB ? 'b-' : ''}${node.id}`, type: 'bullet' as const, bulletSymbol: `${labels[index] || index + 1})`, content: node.text, textAlign: 'left' as const }));
-      const answerText = answerBlocks.map(block => `<div style="display:flex;gap:8px;margin:3px 0"><span>${escapeHtml(block.bulletSymbol)}</span><span>${escapeHtml(block.content)}</span></div>`).join('');
-      return optionB
-        ? { answerTextB: answerText, answerBlocksB: answerBlocks, mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true }
-        : { answerText, answerBlocks, mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true };
+      const wordSunPatch = buildWordSunAnswerPatch(
+        { ...activeItem, ...(optionB ? { questionContentB: content } : { questionContent: content }) },
+        optionB
+      );
+      if (!wordSunPatch) return {};
+      const manualTitle = ((optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '').trim();
+      if (manualTitle) delete (wordSunPatch as any)[optionB ? 'answerPromptB' : 'answerPrompt'];
+      return wordSunPatch;
     }
     if (content.type === 'profile_table' && content.profileTable) {
       const existingBlocks = (optionB ? activeItem?.answerBlocksB : activeItem?.answerBlocks) || [];
       const prevParagraph = existingBlocks.find((b: any) => b.type === 'paragraph');
-      const lines = (content.profileTable.rows || [])
+      const filledRows = (content.profileTable.rows || [])
         .map(row => [String(row.label || '').trim(), String(row.value || '').trim()])
-        .filter(([label, value]) => label || value)
-        .map(([label, value]) => (label && value ? `${label}: ${value}` : label || value));
-      const answerContent = prevParagraph?.content || lines.join('\n');
+        .filter(([, value]) => value.length > 0);
+      const nameRow = filledRows.find(([label]) => /பெயர்/i.test(label));
+      const personName = nameRow?.[1] || '';
+      const currentPrompt = ((optionB ? activeItem.answerPromptB : activeItem.answerPrompt) || '').trim();
+      const shouldUpdateTitle = !currentPrompt || currentPrompt.endsWith('- வாழ்க்கைக் குறிப்பு');
+      const nextTitle = personName ? `${personName} - வாழ்க்கைக் குறிப்பு` : '';
+      const answerContent = prevParagraph?.content || '';
       const answerBlock = {
         id: prevParagraph?.id || `profile-answer-${optionB ? 'b-' : ''}${activeItem?.id || 'new'}`,
         type: 'paragraph' as const,
@@ -1073,8 +1129,8 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         ...(prevParagraph?.marksInput !== undefined ? { marksInput: prevParagraph.marksInput } : {}),
       };
       return optionB
-        ? { answerTextB: answerContent, answerBlocksB: [answerBlock], mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true }
-        : { answerText: answerContent, answerBlocks: [answerBlock], mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true };
+        ? { answerTextB: answerContent, answerBlocksB: [answerBlock], mobileAnswerModeB: 'paragraph', enableInputAnswerB: true, enableWriteContentB: true, ...(shouldUpdateTitle ? { answerPromptB: nextTitle } : {}) }
+        : { answerText: answerContent, answerBlocks: [answerBlock], mobileAnswerMode: 'paragraph', enableInputAnswer: true, enableWriteContent: true, ...(shouldUpdateTitle ? { answerPrompt: nextTitle } : {}) };
     }
     return {};
   };
@@ -1374,7 +1430,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     ].filter(value => Number(value) > 0))].sort((a, b) => a - b);
     const formatOptions: [ItemFormat, string][] = [
       [ItemFormat.SR1, 'SR1 - Multiple Choice'], [ItemFormat.SR2, 'SR2 - Matching'], [ItemFormat.CRS1, 'CRS1 - VSA'],
-      [ItemFormat.CRS2, 'CRS2 - SA'], [ItemFormat.CRL, 'CRL - Essay (E)']
+      [ItemFormat.CRS2, 'CRS2 - SA'], [ItemFormat.CRL1, 'CRL1 - Essay (SE)'], [ItemFormat.CRL2, 'CRL2 - Essay (E)']
     ].filter(([value]) => isFormatAllowedForMarks(value, marks));
     const chooseDiscourse = (id: string) => {
       const selected = matchingDiscourses.find(d => d.id === id);
@@ -1441,34 +1497,159 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     };
     const content = (optionB ? activeItem.questionContentB : activeItem.questionContent) || { type: 'text' as const };
     const allowStructuredLayouts = Number(marks) < 5;
-    const layout = allowStructuredLayouts && (content.type === 'word_sun' || content.type === 'profile_table') ? content.type : 'text';
+    const isTamilBT = String(blueprint?.subject || '').toLowerCase().includes('bt');
+    const isFiveMarkCRL1 = isTamilBT && Number(marks) === 5 && normalizeItemFormat(format) === ItemFormat.CRL1;
+    const activeQuestionMode = optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode;
+    const layout = (allowStructuredLayouts && (content.type === 'word_sun' || (isTamilBT && content.type === 'profile_table'))) || (isFiveMarkCRL1 && content.type === 'passage_qa')
+      ? content.type
+      : (allowStructuredLayouts && activeQuestionMode === 'biography_to_profile')
+        ? 'biography_to_profile'
+        : 'text';
     const ready = optionB ? questionMetaBReady : questionMetaReady;
     const contentField = optionB ? 'questionContentB' : 'questionContent';
     const textField = optionB ? 'questionTextB' : 'questionText';
     const promptField = optionB ? 'questionPromptB' : 'questionPrompt';
     const questionText = optionB ? activeItem.questionTextB : activeItem.questionText;
     const prompt = optionB ? activeItem.questionPromptB ?? stripHtml(questionText) : activeItem.questionPrompt ?? stripHtml(questionText);
-    const chooseLayout = (next: 'text' | 'word_sun' | 'profile_table') => {
+    const chooseLayout = (next: 'text' | 'word_sun' | 'profile_table' | 'passage_qa' | 'biography_to_profile') => {
+      if (activeItem.hasInternalChoice) {
+        const otherContent = optionB ? activeItem.questionContent : activeItem.questionContentB;
+        const otherMode = optionB ? activeItem.mobileQuestionMode : activeItem.mobileQuestionModeB;
+        const otherLayout = otherContent?.type && otherContent.type !== 'text'
+          ? otherContent.type
+          : (otherMode && otherMode !== 'paragraph' ? otherMode : 'text');
+        if (otherLayout === next) {
+          void Swal.fire({
+            title: 'ஒரே வினா வடிவம்!',
+            text: 'உள்-விருப்பம் (Internal Choice) A மற்றும் B இரண்டிற்கும் ஒரே வினா வடிவத்தை அமைக்க வேண்டாம். வேறு வடிவத்தைத் தேர்வு செய்யவும்.',
+            icon: 'warning',
+            confirmButtonColor: '#4f46e5',
+            confirmButtonText: 'சரி'
+          });
+          return;
+        }
+      }
       const autoOn = isAutoEnabled(activeItem.id, optionB);
+      const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
       if (next === 'text') {
-        updateItem(activeItem.id, { [contentField]: { type: 'text' }, [textField]: questionText || '', [promptField]: prompt || '' } as Partial<BlueprintItem>);
+        const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+        const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+        updateItem(activeItem.id, { [contentField]: { type: 'text' }, [textField]: questionText || '', [promptField]: prompt || '', [answerPromptField]: '', [answerModeField]: 'paragraph', [answerBlocksField]: undefined } as Partial<BlueprintItem>);
       } else if (next === 'word_sun') {
-        const nextContent: StructuredQuestionContent = { type: 'word_sun', wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 6 }, (_, index) => ({ id: idOf(), text: '', position: index, isBlank: true })) } };
-        const extraPatch: Partial<BlueprintItem> = autoOn
-          ? { [optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode']: 'list', [optionB ? 'enableInputAnswerB' : 'enableInputAnswer']: true, [optionB ? 'enableWriteContentB' : 'enableWriteContent']: true }
-          : {};
-        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), ...extraPatch } as Partial<BlueprintItem>);
+        const nextContent: StructuredQuestionContent = { type: 'word_sun', wordSun: { prompt: '', centerText: '', nodes: Array.from({ length: 4 }, (_, index) => ({ id: idOf(), text: '', position: index, isBlank: index < 2 })) } };
+        const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+        const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+        const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+        const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
+        const extraPatch: Partial<BlueprintItem> = {
+          [answerModeField]: 'list',
+          [answerBlocksField]: undefined,
+          [enableInputField]: true,
+          [enableWriteField]: true
+        };
+        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), [answerPromptField]: 'சொற்சூரியன்', ...extraPatch } as Partial<BlueprintItem>);
         if (autoOn && (prompt || questionText)) {
           void runAutoFillForSide({ ...activeItem, [contentField]: nextContent, ...extraPatch }, optionB, { questionText: prompt || questionText, layout: 'word_sun' });
         }
-      } else {
-        const nextContent: StructuredQuestionContent = { type: 'profile_table', profileTable: { prompt: '', rows: [{ id: idOf(), label: '', value: '' }, { id: idOf(), label: '', value: '' }], bordered: true } };
+      } else if (next === 'passage_qa') {
+        const defaultQuestions = [
+          { id: idOf(), qNo: '1.', text: '', marks: '1' },
+          { id: idOf(), qNo: '2.', text: '', marks: '2' },
+          { id: idOf(), qNo: '3.', text: '', marks: '2' }
+        ];
+        const nextContent: StructuredQuestionContent = {
+          type: 'passage_qa',
+          passageQA: {
+            prompt: 'பின்வரும் பத்தியை வாசித்து, அதற்கான வினாக்களுக்கு விடை எழுதுக.',
+            passage: '',
+            questions: defaultQuestions
+          }
+        };
         const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+        const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+        const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+        const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
+        const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
+        const listBlock = {
+          id: idOf(),
+          type: 'list',
+          listStyle: '1',
+          items: defaultQuestions.map(q => ({ id: idOf(), text: '', marks: q.marks }))
+        };
+        const discourseField = optionB ? 'discourseIdB' : 'discourseId';
+        const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
+        const matchedPassageDiscourse = matchingDiscourses.find(d => /பத்தி\s*வாசி|பத்தி\s*படி|passage|comprehension/i.test(d.name)) || matchingDiscourses.find(d => /பத்தி/i.test(d.name));
+        updateItem(activeItem.id, {
+          [contentField]: nextContent,
+          [modeField]: 'passage_qa',
+          [textField]: structuredQuestionText(nextContent),
+          [answerPromptField]: 'பத்திவாசித்து விடை',
+          [answerModeField]: 'list',
+          [answerBlocksField]: [listBlock],
+          [enableInputField]: true,
+          [enableWriteField]: true,
+          ...(matchedPassageDiscourse ? { [discourseField]: matchedPassageDiscourse.id, [enableDiscourseField]: true } : {})
+        } as Partial<BlueprintItem>);
+      } else if (next === 'biography_to_profile') {
+        const discourseField = optionB ? 'discourseIdB' : 'discourseId';
+        const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
+        const matchedBioDiscourse = matchingDiscourses.find(d => /தன்விவர|வாழ்க்கை|bio/i.test(d.name));
+        const defaultRows = ['பெயர்', 'பிறப்பு', 'பெற்றோர்', 'கல்வி', 'பணி', 'விருது', 'இறப்பு'].map(label => [label, '']);
+        const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+        const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+        const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+        const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
+        const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
+        const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
+        const tableBlock = {
+          id: idOf(),
+          type: 'table' as const,
+          tableRows: defaultRows,
+          rowMarks: defaultRows.map(() => ''),
+          bordered: true,
+          columnWidths: [35, 65]
+        };
+        updateItem(activeItem.id, {
+          [contentField]: { type: 'text' },
+          [modeField]: 'biography_to_profile',
+          [textField]: questionText || '',
+          [promptField]: prompt || '',
+          [answerPromptField]: 'தன்விவரப் பட்டியல்',
+          [answerModeField]: 'table',
+          [answerBlocksField]: [tableBlock],
+          [enableInputField]: true,
+          [enableWriteField]: true,
+          ...(matchedBioDiscourse ? { [discourseField]: matchedBioDiscourse.id, [enableDiscourseField]: true } : {})
+        } as Partial<BlueprintItem>);
+      } else {
+        const nextContent: StructuredQuestionContent = {
+          type: 'profile_table',
+          profileTable: {
+            prompt: 'கீழ்வரும் தன்விவரப்பட்டியலை வாழ்க்கைக் குறிப்பாக மாற்றி எழுதுக.',
+            rows: ['பெயர்', 'பிறப்பு', 'பெற்றோர்', 'கல்வி', 'பணி', 'விருது', 'இறப்பு'].map(label => ({ id: idOf(), label, value: '' })),
+            bordered: true
+          }
+        };
+        const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+        const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+        const answerTextField = optionB ? 'answerTextB' : 'answerText';
+        const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+        const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
         const formatField = optionB ? 'itemFormatB' : 'itemFormat';
-        const extraPatch: Partial<BlueprintItem> = autoOn
-          ? { [formatField]: ItemFormat.CRS2, [optionB ? 'enableInputAnswerB' : 'enableInputAnswer']: true, [optionB ? 'enableWriteContentB' : 'enableWriteContent']: true }
-          : {};
-        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), [answerModeField]: 'paragraph', ...extraPatch } as Partial<BlueprintItem>);
+        const discourseField = optionB ? 'discourseIdB' : 'discourseId';
+        const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
+        const matchedProfileDiscourse = matchingDiscourses.find(d => /தன்விவர|வாழ்க்கை|bio/i.test(d.name));
+        const extraPatch: Partial<BlueprintItem> = {
+          ...(autoOn ? { [formatField]: ItemFormat.CRS2 } : {}),
+          [answerModeField]: 'paragraph',
+          [answerBlocksField]: undefined,
+          [answerTextField]: '',
+          [answerPromptField]: '',
+          [enableInputField]: true,
+          [enableWriteField]: true,
+          ...(matchedProfileDiscourse ? { [discourseField]: matchedProfileDiscourse.id, [enableDiscourseField]: true } : {})
+        };
+        updateItem(activeItem.id, { [contentField]: nextContent, [textField]: structuredQuestionText(nextContent), ...extraPatch } as Partial<BlueprintItem>);
         if (autoOn && (prompt || questionText)) {
           void runAutoFillForSide({ ...activeItem, [contentField]: nextContent, ...extraPatch }, optionB, { questionText: prompt || questionText, layout: 'profile_table' });
         }
@@ -1480,15 +1661,16 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         ? 'multi'
         : 'single';
     return <>
-      <div className="tm-form-grid tm-question-meta-grid tm-question-meta-row-pair">
+      <div className="tm-form-grid tm-question-meta-grid tm-question-meta-row-triple">
+        <label><span>Level <em>*</em></span><select disabled={optionB && activeItem.hasInternalChoice} value={optionB ? (activeItem.knowledgeLevelB || activeItem.knowledgeLevel) : activeItem.knowledgeLevel} onChange={e => updateItem(activeItem.id, optionB ? { knowledgeLevelB: e.target.value as KnowledgeLevel } : { knowledgeLevel: e.target.value as KnowledgeLevel, ...(activeItem.hasInternalChoice ? { knowledgeLevelB: e.target.value as KnowledgeLevel } : {}) })}>{Object.values(KnowledgeLevel).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <label><span>Cognitive <em>*</em></span><select value={cognitive} onChange={e => updateItem(activeItem.id, optionB ? { cognitiveProcessB: e.target.value as CognitiveProcess } : { cognitiveProcess: e.target.value as CognitiveProcess })}>{Object.values(CognitiveProcess).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-        <label><span>Time (நிமி.) <em>*</em></span><input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" readOnly={optionB && activeItem.hasInternalChoice} title={optionB && activeItem.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} aria-readonly={optionB && activeItem.hasInternalChoice} onChange={e => updateItem(activeItem.id, optionB ? { timeB: e.target.value ? Math.max(1, Number(e.target.value)) : undefined } : { time: e.target.value ? Math.max(1, Number(e.target.value)) : undefined })}/></label>
+        <label><span>Time (நிமி.) <em>*</em></span><input type="number" min={1} max={180} value={time || ''} placeholder="நிமிடம்" disabled={optionB && activeItem.hasInternalChoice} title={optionB && activeItem.hasInternalChoice ? 'A வினாவிற்கு கொடுக்கும் நேரம் தானாகப் பயன்படுத்தப்படும்' : undefined} onChange={e => { const val = e.target.value ? Math.max(1, Number(e.target.value)) : undefined; updateItem(activeItem.id, optionB ? { timeB: val } : { time: val, ...(activeItem.hasInternalChoice ? { timeB: val } : {}) }); }}/></label>
         <label style={{ display: 'none' }} aria-hidden="true"><span>Mark 🔒</span><select value={String(marks)} disabled title="Blueprint-ல் அமைக்கப்பட்ட Mark பூட்டப்பட்டுள்ளது">{markValues.map(mark => <option key={mark} value={mark}>{formatMobileMark(mark)}</option>)}</select></label>
       </div>
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-row-pair">
-        <label><span>Type <em>*</em></span><select value={format || ''} onChange={e => changeItemFormat(e.target.value)}><option value="">Type தேர்வு</option>{formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label><span>Type <em>*</em></span><select disabled={optionB && activeItem.hasInternalChoice} value={format || ''} onChange={e => changeItemFormat(e.target.value)}><option value="">Type தேர்வு</option>{formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         {isSR1(format) && (
-          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value={sr1Mode} onChange={event => {
+          <label><span>வினா வடிவம் <em>*</em></span><select value={sr1Mode} onChange={event => {
             const nextMode = event.target.value as 'single' | 'multi';
             const current = getMC(activeItem, optionB);
             if (nextMode === 'single') {
@@ -1500,10 +1682,17 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
           }}><option value="single">சிங்கிள் ஆப்ஷன் (ஒரு சரியான தேர்வு)</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option></select></label>
         )}
         {isSR2(format) && (
-          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value="match_pairs" onChange={() => syncMatch(activeItem, getMatch(activeItem, optionB), optionB)}><option value="match_pairs">பொருத்துக (Matching)</option></select></label>
+          <label><span>வினா வடிவம் <em>*</em></span><select value={(optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode) === 'choose_statements' && content.type !== 'match_pairs' ? 'choose_statements' : 'match_pairs'} onChange={event => {
+            if (event.target.value === 'match_pairs') {
+              syncMatch(activeItem, getMatch(activeItem, optionB), optionB);
+            } else {
+              const current = getMC(activeItem, optionB);
+              syncMC(activeItem, { ...current, selectionMode: 'multiple', optionsPerLine: 1 }, 'multi', optionB);
+            }
+          }}><option value="choose_statements">சரியான கூற்று</option><option value="match_pairs">பொருத்துக (Matching)</option></select></label>
         )}
         {!isSR1(format) && !isSR2(format) && (
-          <label><span>வினா வடிவம் <em>*</em></span><select disabled={!ready} value={layout} onChange={event => chooseLayout(event.target.value as 'text' | 'word_sun' | 'profile_table')}><option value="text">சாதாரண வினா</option>{allowStructuredLayouts && <option value="word_sun">சொற்சூரியன்</option>}{allowStructuredLayouts && <option value="profile_table">தன்விவர அட்டவணை</option>}</select></label>
+          <label><span>வினா வடிவம் <em>*</em></span><select value={layout} onChange={event => chooseLayout(event.target.value as 'text' | 'word_sun' | 'profile_table' | 'passage_qa' | 'biography_to_profile')}><option value="text">சாதாரண வினா</option>{isFiveMarkCRL1 && <option value="passage_qa">பத்தி வாசித்து வினா விடை</option>}{allowStructuredLayouts && <option value="word_sun">சொற்சூரியன்</option>}{isTamilBT && allowStructuredLayouts && <option value="profile_table">தன்விவர அட்டவணை</option>}{allowStructuredLayouts && <option value="biography_to_profile">வாழ்க்கைக் குறிப்பு</option>}</select></label>
         )}
       </div>
       {discourseRequired(marks) && (
@@ -1542,7 +1731,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       discourseRequired(marks) && !hasMatchingDiscourse ? 'Discourse' : ''
     ].filter(Boolean).join(' · ');
 
-    if (isSR1(format)) {
+    if (isSR1(format) || questionMode === 'choose_statements' || content.type === 'multiple_choice') {
       const sr1Kind: 'single' | 'multi' =
         questionMode === 'choose_statements' || content.multipleChoice?.selectionMode === 'multiple'
           ? 'multi'
@@ -1551,13 +1740,14 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         <MCQEditor item={activeItem} optionB={optionB} kind={sr1Kind} disabled={!ready} onChange={mc => updateMC(activeItem, mc, sr1Kind, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
-    if (isSR2(format)) {
+    if (isSR2(format) && questionMode !== 'choose_statements') {
       return <div className="tm-question-pattern-content">
         <MatchEditor item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
 
-    const layout = Number(marks) < 5 && (content.type === 'word_sun' || content.type === 'profile_table') ? content.type : 'text';
+    const isTamilBT = String(blueprint?.subject || '').toLowerCase().includes('bt');
+    const layout = (Number(marks) < 5 && (content.type === 'word_sun' || content.type === 'profile_table')) || (isTamilBT && Number(marks) === 5 && content.type === 'passage_qa') ? content.type : 'text';
     const contentField = optionB ? 'questionContentB' : 'questionContent';
     const textField = optionB ? 'questionTextB' : 'questionText';
 
@@ -1593,13 +1783,23 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       const plainAnswer = stripHtml(answerText);
       if (mode === 'list' && questionContent?.type === 'word_sun') {
         const blanks = questionContent.wordSun?.nodes.filter(node => node.isBlank) || [];
-        if (blanks.length) block.items = blanks.map(node => ({ id: node.id, text: node.text || '', marks: '' }));
+        if (blanks.length) {
+          const totalMarks = Number(optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion) || 0;
+          const marksArr = distributeAutoMarks(totalMarks > 0 ? totalMarks : blanks.length, blanks.length);
+          block.items = blanks.map((node, index) => ({ id: node.id, text: node.text || '', marks: marksArr[index] || '' }));
+          block.listStyle = 'ta';
+        }
       } else if (mode === 'table' && questionContent?.type === 'profile_table') {
         const rows = questionContent.profileTable?.rows.map(row => [row.label, '']) || [];
         if (rows.length) { block.tableRows = rows; block.rowMarks = rows.map(() => ''); }
       } else if (mode === 'list' && plainAnswer) {
-        block.items = plainAnswer.split('\n').map(line => ({ id: idOf(), text: line.replace(/^\s*(?:\d+|[அஆஇஈஉஊஎஏஐஒஓஔ]|[A-H])[).]\s*/, ''), marks: '' }));
-        block.listStyle = 'none';
+        if (questionContent?.type === 'match_pairs') {
+          block.items = plainAnswer.split('\n').map(line => ({ id: idOf(), text: line.trim(), marks: '' }));
+          block.listStyle = 'none';
+        } else {
+          block.items = plainAnswer.split('\n').map(line => ({ id: idOf(), text: line.replace(/^\s*(?:\d+|[அஆஇஈஉஊஎஏஐஒஓஔ]|[A-H])[).]\s*/, ''), marks: '' }));
+          block.listStyle = 'none';
+        }
       }
     }
     const ready = optionB ? questionMetaBReady : questionMetaReady;
@@ -1639,7 +1839,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
           ))}
         </div>
       ) : (
-        <StructuredItemsEditor mode={mode} block={block} disabled={!answerInputReady} missingMarkKeys={liveMissingMarkKeys.size > 0 ? liveMissingMarkKeys : highlightMissingMarkKeys} keyPrefix={optionB ? 'b' : 'a'} value={block?.content || (optionB ? activeItem.answerTextB : activeItem.answerText) || ''} onTextChange={value => updateAnswerBlock(optionB, { ...block, content: value })} onChange={next => updateAnswerBlock(optionB, next)} pasteTarget="answer" onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste} compactSingleLine={Number(answerMarks) === 1}/>
+        <StructuredItemsEditor mode={mode} block={block} disabled={!answerInputReady} hideListStyle={questionContent?.type === 'match_pairs'} missingMarkKeys={liveMissingMarkKeys.size > 0 ? liveMissingMarkKeys : highlightMissingMarkKeys} keyPrefix={optionB ? 'b' : 'a'} value={block?.content || (optionB ? activeItem.answerTextB : activeItem.answerText) || ''} onTextChange={value => updateAnswerBlock(optionB, { ...block, content: value })} onChange={next => updateAnswerBlock(optionB, next)} pasteTarget="answer" onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste} compactSingleLine={Number(answerMarks) === 1}/>
       )}
       {renderReviewSuggestions(optionB ? 'answerTextB' : 'answerText')}
     </>;
@@ -1667,6 +1867,28 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       return;
     }
     setHighlightMissingMarkKeys(new Set());
+    const unmappedMatchItem = sortedItems.find(it => {
+      const sides = it.hasInternalChoice ? [it.questionContent, it.questionContentB] : [it.questionContent];
+      return sides.some(content => {
+        if (content?.type !== 'match_pairs' || !content.matchPairs) return false;
+        const { leftItems = [], rightItems = [], answerMappings = [] } = content.matchPairs;
+        const hasAnyText = leftItems.some(l => isNonEmpty(l.text)) || rightItems.some(r => isNonEmpty(r.text));
+        if (!hasAnyText || leftItems.length === 0) return false;
+        return leftItems.some(l => !answerMappings.find(m => m.leftId === l.id && rightItems.some(r => r.id === m.rightId)));
+      });
+    });
+    if (unmappedMatchItem) {
+      if (activeItem?.id !== unmappedMatchItem.id) {
+        setActiveQuestionId(unmappedMatchItem.id);
+      }
+      await Swal.fire({
+        title: 'சேமிக்க முடியவில்லை — பொருத்தம் தேவை',
+        text: `${unmappedMatchItem.qNo ? `வினா ${unmappedMatchItem.qNo}: ` : ''}பொருத்துக வினாவில் "பொருத்தம் தேர்வு செய்க" என்பதைத் தேர்வு செய்யவும்.`,
+        icon: 'error',
+        confirmButtonText: 'சரி'
+      });
+      return;
+    }
     if (onSave) {
       await onSave();
       setHasPendingEdits(false);
@@ -1759,7 +1981,8 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
                 )}
                 <span>வினாக்கள்</span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto' }}>
+              <span className="tm-question-progress-pct">{Math.round(completedCount / Math.max(1, blueprint.items.length) * 100)}%</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', justifyContent: 'flex-end' }}>
                 <strong>{completedCount}/{blueprint.items.length} முடிந்தது</strong>
                 {onSave && (
                   <button

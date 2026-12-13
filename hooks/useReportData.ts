@@ -39,7 +39,8 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
                 SR2: { count: 0, time: 0, score: 0 },
                 CRS1: { count: 0, time: 0, score: 0 },
                 CRS2: { count: 0, time: 0, score: 0 },
-                CRL: { count: 0, time: 0, score: 0 },
+                CRL1: { count: 0, time: 0, score: 0 },
+                CRL2: { count: 0, time: 0, score: 0 },
             },
             itemRows: [],
             matrixRows: []
@@ -127,7 +128,8 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
         SR2: { count: 0, time: 0, score: 0 },
         CRS1: { count: 0, time: 0, score: 0 },
         CRS2: { count: 0, time: 0, score: 0 },
-        CRL: { count: 0, time: 0, score: 0 },
+        CRL1: { count: 0, time: 0, score: 0 },
+        CRL2: { count: 0, time: 0, score: 0 },
     };
 
     // Robust format classifier: handles ALL possible stored values
@@ -141,8 +143,11 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
         if (s === 'crs2' || s.startsWith('crs2') || s === 'crs2sa' ||
             (s.includes('shortanswer') && !s.includes('very'))) return 'CRS2';
 
-        if (s === 'crl' || s.startsWith('crle') || s.includes('crle') ||
-            s.includes('essay') || s.includes('longanswer')) return 'CRL';
+        if (s === 'crl1' || s.startsWith('crl1') || s.includes('essayse') ||
+            s.includes('shortessay') || s === 'crs3' || s.startsWith('crs3')) return 'CRL1';
+
+        if (s === 'crl2' || s.startsWith('crl2') || s === 'crl' || s.startsWith('crle') || s.includes('crle') ||
+            s.includes('essay') || s.includes('longanswer')) return 'CRL2';
 
         if (s === 'sr2' || s.startsWith('sr2') || s === 'sr2mi' ||
             s.includes('matchingitem') || s.includes('matchingit') ||
@@ -205,7 +210,7 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
                 SR2: normFmt === ItemFormat.SR2 ? `1(${score})` : '',
                 CRS1: normFmt === ItemFormat.CRS1 ? `1(${score})` : '',
                 CRS2: normFmt === ItemFormat.CRS2 ? `1(${score})` : '',
-                CRL: normFmt === ItemFormat.CRL ? `1(${score})` : '',
+                CRL: (normFmt === ItemFormat.CRL || normFmt === ItemFormat.CRL1 || normFmt === ItemFormat.CRL2) ? `1(${score})` : '',
             }
         };
 
@@ -249,7 +254,7 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
                     SR2: normFmtB === ItemFormat.SR2 ? `1(${score})` : '',
                     CRS1: normFmtB === ItemFormat.CRS1 ? `1(${score})` : '',
                     CRS2: normFmtB === ItemFormat.CRS2 ? `1(${score})` : '',
-                    CRL: normFmtB === ItemFormat.CRL ? `1(${score})` : '',
+                    CRL: (normFmtB === ItemFormat.CRL || normFmtB === ItemFormat.CRL1 || normFmtB === ItemFormat.CRL2) ? `1(${score})` : '',
                 }
             }
         ];

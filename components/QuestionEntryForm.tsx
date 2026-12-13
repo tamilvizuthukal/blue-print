@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight, Check, Sparkles } from 'lucide-react';
+import { Save, RefreshCw, CheckCircle2, Info, X, ChevronLeft, ChevronRight, Check, Sparkles, Trash2 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { Blueprint, BlueprintItem, ItemFormat, QuestionPaperType, SystemSettings, Discourse, Curriculum } from '../types';
 import { getSettings, getDiscourses, getCurriculum, getDB, initDB, filterCurriculumByTerm } from '../services/db';
@@ -10,6 +10,7 @@ import { sortBlueprintItems } from '../utils/reportCalculations';
 import { getDiscoursesForBlueprintItem } from '../utils/discourseFilters';
 import { evaluateShortResponseQuota } from '../utils/weightageValidation';
 import { applyLocalAutoDetection, executeQpAutoFill, stripHtmlPlain } from '../utils/qpAutoFill';
+import { isItemComplete, findUnmappedMatchItem } from '../utils/questionValidation';
 
 
 export const QuestionEntryForm = ({ 
@@ -131,6 +132,12 @@ export const QuestionEntryForm = ({
     // ─── Answer Key Validation Helpers ─────────────────────────────────────
     const isAnswerOptionFilled = (item: BlueprintItem, isB: boolean) => {
         const prefix = isB ? 'B' : '';
+        const marks = Number(isB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
+        const isThreeToSix = marks >= 3 && marks <= 6;
+        const answerInputEnabled = !isThreeToSix || !!(isB ? item.enableInputAnswerB : item.enableInputAnswer);
+        if (!answerInputEnabled) {
+            return true;
+        }
         const text = item[`answerText${prefix}` as keyof BlueprintItem] as string;
         const discId = item[`discourseId${prefix}` as keyof BlueprintItem] as string;
         const struct = item[`structuredAnswers${prefix}` as keyof BlueprintItem] as any[];
@@ -143,8 +150,9 @@ export const QuestionEntryForm = ({
             !!block?.content?.replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim()
         );
 
-        // Older records can have valid answer content while their enable flags
-        // are unset. Check the saved answer itself; Further Information is optional.
+        if (isThreeToSix) {
+            return hasText || hasStructuredAnswers || hasAnswerBlocks;
+        }
         return hasText || !!discId?.trim() || hasStructuredAnswers || hasAnswerBlocks;
     };
 
@@ -152,14 +160,13 @@ export const QuestionEntryForm = ({
         const errors: string[] = [];
         let missingCount = 0;
         blueprint.items.forEach(item => {
-            if (!isAnswerOptionFilled(item, false)) missingCount++;
-            if (item.hasInternalChoice && !isAnswerOptionFilled(item, true)) missingCount++;
+            if (!isItemComplete(item, discourses, blueprint.subject)) missingCount++;
         });
         if (missingCount > 0) {
             errors.push(`${missingCount} வினாக்களுக்கான விடைகள் இன்னும் முழுமையாக பூர்த்தி செய்யப்படவில்லை.`);
         }
         return errors;
-    }, [blueprint.items]);
+    }, [blueprint.items, discourses, blueprint.subject]);
 
     const isAnswerConfirmable = answerValidationErrors.length === 0;
 
@@ -235,6 +242,17 @@ export const QuestionEntryForm = ({
     };
     const handleSave = async () => {
         if (!onSave) return;
+        const unmappedMatchItem = findUnmappedMatchItem(sortedItems);
+        if (unmappedMatchItem) {
+            await Swal.fire({
+                title: 'சேமிக்க முடியவில்லை — பொருத்தம் தேவை',
+                text: `${unmappedMatchItem.qNo ? `வினா ${unmappedMatchItem.qNo}: ` : ''}பொருத்துக வினாவில் "பொருத்தம் தேர்வு செய்க" என்பதைத் தேர்வு செய்யவும்.`,
+                icon: 'error',
+                confirmButtonColor: '#2563eb',
+                confirmButtonText: 'சரி'
+            });
+            return;
+        }
         if (blueprint.totalMarks > 0) {
             const srQuota = evaluateShortResponseQuota(blueprint.items, blueprint.totalMarks);
             if (srQuota.isOver) {
@@ -369,6 +387,7 @@ export const QuestionEntryForm = ({
                 availableDiscourses={itemDiscourses}
                 systemSettings={settings}
                 curriculum={curriculum}
+                subject={blueprint.subject}
                 section={section}
                 sectionItems={sortedItems.filter(sortedItem => sortedItem.sectionId === item.sectionId || Number(sortedItem.marksPerQuestion) === Number(item.marksPerQuestion))}
                 allItems={blueprint.items}
@@ -402,17 +421,17 @@ export const QuestionEntryForm = ({
 
     return (
         <div className="bg-white p-3 lg:p-3 rounded-xl shadow-sm mt-2 relative">
-            {isReadyToSave && (
+            {onSave && (
                 <button
                     type="button"
                     onClick={handleSave}
                     disabled={isCurrentlySaving}
-                    className={`fixed bottom-6 right-6 w-auto h-11 px-4 rounded-xl gap-2 transition-all shadow-2xl flex items-center justify-center group no-print z-[100]
+                    className={`fixed bottom-6 right-6 w-auto h-11 px-4 rounded-xl gap-2 transition-all shadow-2xl flex items-center justify-center group no-print z-[100] cursor-pointer
                         ${isCurrentlySaving 
                             ? 'bg-blue-600 text-white cursor-wait' 
                             : hasChanges
-                                ? 'bg-green-600 text-white hover:bg-green-700 hover:scale-110 shadow-green-100 active:scale-95'
-                                : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-100'
+                                ? 'bg-green-600 text-white hover:bg-green-700 hover:scale-105 shadow-green-200 active:scale-95'
+                                : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 shadow-slate-200/70'
                         }`}
                     title={isCurrentlySaving ? "Saving..." : hasChanges ? "Save All Changes" : "Save Questions & Answers"}
                 >
@@ -441,7 +460,7 @@ export const QuestionEntryForm = ({
                 const unifiedValidationErrors = [...questionValidationErrors, ...answerValidationErrors];
                 const isUnifiedConfirmable = unifiedValidationErrors.length === 0;
                 const handleConfirm = onConfirmQuestions || onConfirmAnswerKey;
-                const completedCount = blueprint.items.filter(item => isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true))).length;
+                const completedCount = blueprint.items.filter(item => isItemComplete(item, discourses, blueprint.subject)).length;
 
                 if (!isUnifiedConfirmed && !isUnifiedConfirmable) {
                     return null;
@@ -574,7 +593,7 @@ export const QuestionEntryForm = ({
                             <span className="text-xs font-bold text-slate-900">வினாக்கள்</span>
                             <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
                                 <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                                {blueprint.items.filter(item => isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true))).length}/{blueprint.items.length}
+                                {blueprint.items.filter(item => isItemComplete(item, discourses, blueprint.subject)).length}/{blueprint.items.length}
                             </span>
                         </div>
                         <nav className="flex-1 overflow-y-auto p-1.5 space-y-1.5" aria-label="விடை வினாக்கள்">
@@ -597,7 +616,7 @@ export const QuestionEntryForm = ({
                                         <div className="mt-1 space-y-1 pl-1">
                                             {questions.map(item => {
                                                 const isActive = item.id === activeQuestionId;
-                                                const isComplete = isAnswerOptionFilled(item, false) && (!item.hasInternalChoice || isAnswerOptionFilled(item, true));
+                                                const isComplete = isItemComplete(item, discourses, blueprint.subject);
                                                 const isSaved = !isTextEmpty(item.questionText);
                                                 const qNum = questionNumbersMap.get(item.id) || 'Q';
                                                 const markVal = Number(item.marksPerQuestion);
@@ -649,6 +668,77 @@ export const QuestionEntryForm = ({
                     <main className="min-w-0 space-y-2">
                         <div className="flex items-center justify-between gap-2 px-0.5 whitespace-nowrap">
                             <div className="flex items-center gap-2 min-w-0">
+                                {!blueprint.isLocked && (
+                                    <button
+                                        type="button"
+                                        onClick={async () => {
+                                            const res = await Swal.fire({
+                                                title: 'வினாவை ரீசெட் செய்யவா?',
+                                                text: 'தற்போதைய வினா மற்றும் விடைத் தரவுகள் அனைத்தும் டேட்டாபேஸிலிருந்து முழுமையாக நீக்கப்பட்டு புதிய நிலைக்கு மாற்றப்படும்.',
+                                                icon: 'warning',
+                                                showCancelButton: true,
+                                                confirmButtonText: 'ஆம், ரீசெட் செய்',
+                                                cancelButtonText: 'ரத்து',
+                                                confirmButtonColor: '#dc2626',
+                                            });
+                                            if (!res.isConfirmed || !activeItem) return;
+                                            const resetFormat = Number(activeItem.marksPerQuestion) >= 5 ? ItemFormat.CRL2 : ItemFormat.CRS1;
+                                            const resetFormatB = Number(activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) >= 5 ? ItemFormat.CRL2 : ItemFormat.CRS1;
+                                            const resetPatch: Partial<BlueprintItem> = {
+                                                itemFormat: resetFormat,
+                                                questionText: '',
+                                                questionPrompt: '',
+                                                questionContent: { type: 'text' },
+                                                questionBlocks: undefined,
+                                                mobileQuestionMode: 'paragraph',
+                                                mobileQuestionTextMode: undefined,
+                                                structuredQuestions: [],
+                                                answerText: '',
+                                                answerPrompt: '',
+                                                answerBlocks: undefined,
+                                                mobileAnswerMode: 'paragraph',
+                                                structuredAnswers: [],
+                                                enableInputAnswer: false,
+                                                enableWriteContent: false,
+                                                enableFurtherInfo: false,
+                                                furtherInfo: '',
+                                                discourseId: undefined,
+                                                enableDiscourse: false,
+                                                ...(activeItem.hasInternalChoice ? {
+                                                    itemFormatB: resetFormatB,
+                                                    questionTextB: '',
+                                                    questionPromptB: '',
+                                                    questionContentB: { type: 'text' },
+                                                    questionBlocksB: undefined,
+                                                    mobileQuestionModeB: 'paragraph',
+                                                    mobileQuestionTextModeB: undefined,
+                                                    structuredQuestionsB: [],
+                                                    answerTextB: '',
+                                                    answerPromptB: '',
+                                                    answerBlocksB: undefined,
+                                                    mobileAnswerModeB: 'paragraph',
+                                                    structuredAnswersB: [],
+                                                    enableInputAnswerB: false,
+                                                    enableWriteContentB: false,
+                                                    enableFurtherInfoB: false,
+                                                    furtherInfoB: '',
+                                                    discourseIdB: undefined,
+                                                    enableDiscourseB: false,
+                                                } : {}),
+                                            };
+                                            handleLocalUpdate(activeItem.id, resetPatch);
+                                            if (onSave) {
+                                                setTimeout(() => { void handleSave(); }, 50);
+                                            }
+                                            await Swal.fire({ toast: true, position: 'top', title: 'வினா ரீசெட் செய்யப்பட்டது', icon: 'success', timer: 1600, showConfirmButton: false });
+                                        }}
+                                        className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 shadow-sm transition-colors cursor-pointer shrink-0"
+                                        title="தற்போதைய வினாவை முழுமையாக ரீசெட் செய்"
+                                        aria-label="வினா ரீசெட்"
+                                    >
+                                        <Trash2 size={14} />
+                                    </button>
+                                )}
                                 <h3 className="text-base font-bold text-slate-900 whitespace-nowrap">வினா {questionNumbersMap.get(activeItem.id) || 'Q'}</h3>
                                 <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 whitespace-nowrap">{activeItem.marksPerQuestion} Mark</span>
                             </div>
@@ -815,7 +905,7 @@ export const QuestionEntryForm = ({
                 const subUnit = unit?.subUnits.find(s => s.id === activeItem.subUnitId);
                 const sectionObj = paperType?.sections.find(s => s.id === activeItem.sectionId);
                 const discourseObj = discourses.find(d => d.id === activeItem.discourseId);
-                const isComplete = isAnswerOptionFilled(activeItem, false) && (!activeItem.hasInternalChoice || isAnswerOptionFilled(activeItem, true));
+                const isComplete = isItemComplete(activeItem, discourses, blueprint.subject);
                 const infoRows: [string, string][] = [
                     ['தேர்வு', blueprint.questionPaperTypeName || '—'],
                     ['பாடம்', blueprint.subject || '—'],

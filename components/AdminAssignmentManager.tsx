@@ -561,6 +561,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
         return {
             classLevel: 10 as ClassLevel,
             subject: SubjectType.TAMIL_AT,
+            examId: '',
             examTerm: defaultExam.examTerm,
             paperType: '',
             setLabel: 'SET A',
@@ -572,10 +573,11 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     // Options
     const classOptions = [ClassLevel._8, ClassLevel._9, ClassLevel._10];
     const subjectOptions = Object.values(SubjectType);
+    const activeExams = React.useMemo(() => managedExams.filter(e => e.isActive), [managedExams]);
     const termOptions = React.useMemo(() => {
-        const activeTerms = managedExams.filter(e => e.isActive).map(e => e.examTerm as ExamTerm);
+        const activeTerms = activeExams.map(e => e.examTerm as ExamTerm);
         return activeTerms.length > 0 ? Array.from(new Set(activeTerms)) : Object.values(ExamTerm);
-    }, [managedExams]);
+    }, [activeExams]);
     const availableExamSelections = React.useMemo(() => {
         const selections = new Map<string, { key: string; examTerm: string; academicYear: string }>();
         activeAssignedPapers.forEach(bp => {
@@ -644,15 +646,18 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
             setPaperTypes(pTypes);
             setManagedExams(managedExamsData || []);
 
-            // Sort by name and set first type as default
+            // Sort by name and set first type as default; default to first active exam
             const sorted = [...pTypes].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-            if (sorted.length > 0) {
-                setConfig(prev => ({
-                    ...prev,
-                    paperType: sorted[0].id,
-                    totalMarks: sorted[0].totalMarks
-                }));
-            }
+            const active = (managedExamsData || []).filter((e: ManagedExam) => e.isActive);
+            setConfig(prev => ({
+                ...prev,
+                ...(sorted.length > 0 ? { paperType: sorted[0].id, totalMarks: sorted[0].totalMarks } : {}),
+                ...(active.length > 0 && !prev.examId ? {
+                    examId: active[0].id,
+                    examTerm: active[0].examTerm as ExamTerm,
+                    examYear: normalizeAcademicYear(active[0].academicYear || getCurrentAcademicYear())
+                } : {})
+            }));
         } catch (error) {
             console.error('Failed to load data:', error);
         } finally {
@@ -733,9 +738,13 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
     const handleEditAssignment = (bps: Blueprint[]) => {
         setEditingBlueprintIds(bps.map(bp => bp.id));
         const first = bps[0];
+        const matchedExam = activeExams.find(
+            e => e.examTerm === first.examTerm && normalizeAcademicYear(e.academicYear) === normalizeAcademicYear(first.academicYear)
+        ) || activeExams.find(e => e.examTerm === first.examTerm);
         setConfig({
             classLevel: first.classLevel,
             subject: first.subject,
+            examId: matchedExam?.id || '',
             examTerm: first.examTerm,
             paperType: first.questionPaperTypeId,
             // Normalize setId to 'SET X' format
@@ -955,9 +964,9 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
             </div>
 
             {activeTab === 'assign' ? (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* Left Column: Configuration */}
-                    <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-4">
+                <div className="space-y-6">
+                    {/* Top Section: Paper Setup */}
+                    <div className="space-y-4">
                         <div className="ap-card overflow-hidden border-blue-50 shadow-sm">
                             <div className="p-4 border-b border-gray-50 bg-blue-50/30 flex items-center justify-between">
                                 <h3 className="font-bold text-blue-900 font-display flex items-center gap-2 text-sm">
@@ -965,7 +974,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     1. Paper Setup
                                 </h3>
                             </div>
-                            <div className="p-4 grid grid-cols-2 md:grid-cols-1 gap-4">
+                            <div className="p-3.5 grid grid-cols-2 md:grid-cols-3 gap-3">
                                 <div className="space-y-1.5">
                                     <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
                                         <Layers size={12} /> Class
@@ -977,7 +986,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                             const parsedVal = isNaN(Number(val)) ? val : Number(val);
                                             setConfig({ ...config, classLevel: parsedVal as ClassLevel });
                                         }}
-                                        className="ap-select w-full bg-gray-50/50 text-sm py-2"
+                                        className="ap-select w-full px-3 py-2 leading-snug bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all cursor-pointer"
                                     >
                                         {classOptions.map(opt => <option key={opt} value={opt}>Class {opt}</option>)}
                                     </select>
@@ -990,7 +999,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     <select
                                         value={config.subject}
                                         onChange={(e) => setConfig({ ...config, subject: e.target.value as SubjectType })}
-                                        className="ap-select w-full bg-gray-50/50 text-sm py-2"
+                                        className="ap-select w-full px-3 py-2 leading-snug bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all cursor-pointer"
                                     >
                                         {subjectOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                                     </select>
@@ -998,14 +1007,30 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
 
                                 <div className="space-y-1.5">
                                     <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
-                                        <Calendar size={12} /> Exam Term
+                                        <Calendar size={12} /> Active Exam
                                     </label>
                                     <select
-                                        value={config.examTerm}
-                                        onChange={(e) => setConfig({ ...config, examTerm: e.target.value as ExamTerm })}
-                                        className="ap-select w-full bg-gray-50/50 text-sm py-2"
+                                        value={config.examId}
+                                        onChange={(e) => {
+                                            const selected = activeExams.find(ex => ex.id === e.target.value);
+                                            if (selected) {
+                                                setConfig({
+                                                    ...config,
+                                                    examId: selected.id,
+                                                    examTerm: selected.examTerm as ExamTerm,
+                                                    examYear: normalizeAcademicYear(selected.academicYear || getCurrentAcademicYear())
+                                                });
+                                            }
+                                        }}
+                                        className="ap-select w-full px-3 py-2 leading-snug bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all cursor-pointer"
                                     >
-                                        {termOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                                        {activeExams.length === 0 ? (
+                                            <option value="">No Active Exam</option>
+                                        ) : (
+                                            activeExams.map(exam => (
+                                                <option key={exam.id} value={exam.id}>{exam.name}</option>
+                                            ))
+                                        )}
                                     </select>
                                 </div>
 
@@ -1023,7 +1048,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                                 totalMarks: type?.totalMarks || config.totalMarks
                                             });
                                         }}
-                                        className="ap-select w-full bg-gray-50/50 text-sm py-2"
+                                        className="ap-select w-full px-3 py-2 leading-snug bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all cursor-pointer"
                                     >
                                         <option value="" disabled>Select Type</option>
                                         {sortedPaperTypes.map(type => (
@@ -1039,7 +1064,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     <select
                                         value={config.setLabel}
                                         onChange={(e) => setConfig({ ...config, setLabel: e.target.value })}
-                                        className="ap-select w-full bg-gray-50/50 text-sm py-2"
+                                        className="ap-select w-full px-3 py-2 leading-snug bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none transition-all cursor-pointer"
                                     >
                                         {setOptions.map(opt => (
                                             <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -1047,31 +1072,23 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     </select>
                                 </div>
 
-                                <div className="space-y-1.5 col-span-1 md:col-span-1">
-                                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Marks & Year</label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <input
-                                            type="number"
-                                            value={isNaN(config.totalMarks) ? '' : config.totalMarks}
-                                            onChange={(e) => setConfig({ ...config, totalMarks: parseInt(e.target.value) || 0 })}
-                                            placeholder="Marks"
-                                            className="ap-input bg-gray-50/50 h-[38px] text-sm"
-                                        />
-                                        <input
-                                            type="text"
-                                            value={config.examYear}
-                                            onChange={(e) => setConfig({ ...config, examYear: e.target.value })}
-                                            placeholder="Year"
-                                            className="ap-input bg-gray-50/50 h-[38px] text-sm"
-                                        />
-                                    </div>
+                                <div className="space-y-1.5">
+                                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Marks</label>
+                                    <input
+                                        type="number"
+                                        disabled
+                                        value={isNaN(config.totalMarks) ? '' : config.totalMarks}
+                                        onChange={(e) => setConfig({ ...config, totalMarks: parseInt(e.target.value) || 0 })}
+                                        placeholder="Marks"
+                                        className="ap-input w-full px-3 py-2 leading-snug bg-slate-100 border border-slate-200 rounded-xl text-sm font-semibold text-slate-500 cursor-not-allowed"
+                                    />
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    {/* Right Column: Teacher Selection and Assign Button */}
-                    <div className="lg:col-span-8 space-y-4">
+                    {/* Bottom Section: Teacher Selection and Assign Button */}
+                    <div className="space-y-4">
                         <div className="ap-card flex flex-col h-[700px] shadow-lg shadow-gray-100 overflow-hidden">
                             <div className="p-4 border-b border-gray-100 bg-white sticky top-0 z-10 backdrop-blur-md">
                                 <div className="flex items-center justify-between">
@@ -1085,31 +1102,31 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 </div>
                             </div>
 
-                            <div className="p-4 border-b border-gray-50 bg-gray-50/20">
-                                <div className="relative group">
-                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-500 transition-colors" size={16} />
+                            <div className="px-4 py-3 bg-gray-50/50 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                                <div className="flex items-center justify-between sm:justify-start gap-3">
+                                    <button
+                                        onClick={handleSelectAll}
+                                        className="text-[10px] font-black text-blue-600 uppercase tracking-widest hover:text-blue-800 transition-colors flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-gray-100 shadow-sm hover:shadow-md active:scale-95"
+                                    >
+                                        <CheckCircle size={12} />
+                                        {selectedUserIds.length === filteredUsers.length && filteredUsers.length > 0 ? 'Deselect All' : 'Select All Filtered'}
+                                    </button>
+                                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5 whitespace-nowrap">
+                                        <Filter size={11} />
+                                        {filteredUsers.length} Results
+                                    </span>
+                                </div>
+
+                                <div className="relative group w-full sm:w-64 md:w-72 sm:ml-auto">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-500 transition-colors" size={15} />
                                     <input
                                         type="text"
                                         placeholder="Search teachers..."
                                         value={searchTerm}
                                         onChange={(e) => setSearchTerm(e.target.value)}
-                                        className="ap-input pl-10 h-10 bg-white border-gray-200 focus:border-blue-500 focus:shadow-md transition-all text-sm"
+                                        className="ap-input w-full pl-9 pr-3 h-9 bg-white border border-gray-200 rounded-xl focus:border-blue-500 focus:shadow-sm transition-all text-sm"
                                     />
                                 </div>
-                            </div>
-
-                            <div className="px-4 py-2 bg-gray-50/50 flex items-center justify-between border-b border-gray-50">
-                                <button
-                                    onClick={handleSelectAll}
-                                    className="text-[10px] font-black text-blue-600 uppercase tracking-widest hover:text-blue-800 transition-colors flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-gray-100 shadow-sm hover:shadow-md active:scale-95"
-                                >
-                                    <CheckCircle size={12} />
-                                    {selectedUserIds.length === filteredUsers.length && filteredUsers.length > 0 ? 'Deselect All' : 'Select All Filtered'}
-                                </button>
-                                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
-                                    <Filter size={10} />
-                                    {filteredUsers.length} Results
-                                </span>
                             </div>
 
                             <div className="flex-1 overflow-y-auto custom-scrollbar p-3">
@@ -1164,11 +1181,9 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 )}
                             </div>
 
-                            {/* Summary and Assign Button: floats at the bottom of the screen once a teacher is selected */}
-                            <div className={`p-4 bg-gradient-to-r from-blue-600 to-indigo-700 text-white animate-in fade-in duration-300 ${selectedUserIds.length > 0
-                                ? 'fixed inset-x-0 bottom-0 z-40 shadow-2xl shadow-black/25 slide-in-from-bottom-4 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:inset-x-auto lg:right-6 lg:bottom-6 lg:rounded-2xl lg:min-w-[560px] lg:pb-4 lg:shadow-xl'
-                                : 'slide-in-from-top-4'
-                                }`}>
+                            {/* Summary and Assign Button: only shown when at least one teacher is selected */}
+                            {selectedUserIds.length > 0 && (
+                            <div className="p-4 bg-gradient-to-r from-blue-600 to-indigo-700 text-white animate-in fade-in duration-300 fixed inset-x-0 bottom-0 z-40 shadow-2xl shadow-black/25 slide-in-from-bottom-4 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:inset-x-auto lg:right-6 lg:bottom-6 lg:rounded-2xl lg:min-w-[560px] lg:pb-4 lg:shadow-xl">
                                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                                     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                                         <div className="flex items-center gap-2.5">
@@ -1220,6 +1235,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     </div>
                                 </div>
                             </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -1253,11 +1269,11 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                             </div>
                             </div>
 
-                            <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
+                            <div className="grid grid-cols-2 md:flex md:flex-nowrap md:items-center gap-2 pt-2.5 border-t border-slate-100">
                                 <select
                                     value={selectedClass}
                                     onChange={(e) => setSelectedClass(e.target.value)}
-                                    className="appearance-none bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full lg:w-auto cursor-pointer"
+                                    className="bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full md:w-auto shrink-0 cursor-pointer"
                                 >
                                     <option value="all">All Classes</option>
                                     <option value="8">Class 8</option>
@@ -1269,7 +1285,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 <select
                                     value={selectedSubject}
                                     onChange={(e) => setSelectedSubject(e.target.value)}
-                                    className="appearance-none bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full lg:w-auto cursor-pointer"
+                                    className="bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full md:w-auto shrink-0 cursor-pointer"
                                 >
                                     <option value="all">All Subjects</option>
                                     <option value="Tamil AT">Tamil AT</option>
@@ -1277,8 +1293,9 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                 </select>
 
                                 <select
-                                    style={{ WebkitAppearance: 'none', appearance: 'none' }} value={selectedExam}
-                                    onChange={(e) => setSelectedExam(e.target.value)} className="col-span-2 lg:col-span-1 !appearance-none bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !pr-8 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full lg:w-auto cursor-pointer truncate"
+                                    value={selectedExam}
+                                    onChange={(e) => setSelectedExam(e.target.value)}
+                                    className="bg-slate-50/80 border border-slate-200 rounded-2xl !px-3.5 !py-2 !min-h-[40px] text-xs font-bold text-slate-800 focus:bg-white focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none w-full md:w-auto md:max-w-[260px] shrink-0 cursor-pointer truncate"
                                 >
                                     <option value="all">All Exams</option>
                                     {availableExamSelections.map(selection => (
@@ -1288,7 +1305,7 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                     ))}
                                 </select>
 
-                                <div className="col-span-2 lg:flex-1 relative min-w-0 lg:min-w-[200px]">
+                                <div className="md:flex-1 relative min-w-0">
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                                     <input
                                         type="text"
@@ -1362,6 +1379,28 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                                 : bp.isBlueprintSaved
                                                     ? 'Pending'
                                                     : 'Not Started';
+                                            const hasQpSaved = !!(bp.isQuestionsSaved || bp.items?.some(item =>
+                                                (item.questionText && item.questionText.replace(/<[^>]*>/g, '').trim() !== '') ||
+                                                (item.questionTextB && item.questionTextB.replace(/<[^>]*>/g, '').trim() !== '')
+                                            ));
+                                            const questionPaperStatus = isQpOrAkConfirmed
+                                                ? 'Completed'
+                                                : hasQpSaved
+                                                    ? 'Pending'
+                                                    : 'Not Started';
+                                            const hasAkSaved = !!(bp.isQuestionsSaved || bp.items?.some(item =>
+                                                (item.answerText && item.answerText.replace(/<[^>]*>/g, '').trim() !== '') ||
+                                                (item.answerTextB && item.answerTextB.replace(/<[^>]*>/g, '').trim() !== '') ||
+                                                item.discourseId ||
+                                                item.discourseIdB ||
+                                                (item.structuredAnswers && item.structuredAnswers.length > 0) ||
+                                                (item.structuredAnswersB && item.structuredAnswersB.length > 0)
+                                            ));
+                                            const answerKeyStatus = isQpOrAkConfirmed
+                                                ? 'Completed'
+                                                : hasAkSaved
+                                                    ? 'Pending'
+                                                    : 'Not Started';
                                             const confirmedCount = [
                                                 bp.isConfirmed,
                                                 isQpOrAkConfirmed,
@@ -1417,11 +1456,12 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                                             </div>
                                                             <div className="flex items-center gap-1.5 mt-1">
                                                                 <span className="text-[9px] font-black bg-blue-50 text-blue-600 px-2 py-0.5 rounded border border-blue-100 uppercase tracking-widest w-fit">
-                                                                    {assignment.examTerm}
-                                                                </span>
-                                                                <span className="text-[9px] font-bold text-gray-300">•</span>
-                                                                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">
-                                                                    {assignment.academicYear}
+                                                                    {(() => {
+                                                                        const matchedExam = managedExams.find(
+                                                                            e => e.examTerm === assignment.examTerm && normalizeAcademicYear(e.academicYear) === normalizeAcademicYear(assignment.academicYear)
+                                                                        ) || managedExams.find(e => e.examTerm === assignment.examTerm);
+                                                                        return matchedExam?.name || assignment.examTerm;
+                                                                    })()}
                                                                 </span>
                                                             </div>
                                                         </div>
@@ -1451,14 +1491,14 @@ const AdminAssignmentManager: React.FC<AdminAssignmentManagerProps> = ({ onAssig
                                                                 </span>
                                                                 <span className="flex items-center gap-1">
                                                                     <span>📄 Question Paper:</span>
-                                                                    <span className={`font-black text-xs ${isQpOrAkConfirmed ? "text-green-600" : "text-amber-500"}`}>
-                                                                        {isQpOrAkConfirmed ? "✅ Completed" : "⏳ Pending"}
+                                                                    <span className={`font-black text-xs ${questionPaperStatus === 'Completed' ? "text-green-600" : questionPaperStatus === 'Pending' ? "text-amber-500" : "text-gray-400"}`}>
+                                                                        {questionPaperStatus === 'Completed' ? "✅ Completed" : questionPaperStatus === 'Pending' ? "⏳ Pending" : "Not Started"}
                                                                     </span>
                                                                 </span>
                                                                 <span className="flex items-center gap-1">
                                                                     <span>🔑 Answer Key:</span>
-                                                                    <span className={`font-black text-xs ${isQpOrAkConfirmed ? "text-green-600" : "text-amber-500"}`}>
-                                                                        {isQpOrAkConfirmed ? "✅ Completed" : "⏳ Pending"}
+                                                                    <span className={`font-black text-xs ${answerKeyStatus === 'Completed' ? "text-green-600" : answerKeyStatus === 'Pending' ? "text-amber-500" : "text-gray-400"}`}>
+                                                                        {answerKeyStatus === 'Completed' ? "✅ Completed" : answerKeyStatus === 'Pending' ? "⏳ Pending" : "Not Started"}
                                                                     </span>
                                                                 </span>
                                                             </div>

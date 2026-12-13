@@ -129,16 +129,23 @@ ${pageBox}}
 .qp-structured-match__row { display:grid; grid-template-columns:7mm minmax(0,1fr); gap:1mm; align-items:start; padding:.7mm 0; }
 .qp-structured-match__row b { font-weight:400; }
 .qp-structured-match__row span { white-space:pre-wrap; overflow-wrap:anywhere; }
+.qp-structured-match--rows { display:block; }
+.qp-structured-match--rows .qp-structured-match__pair { grid-template-columns:minmax(0,1fr) 6mm minmax(0,1fr); gap:1.5mm; align-items:start; }
+.qp-structured-match__cell { display:grid; grid-template-columns:7mm minmax(0,1fr); gap:1mm; align-items:start; min-width:0; }
+.qp-structured-match__dash { text-align:center; font-weight:400; }
 .qp-structured-mcq { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:6mm; row-gap:1.5mm; text-align:left; }
 .qp-structured-mcq--single { grid-template-columns:minmax(0,1fr); }
 .qp-structured-mcq__option { display:grid; grid-template-columns:7mm minmax(0,1fr); gap:1mm; align-items:start; break-inside:avoid; }
 .qp-structured-mcq__option .qp-option-label { font-weight:400; text-align:left; }
 .qp-structured-mcq__option span { white-space:pre-wrap; overflow-wrap:anywhere; }
-.qp-structured-profile { width:100%; border-collapse:collapse; table-layout:fixed; text-align:left; }
-.qp-structured-profile th { width:24%; font-weight:700; text-align:left; }
-.qp-structured-profile th,.qp-structured-profile td { vertical-align:top; padding:1.5mm 2mm; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
-.qp-structured-profile td { min-width:0; }
-.qp-structured-profile--plain th,.qp-structured-profile--plain td { border:0; }
+.qp-structured-profile-box { border:1px solid #333; border-radius:2mm; padding:2.5mm 3.5mm; margin-top:1.5mm; break-inside:avoid; }
+.qp-structured-profile-box--plain { border:0; padding:0; }
+.qp-structured-profile-title { text-align:center; font-weight:700; margin-bottom:1.5mm; }
+.qp-structured-profile { width:100%; text-align:left; }
+.qp-structured-profile-row { display:flex; align-items:flex-start; gap:2mm; padding:1mm 0; break-inside:avoid; }
+.qp-structured-profile-label { flex:0 1 auto; min-width:20%; max-width:35%; font-weight:700; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.qp-structured-profile-colon { flex:0 0 auto; font-weight:700; text-align:center; }
+.qp-structured-profile-val { flex:1 1 0%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .qp-structured-sun { display:block; width:100%; max-width:120mm; height:auto; margin:1mm auto; overflow:visible; break-inside:avoid; page-break-inside:avoid; }
 .qp-structured-sun line { stroke:#111; stroke-width:1.5; }
 .qp-structured-sun rect { fill:#fff; stroke:#111; stroke-width:1.5; }

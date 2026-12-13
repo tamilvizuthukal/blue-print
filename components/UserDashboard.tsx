@@ -1671,6 +1671,12 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                         const ownerUser = !isOwner ? allUsers.find(u => u.id === bp.ownerId) : null;
                                                         const classBadge = getClassBadgeInfo(bp.classLevel);
                                                         const classNumber = bp.classLevel === 'SSLC' ? '11' : String(bp.classLevel);
+                                                        const totalQns = bp.items?.length || 0;
+                                                        const completedQns = (bp.items || []).filter(it => {
+                                                            const txt = String(it.questionText || '');
+                                                            return /<img\b/i.test(txt) || txt.replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim() !== '';
+                                                        }).length;
+                                                        const completedPct = totalQns > 0 ? Math.min(100, Math.round((completedQns / totalQns) * 100)) : 0;
                                                         return (
                                                             <tr key={bp.id} className="ud-tr">
                                                                 <td className="ud-td">
@@ -1747,6 +1753,9 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                 </td>
                                                                 <td className="ud-td">
                                                                     <div className="ud-table-marks">{bp.totalMarks}</div>
+                                                                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569', marginTop: '0.2rem', whiteSpace: 'nowrap' }}>
+                                                                        {completedQns}/{totalQns} · <span style={{ color: '#2563eb' }}>{completedPct}%</span>
+                                                                    </div>
                                                                 </td>
                                                                 <td className="ud-td">
                                                                     <div className="ud-t-actions flex items-center justify-center gap-1.5">
@@ -1802,6 +1811,12 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                 const grad = CARD_GRADIENTS[index % CARD_GRADIENTS.length];
                                                 const classBadge = getClassBadgeInfo(bp.classLevel);
                                                 const classNumber = bp.classLevel === 'SSLC' ? '11' : String(bp.classLevel);
+                                                const totalQns = bp.items?.length || 0;
+                                                const completedQns = (bp.items || []).filter(it => {
+                                                    const txt = String(it.questionText || '');
+                                                    return /<img\b/i.test(txt) || txt.replace(/<[^>]*>/g, '').replace(/&amp;nbsp;|&nbsp;|\u00a0/gi, ' ').trim() !== '';
+                                                }).length;
+                                                const completedPct = totalQns > 0 ? Math.min(100, Math.round((completedQns / totalQns) * 100)) : 0;
 
                                                 return (
                                                     <div key={bp.id} className="ud-card" style={{ animationDelay: `${index * 80}ms` }}>
@@ -1908,6 +1923,16 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                         const letter = s.replace(/^SET\s*/i, '').trim().charAt(0) || 'A';
                                                                         return `SET ${letter}`;
                                                                     })()}</div>
+                                                                </div>
+                                                            </div>
+
+                                                            <div style={{ marginTop: '0.55rem', marginBottom: '0.35rem' }}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', fontWeight: 700, color: '#475569', marginBottom: '0.25rem' }}>
+                                                                    <span>வினா: {completedQns} / {totalQns}</span>
+                                                                    <span style={{ color: '#2563eb' }}>{completedPct}%</span>
+                                                                </div>
+                                                                <div style={{ height: '6px', borderRadius: '999px', background: '#e2e8f0', overflow: 'hidden' }}>
+                                                                    <div style={{ width: `${completedPct}%`, height: '100%', background: 'linear-gradient(90deg, #3b82f6, #4f46e5)', borderRadius: '999px' }} />
                                                                 </div>
                                                             </div>
 
