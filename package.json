@@ -13,6 +13,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@react-pdf/renderer": "^4.5.1",
     "@sparticuz/chromium-min": "^131.0.1",
     "@tiptap/extension-color": "^3.22.4",

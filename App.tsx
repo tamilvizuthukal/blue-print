@@ -9,6 +9,7 @@ import PrintView from './components/PrintView';
 import PublicSpellCheckPage from './components/PublicSpellCheckPage';
 import TeacherMobileApp from './components/TeacherMobileApp';
 import ScreenCaptureShield from './components/ScreenCaptureShield';
+import MobileInstallPrompt from './components/MobileInstallPrompt';
 import { useVisualViewport } from './hooks/useVisualViewport';
 
 const isTokenExpired = (token: string | null): boolean => {
@@ -235,7 +236,12 @@ const App = () => {
         if (showSpellCheckPage) {
             return <PublicSpellCheckPage onClose={() => setShowSpellCheckPage(false)} />;
         }
-        return <Login onLogin={handleLogin} onSpellCheckClick={() => setShowSpellCheckPage(true)} />;
+        return (
+            <>
+                <Login onLogin={handleLogin} onSpellCheckClick={() => setShowSpellCheckPage(true)} />
+                <MobileInstallPrompt isMobile={isMobileViewport} />
+            </>
+        );
     }
 
     // Role-based routing
@@ -251,6 +257,7 @@ const App = () => {
             <>
                 <ScreenCaptureShield user={currentUser} />
                 <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />
+                <MobileInstallPrompt isMobile={isMobileViewport} />
             </>
         );
     }
@@ -263,6 +270,7 @@ const App = () => {
             ) : (
                 <UserDashboard user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />
             )}
+            <MobileInstallPrompt isMobile={isMobileViewport} />
         </div>
     );
 };
