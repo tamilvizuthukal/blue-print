@@ -3234,8 +3234,20 @@ app.post('/export/save-merged-pdf', auth, async (req, res, next) => {
   }
 });
 
+const isCloudReadOnlyFs = () => Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION);
+
+const handleDesignCraftFsError = (res, error, next) => {
+  if (error && (error.code === 'EROFS' || error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'ENOENT')) {
+    return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is not writable in cloud environment' });
+  }
+  return next(error);
+};
+
 app.post(['/designcraft-qp/save-question-txt', '/api/designcraft-qp/save-question-txt'], auth, adminAuth, async (req, res, next) => {
   try {
+    if (isCloudReadOnlyFs()) {
+      return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is unavailable on Vercel' });
+    }
     const { filename, content } = req.body || {};
     if (!filename || typeof content !== 'string') {
       return res.status(400).json({ error: 'Missing filename or content' });
@@ -3253,12 +3265,15 @@ app.post(['/designcraft-qp/save-question-txt', '/api/designcraft-qp/save-questio
     fs.writeFileSync(targetPath, content, 'utf8');
     res.json({ success: true, path: targetPath, filename: finalName });
   } catch (error) {
-    next(error);
+    handleDesignCraftFsError(res, error, next);
   }
 });
 
 app.post(['/designcraft-qp/save-answer-key', '/api/designcraft-qp/save-answer-key'], auth, adminAuth, async (req, res, next) => {
   try {
+    if (isCloudReadOnlyFs()) {
+      return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is unavailable on Vercel' });
+    }
     const { examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder, filename, pdfBase64 } = req.body || {};
     if (!examFolder || !setFolder || !classFolder || !subjectFolder || !filename || !pdfBase64) {
       return res.status(400).json({ error: 'Missing required fields for saving Answer Key PDF' });
@@ -3308,12 +3323,15 @@ app.post(['/designcraft-qp/save-answer-key', '/api/designcraft-qp/save-answer-ke
     fs.writeFileSync(targetPath, Buffer.from(pdfBase64, 'base64'));
     res.json({ success: true, path: targetPath });
   } catch (error) {
-    next(error);
+    handleDesignCraftFsError(res, error, next);
   }
 });
 
 app.post(['/designcraft-qp/save-exam-merged-pdf', '/api/designcraft-qp/save-exam-merged-pdf'], auth, adminAuth, async (req, res, next) => {
   try {
+    if (isCloudReadOnlyFs()) {
+      return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is unavailable on Vercel' });
+    }
     const { examFolder, examTerm, academicYear, filename, pdfBase64 } = req.body || {};
     if (!examFolder || !filename || !pdfBase64) {
       return res.status(400).json({ error: 'Missing required fields for saving merged PDF' });
@@ -3359,7 +3377,7 @@ app.post(['/designcraft-qp/save-exam-merged-pdf', '/api/designcraft-qp/save-exam
     fs.writeFileSync(targetPath, Buffer.from(pdfBase64, 'base64'));
     res.json({ success: true, path: targetPath });
   } catch (error) {
-    next(error);
+    handleDesignCraftFsError(res, error, next);
   }
 });
 

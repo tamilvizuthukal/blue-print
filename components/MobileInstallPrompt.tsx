@@ -13,10 +13,21 @@ interface BeforeInstallPromptEvent extends Event {
 const DISMISS_STORAGE_KEY = 'pwa_install_dismissed_until_v1';
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-// Capture early beforeinstallprompt before React mounts
+const isMobileViewportNow = (): boolean => {
+    if (typeof window === 'undefined') return false;
+    return (
+        (window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 900) ||
+        window.innerWidth <= 1023
+    );
+};
+
+// Capture early beforeinstallprompt only on mobile when custom banner will be shown
 let earlyDeferredPrompt: BeforeInstallPromptEvent | null = null;
 if (typeof window !== 'undefined') {
     window.addEventListener('beforeinstallprompt', (e) => {
+        if (!isMobileViewportNow() || isStandaloneMode() || isDismissedRecently()) {
+            return;
+        }
         e.preventDefault();
         earlyDeferredPrompt = e as BeforeInstallPromptEvent;
     });

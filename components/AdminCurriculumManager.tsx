@@ -469,13 +469,13 @@ const AdminCurriculumManager = () => {
 
                 {/* Mobile Quick-Jump Unit Dropdown + Open Editor Bar */}
                 {!loading && curriculum && curriculum.units.length > 0 && (
-                    <div className="flex lg:hidden items-center gap-2 bg-white p-1.5 rounded-2xl border border-gray-100 shadow-sm">
-                        <div className="flex-1 flex items-center gap-2 bg-blue-50/70 px-3 py-2 rounded-xl min-w-0">
-                            <BookOpen size={15} className="text-blue-600 shrink-0" />
+                    <div className="flex lg:hidden items-center gap-1.5 bg-white p-1 rounded-xl border border-gray-100 shadow-sm">
+                        <div className="flex-1 flex items-center gap-1.5 bg-blue-50/70 px-2 py-1 rounded-lg min-w-0">
+                            <BookOpen size={13} className="text-blue-600 shrink-0" />
                             <select
                                 value={activeUnitId || ''}
                                 onChange={(e) => handleSelectUnit(e.target.value, true)}
-                                className="w-full bg-transparent border-none focus:ring-0 text-xs font-bold text-blue-900 truncate tamil-font"
+                                className="w-full !h-6 !min-h-0 !py-0 !px-0 bg-transparent border-none focus:ring-0 text-[11px] font-bold text-blue-900 truncate tamil-font leading-tight"
                             >
                                 {curriculum.units.map(u => (
                                     <option key={u.id} value={u.id}>
@@ -486,7 +486,7 @@ const AdminCurriculumManager = () => {
                         </div>
                         <button
                             onClick={() => activeUnitId && setIsMobileSheetOpen(true)}
-                            className="px-3.5 py-2 bg-blue-600 text-white rounded-xl text-xs font-black uppercase tracking-wider shrink-0 active:scale-95 transition-transform"
+                            className="px-2.5 py-1 h-7 bg-blue-600 text-white rounded-lg text-[11px] font-black uppercase tracking-wider shrink-0 active:scale-95 transition-transform"
                         >
                             Edit
                         </button>
@@ -584,14 +584,14 @@ const AdminCurriculumManager = () => {
 
                                 {/* Unit Switcher Dropdown inside Sheet */}
                                 {curriculum && curriculum.units.length > 0 && (
-                                    <div className="flex-1 min-w-0 bg-blue-50/80 rounded-xl px-2.5 py-1.5 flex items-center gap-1.5">
-                                        <span className="w-5 h-5 rounded-md bg-blue-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                    <div className="flex-1 min-w-0 bg-blue-50/80 rounded-lg px-2 py-1 flex items-center gap-1.5">
+                                        <span className="w-4 h-4 rounded bg-blue-600 text-white text-[9px] font-black flex items-center justify-center shrink-0">
                                             {activeUnit?.unitNumber || '-'}
                                         </span>
                                         <select
                                             value={activeUnitId || ''}
                                             onChange={(e) => handleSelectUnit(e.target.value, true)}
-                                            className="w-full bg-transparent border-none focus:ring-0 text-xs font-bold text-blue-950 truncate tamil-font"
+                                            className="w-full !h-6 !min-h-0 !py-0 !px-0 bg-transparent border-none focus:ring-0 text-[11px] font-bold text-blue-950 truncate tamil-font leading-tight"
                                         >
                                             {curriculum.units.map(u => (
                                                 <option key={u.id} value={u.id}>

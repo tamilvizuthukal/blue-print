@@ -41,8 +41,11 @@ const AdminExamConfigManager = () => {
     const [managedExams, setManagedExams] = useState<ManagedExam[]>([]);
 
     const activeTermOptions = React.useMemo(() => {
-        const active = managedExams.filter(e => e.isActive).map(e => e.examTerm as ExamTerm);
-        return active.length > 0 ? Array.from(new Set(active)) : Object.values(ExamTerm);
+        const allTerms = [
+            ...Object.values(ExamTerm),
+            ...managedExams.map(e => e.examTerm as ExamTerm).filter(Boolean),
+        ];
+        return Array.from(new Set(allTerms));
     }, [managedExams]);
 
     useEffect(() => {
@@ -209,35 +212,35 @@ const AdminExamConfigManager = () => {
             </div>
 
             {/* Compact Single-Row Selection Controls (Class, Subject, Exam in one row on all screens) */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-2 sm:p-2.5 grid grid-cols-3 gap-1.5 sm:gap-2.5 items-center">
-                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-xl px-2 sm:px-3 py-1.5 transition-colors border border-transparent hover:border-blue-100 min-w-0">
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-1">Class</label>
+            <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-1.5 sm:p-2 grid grid-cols-3 gap-1.5 sm:gap-2 items-center">
+                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-lg px-2 sm:px-2.5 py-1 transition-colors border border-transparent hover:border-blue-100 min-w-0">
+                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-0.5">Class</label>
                     <select 
                         value={selectedClass} 
                         onChange={(e) => setSelectedClass(parseInt(e.target.value, 10) as ClassLevel)} 
-                        className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate font-['Times_New_Roman']"
+                        className="w-full !h-6 !min-h-0 !py-0 !px-0 bg-transparent border-none font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate font-['Times_New_Roman'] leading-tight"
                     >
                         {Object.values(ClassLevel).filter(v => typeof v === 'number').map(v => <option key={v} value={v}>Class {v}</option>)}
                     </select>
                 </div>
 
-                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-xl px-2 sm:px-3 py-1.5 transition-colors border border-transparent hover:border-blue-100 min-w-0">
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-1">Subject</label>
+                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-lg px-2 sm:px-2.5 py-1 transition-colors border border-transparent hover:border-blue-100 min-w-0">
+                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-0.5">Subject</label>
                     <select 
                         value={selectedSubject} 
                         onChange={(e) => setSelectedSubject(e.target.value as SubjectType)} 
-                        className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate font-['TAU-Paalai']"
+                        className="w-full !h-6 !min-h-0 !py-0 !px-0 bg-transparent border-none font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate font-['TAU-Paalai'] leading-tight"
                     >
                         {Object.values(SubjectType).map(v => <option key={v} value={v}>{v}</option>)}
                     </select>
                 </div>
 
-                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-xl px-2 sm:px-3 py-1.5 transition-colors border border-transparent hover:border-blue-100 min-w-0">
-                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-1">Exam</label>
+                <div className="bg-slate-50/80 hover:bg-blue-50/50 rounded-lg px-2 sm:px-2.5 py-1 transition-colors border border-transparent hover:border-blue-100 min-w-0">
+                    <label className="text-[9px] font-black text-gray-400 uppercase tracking-wider block leading-none mb-0.5">Exam</label>
                     <select 
                         value={selectedTerm} 
                         onChange={(e) => setSelectedTerm(e.target.value as ExamTerm)} 
-                        className="w-full bg-transparent border-none p-0 font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate"
+                        className="w-full !h-6 !min-h-0 !py-0 !px-0 bg-transparent border-none font-bold text-xs sm:text-sm text-gray-800 outline-none cursor-pointer truncate leading-tight"
                     >
                         {activeTermOptions.map(v => <option key={v} value={v}>{v}</option>)}
                     </select>
@@ -320,14 +323,14 @@ const AdminExamConfigManager = () => {
 
                                                 <div className="relative flex items-center gap-2.5 sm:gap-3 pl-1.5">
                                                     {/* Compact Unit Number Pill */}
-                                                    <div className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 shadow-sm ${accent.badge}`}>
+                                                    <div className={`w-9 h-9 rounded-lg flex flex-col items-center justify-center shrink-0 shadow-sm ${accent.badge}`}>
                                                         <span className="text-[7px] font-black uppercase tracking-wider opacity-80 leading-none">Unit</span>
                                                         <input
                                                             type="number"
                                                             value={getInputDisplayValue(idx, 'unitNumber', w.unitNumber)}
                                                             onChange={(e) => handleNumericDraftChange(idx, 'unitNumber', e.target.value)}
                                                             onBlur={() => clearInputDraft(idx, 'unitNumber')}
-                                                            className="bg-transparent w-full text-center outline-none font-black text-sm leading-tight font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                            className="bg-transparent w-full !h-4 !min-h-0 !p-0 text-center outline-none font-black text-xs leading-tight font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                         />
                                                     </div>
 
@@ -351,14 +354,14 @@ const AdminExamConfigManager = () => {
 
                                                     {/* Right Side: Compact % Input + Red Delete Button */}
                                                     <div className="flex items-center gap-1.5 shrink-0">
-                                                        <div className="flex items-center bg-white/90 border border-gray-200 rounded-lg px-1.5 py-0.5 h-7 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition-all">
+                                                        <div className="flex items-center bg-white/90 border border-gray-200 rounded-md px-1.5 py-0 h-6 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-100 transition-all">
                                                             <input
                                                                 type="number"
                                                                 min="0"
                                                                 max="100"
                                                                 step="any"
                                                                 placeholder="0"
-                                                                className="bg-transparent !w-8 !h-5 !min-h-0 !p-0 text-center font-black text-xs text-gray-800 outline-none font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                className="bg-transparent !w-7 !h-4 !min-h-0 !p-0 text-center font-black text-[11px] text-gray-800 outline-none font-['Times_New_Roman'] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                                 value={getInputDisplayValue(idx, 'percentage', w.percentage)}
                                                                 onChange={(e) => handleNumericDraftChange(idx, 'percentage', e.target.value)}
                                                                 onBlur={() => clearInputDraft(idx, 'percentage')}
@@ -369,17 +372,17 @@ const AdminExamConfigManager = () => {
 
                                                         <button
                                                             onClick={() => removeWeightage(idx)}
-                                                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-red-50 text-red-500 border border-red-100 hover:bg-red-500 hover:text-white hover:border-red-500 active:scale-95 transition-all shrink-0"
+                                                            className="w-6 h-6 flex items-center justify-center rounded-md bg-red-50 text-red-500 border border-red-100 hover:bg-red-500 hover:text-white hover:border-red-500 active:scale-95 transition-all shrink-0"
                                                             title="Delete Rule"
                                                             aria-label="Delete Rule"
                                                         >
-                                                            <Trash2 size={14} />
+                                                            <Trash2 size={13} />
                                                         </button>
                                                     </div>
                                                 </div>
 
                                                 {/* Bottom Row: Compact Min / Max Range */}
-                                                <div className="mt-2.5 pt-2 border-t border-gray-100 pl-1.5 flex items-center gap-2 text-[10px] text-gray-500">
+                                                <div className="mt-2 pt-1.5 border-t border-gray-100 pl-1.5 flex items-center gap-1.5 text-[10px] text-gray-500">
                                                     <span className="font-semibold">Min:</span>
                                                     <input
                                                         type="number"
@@ -390,7 +393,7 @@ const AdminExamConfigManager = () => {
                                                         value={getInputDisplayValue(idx, 'minPercentage', w.minPercentage)}
                                                         onChange={(e) => handleNumericDraftChange(idx, 'minPercentage', e.target.value)}
                                                         onBlur={() => clearInputDraft(idx, 'minPercentage')}
-                                                        className="!w-10 !h-6 !min-h-0 !py-0 !px-1 rounded-md border border-gray-200 bg-white/90 text-center font-bold text-[11px] text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        className="!w-9 !h-5 !min-h-0 !py-0 !px-1 rounded border border-gray-200 bg-white/90 text-center font-bold text-[11px] text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                         aria-label={`Unit ${w.unitNumber} Min Percentage`}
                                                     />
                                                     <span>%</span>
@@ -404,7 +407,7 @@ const AdminExamConfigManager = () => {
                                                         value={getInputDisplayValue(idx, 'maxPercentage', w.maxPercentage)}
                                                         onChange={(e) => handleNumericDraftChange(idx, 'maxPercentage', e.target.value)}
                                                         onBlur={() => clearInputDraft(idx, 'maxPercentage')}
-                                                        className="!w-10 !h-6 !min-h-0 !py-0 !px-1 rounded-md border border-gray-200 bg-white/90 text-center font-bold text-[11px] text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                        className="!w-9 !h-5 !min-h-0 !py-0 !px-1 rounded border border-gray-200 bg-white/90 text-center font-bold text-[11px] text-gray-700 outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                         aria-label={`Unit ${w.unitNumber} Max Percentage`}
                                                     />
                                                     <span>%</span>

@@ -940,6 +940,25 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     scheduleAllTextareasFit(mobileRootRef.current);
   }, [activeQuestionId]);
 
+  useEffect(() => {
+    if (!activeItem) return;
+    const centerActive = () => {
+      const picker = questionPickerRef.current;
+      const card = picker?.querySelector<HTMLButtonElement>('button.active');
+      if (!picker || !card) return;
+      const pickerRect = picker.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      const centeredLeft = picker.scrollLeft + cardRect.left - pickerRect.left - (picker.clientWidth - card.clientWidth) / 2;
+      picker.scrollTo({ left: Math.max(0, centeredLeft), behavior: 'smooth' });
+    };
+    const frame = window.requestAnimationFrame(centerActive);
+    const timer = window.setTimeout(centerActive, 80);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [activeItem?.id]);
+
   const completedCount = blueprint.items.filter(item => isItemComplete(item, discourses, blueprint.subject)).length;
   const questionMetaReady = activeItem ? isQuestionMetaComplete(activeItem) : false;
   const questionMetaBReady = activeItem ? isQuestionMetaComplete(activeItem, true) : false;
@@ -1576,6 +1595,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
           listStyle: '1',
           items: defaultQuestions.map(q => ({ id: idOf(), text: '', marks: q.marks }))
         };
+        const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
         const discourseField = optionB ? 'discourseIdB' : 'discourseId';
         const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
         const matchedPassageDiscourse = matchingDiscourses.find(d => /பத்தி\s*வாசி|பத்தி\s*படி|passage|comprehension/i.test(d.name)) || matchingDiscourses.find(d => /பத்தி/i.test(d.name));
@@ -1636,6 +1656,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
         const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
         const formatField = optionB ? 'itemFormatB' : 'itemFormat';
+        const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
         const discourseField = optionB ? 'discourseIdB' : 'discourseId';
         const enableDiscourseField = optionB ? 'enableDiscourseB' : 'enableDiscourse';
         const matchedProfileDiscourse = matchingDiscourses.find(d => /தன்விவர|வாழ்க்கை|bio/i.test(d.name));
@@ -1774,11 +1795,11 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
   const renderAnswerBody = (optionB: boolean) => {
     if (!activeItem) return null;
     const mode = defaultAnswerMode(activeItem, optionB);
+    const questionContent = optionB ? activeItem.questionContentB : activeItem.questionContent;
     const blocks = optionB ? activeItem.answerBlocksB : activeItem.answerBlocks;
     let block = blocks?.find((entry: any) => entry.type === mode);
     if (!block) {
       block = emptyContentBlock(mode);
-      const questionContent = optionB ? activeItem.questionContentB : activeItem.questionContent;
       const answerText = optionB ? activeItem.answerTextB : activeItem.answerText;
       const plainAnswer = stripHtml(answerText);
       if (mode === 'list' && questionContent?.type === 'word_sun') {

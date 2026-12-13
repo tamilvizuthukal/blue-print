@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Swal from 'sweetalert2';
+import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
 import { Check, Copy, FileText, Download, FileDown, ChevronLeft, ChevronRight, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { getBlueprints, getQuestionPaperTypes, getUsers, saveBlueprint, getManagedExams, isBlueprintExamActive } from '../services/db';
@@ -698,9 +699,12 @@ const AdminQuestionConsolidator = () => {
         return { filename, text };
     };
 
+    const isLocalHost = () =>
+        typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
     const saveQuestionTxtToDesignCraft = async (filename: string, content: string) => {
-        const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-        const apiUrl = isLocal ? 'http://localhost:5001/api' : `${window.location.origin}/api`;
+        if (!isLocalHost()) return false;
+        const apiUrl = 'http://localhost:5001/api';
         const token = localStorage.getItem('blueprint_token');
         const response = await fetch(`${apiUrl}/designcraft-qp/save-question-txt`, {
             method: 'POST',
@@ -710,7 +714,9 @@ const AdminQuestionConsolidator = () => {
             },
             body: JSON.stringify({ filename, content }),
         });
-        return response.ok;
+        if (!response.ok) return false;
+        const data = await response.json().catch(() => null);
+        return data?.success === true;
     };
 
     const [isDownloadingAllTxt, setIsDownloadingAllTxt] = useState(false);
@@ -814,22 +820,53 @@ const AdminQuestionConsolidator = () => {
         setIsDownloadingAllTxt(true);
         let savedCount = 0;
         let failedCount = 0;
+        const payloads: Array<{ filename: string; text: string }> = [];
         try {
             for (const bp of examFilteredBlueprints) {
-                try {
-                    const { filename, text } = buildTextExportPayload(bp);
-                    const ok = await saveQuestionTxtToDesignCraft(filename, text);
-                    if (ok) savedCount += 1;
-                    else failedCount += 1;
-                } catch {
-                    failedCount += 1;
+                const payload = buildTextExportPayload(bp);
+                payloads.push(payload);
+                if (isLocalHost()) {
+                    try {
+                        const ok = await saveQuestionTxtToDesignCraft(payload.filename, payload.text);
+                        if (ok) savedCount += 1;
+                        else failedCount += 1;
+                    } catch {
+                        failedCount += 1;
+                    }
                 }
             }
+
+            if (isLocalHost() && savedCount > 0) {
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: failedCount === 0 ? 'success' : 'warning',
+                    title: `${savedCount} / ${examFilteredBlueprints.length} டெக்ஸ்ட் கோப்புகள் DesignCraft-QP\\question txt-ல் சேமிக்கப்பட்டது`,
+                    timer: 2600,
+                    showConfirmButton: false,
+                });
+                return;
+            }
+
+            const zip = new JSZip();
+            payloads.forEach(({ filename, text }) => {
+                zip.file(filename, text);
+            });
+            const zipBlob = await zip.generateAsync({ type: 'blob' });
+            const url = URL.createObjectURL(zipBlob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = `QuestionPapers_TXT_${selectedExamKey.replace(/[^\w\-]+/g, '_') || 'All'}.zip`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
+            URL.revokeObjectURL(url);
+
             Swal.fire({
                 toast: true,
                 position: 'top-end',
-                icon: failedCount === 0 ? 'success' : 'warning',
-                title: `${savedCount} / ${examFilteredBlueprints.length} டெக்ஸ்ட் கோப்புகள் DesignCraft-QP\\question txt-ல் சேமிக்கப்பட்டது`,
+                icon: 'success',
+                title: `${payloads.length} டெக்ஸ்ட் கோப்புகள் ZIP-ஆக பதிவிறக்கம் செய்யப்பட்டது`,
                 timer: 2600,
                 showConfirmButton: false,
             });
