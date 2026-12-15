@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { UserCircle, Lock, Eye, EyeOff, Sparkles } from 'lucide-react';
+import { UserCircle, Lock, Eye, EyeOff, Sparkles, Loader2 } from 'lucide-react';
 import { User } from '../types';
 import { login, getPublicSettings } from '../services/db';
 
@@ -8,6 +8,7 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
+    const [isLoggingIn, setIsLoggingIn] = useState(false);
     const [enableSpellCheck, setEnableSpellCheck] = useState(true);
 
     useEffect(() => {
@@ -20,7 +21,9 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (isLoggingIn) return;
         setError('');
+        setIsLoggingIn(true);
         try {
             const result = await login(username, password);
             if (result.success && result.user) {
@@ -34,6 +37,8 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
             }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Database connection failed.');
+        } finally {
+            setIsLoggingIn(false);
         }
     };
 
@@ -136,9 +141,17 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
 
                     <button
                         type="submit"
-                        className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-200 hover:shadow-xl hover:scale-[1.01] transition-all text-sm active:scale-95 cursor-pointer"
+                        disabled={isLoggingIn}
+                        className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-200 hover:shadow-xl hover:scale-[1.01] transition-all text-sm active:scale-95 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed disabled:hover:scale-100"
                     >
-                        Login
+                        {isLoggingIn ? (
+                            <>
+                                <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                                <span>Logging in...</span>
+                            </>
+                        ) : (
+                            'Login'
+                        )}
                     </button>
                 </form>
             </div>

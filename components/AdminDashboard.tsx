@@ -94,7 +94,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
     const [activeTab, setActiveTab] = useState<'completed' | 'pending'>('completed');
     const [loading, setLoading] = useState(true);
     const [currentPage, setCurrentPage] = useState(1);
-    const [pageSize, setPageSize] = useState(5);
+    const [pageSize, setPageSize] = useState(6);
 
     useEffect(() => {
         const loadLiveUsers = async () => {
@@ -810,7 +810,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
                                         }}
                                         className="bg-white border border-gray-100 rounded-xl px-3 py-1.5 text-xs font-black text-gray-700 focus:outline-none shadow-sm cursor-pointer"
                                     >
-                                        {[5, 10, 15, 20, 25].map(size => (
+                                        {[6, 12, 18, 24, 30].map(size => (
                                             <option key={size} value={size}>{size}</option>
                                         ))}
                                     </select>

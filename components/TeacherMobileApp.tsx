@@ -46,6 +46,7 @@ import {
   isNonEmpty, normalizeItemFormat, isSR1, isSR2, isFormatAllowedForMarks,
   discourseRequired, getMC, getMatch, isQuestionMetaComplete, isItemComplete
 } from '../utils/questionValidation';
+import { cleanBlueprintItemQuestionsOnSave, findDoubleSpaceHighlights, findQuestionTextErrorHighlights, getQuestionTextValidationErrorsForSide, syncQuestionEditorCssHighlights } from '../utils/questionTextValidation';
 import './TeacherMobileApp.css';
 
 const USER_NAME_GRADIENTS = [
@@ -331,8 +332,9 @@ function formatBlockMark(value: unknown): string {
   return str;
 }
 
-function blockHTML(block: any, mode: ContentMode): string {
+function blockHTML(block: any, mode: ContentMode, includeMarks = true): string {
   const markSpan = (value: unknown) => {
+    if (!includeMarks) return '';
     const m = formatBlockMark(value);
     return m ? `<div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;padding-right:4px;white-space:nowrap;">${htmlEscape(m)}</div>` : '';
   };
@@ -340,7 +342,8 @@ function blockHTML(block: any, mode: ContentMode): string {
     const rows = (block?.tableRows || [['']]) as string[][];
     const widths = block?.columnWidths || [];
     const columns = Math.max(1, ...rows.map(row => row.length));
-    return `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row, ri) => `<tr>${Array.from({ length: columns }, (_, ci) => `${ci === 1 && columns === 2 ? `<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:14px;text-align:center;font-weight:bold;padding:4px 2px;">:</td>` : ''}<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:${widths[ci] || Math.floor(100 / columns)}%;padding:4px">${htmlEscape(row[ci] || '').replace(/\n/g, '<br/>')}</td>`).join('')}<td class="english-font rubric-mark" style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(block?.rowMarks?.[ri]))}</td></tr>`).join('')}</tbody></table>`;
+    const sep = block?.tableSeparator === undefined ? ':' : String(block.tableSeparator || '');
+    return `<table style="width:100%;border-collapse:collapse"><tbody>${rows.map((row, ri) => `<tr>${Array.from({ length: columns }, (_, ci) => `${ci === 1 && columns === 2 && sep ? `<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:14px;text-align:center;font-weight:bold;padding:4px 2px;">${htmlEscape(sep)}</td>` : ''}<td style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:${widths[ci] || Math.floor(100 / columns)}%;padding:4px">${htmlEscape(row[ci] || '').replace(/\n/g, '<br/>')}</td>`).join('')}${includeMarks ? `<td class="english-font rubric-mark" style="${block?.bordered === false ? 'border:0;' : 'border:1px solid #333;'}width:10%;padding:4px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(block?.rowMarks?.[ri]))}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   }
   if (mode === 'list') {
     const style: ListStyle = block?.listStyle || 'ta';
@@ -350,12 +353,12 @@ function blockHTML(block: any, mode: ContentMode): string {
       if (style === 'bullet') return `<ul>${listRows}</ul>`;
       return `<ol type="${style}">${listRows}</ol>`;
     }
-    return `<div>${entries.map((item: any, index: number) => `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin:3px 0;width:100%;"><div style="display:flex;align-items:flex-start;gap:6px;flex:1;min-width:0;">${style === 'ta' ? `<span style="min-width:10mm;flex-shrink:0;">${listMarker(style, index)}</span>` : ''}<span style="flex:1;min-width:0;">${htmlEscape(item.text || '')}</span></div>${markSpan(item.marks)}</div>`).join('')}</div>`;
+    return `<div>${entries.map((item: any, index: number) => `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin:3px 0;width:100%;"><div style="display:flex;align-items:flex-start;gap:6px;flex:1;min-width:0;">${style === 'ta' ? `<span style="min-width:10mm;flex-shrink:0;">${listMarker(style, index)}</span> ` : ''}<span style="flex:1;min-width:0;">${htmlEscape(item.text || '')}</span></div>${markSpan(item.marks)}</div>`).join('')}</div>`;
   }
   if (mode === 'split_list') {
     const style: ListStyle = block?.listStyle || 'ta';
     const sep = String(block?.splitSeparator || '');
-    return `<table style="width:100%;border-collapse:collapse"><tbody>${(block?.items || []).map((item: any, index: number) => `<tr><td style="padding:3px;white-space:nowrap">${listMarker(style, index)}</td><td style="padding:3px">${htmlEscape(item.left || '')}</td>${sep ? `<td style="padding:3px;text-align:center;white-space:nowrap;font-weight:bold;">${htmlEscape(sep)}</td>` : ''}<td style="padding:3px">${htmlEscape(item.right || '')}</td><td class="english-font rubric-mark" style="padding:3px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(item.marks))}</td></tr>`).join('')}</tbody></table>`;
+    return `<table style="width:100%;border-collapse:collapse"><tbody>${(block?.items || []).map((item: any, index: number) => `<tr><td style="padding:3px;white-space:nowrap">${listMarker(style, index)}</td><td style="padding:3px">${htmlEscape(item.left || '')}</td>${sep ? `<td style="padding:3px;text-align:center;white-space:nowrap;font-weight:bold;">${htmlEscape(sep)}</td>` : ''}<td style="padding:3px">${htmlEscape(item.right || '')}</td>${includeMarks ? `<td class="english-font rubric-mark" style="padding:3px;text-align:right;white-space:nowrap;font-weight:bold;">${htmlEscape(formatBlockMark(item.marks))}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   }
   const body = block?.content || '';
   const m = markSpan(block?.marks);
@@ -412,26 +415,26 @@ function ContentModeSelector({ value, onChange, disabled = false, title, hidden 
   return <div className="tm-answer-mode-row"><span>{title}</span><div>{modes.map(([mode, label, content]) => <button key={mode} title={label} aria-label={label} disabled={disabled} className={value === mode ? 'active' : ''} onClick={() => onChange(mode)}>{content}</button>)}</div></div>;
 }
 
-function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextChange, pasteTarget, onCheck, checkBusy, onCopy, onPaste, missingMarkKeys, keyPrefix = 'a', hideListStyle = false }: { mode: ContentMode; block: any; disabled?: boolean; onChange: (block: any) => void; value?: string; onTextChange?: (value: string) => void; pasteTarget?: SpellTarget; onCheck?: () => void; checkBusy?: boolean; onCopy?: () => void; onPaste?: () => void; missingMarkKeys?: Set<string>; keyPrefix?: string; hideListStyle?: boolean }) {
+function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextChange, pasteTarget, onCheck, checkBusy, onCopy, onPaste, missingMarkKeys, keyPrefix = 'a', hideListStyle = false, hideMarks = false }: { mode: ContentMode; block: any; disabled?: boolean; onChange: (block: any) => void; value?: string; onTextChange?: (value: string) => void; pasteTarget?: SpellTarget; onCheck?: () => void; checkBusy?: boolean; onCopy?: () => void; onPaste?: () => void; missingMarkKeys?: Set<string>; keyPrefix?: string; hideListStyle?: boolean; hideMarks?: boolean }) {
   const items = block?.items || [];
   const listStyle = (block?.listStyle || 'ta') as ListStyle;
   const listStyleControl = <label className="tm-list-style-control"><span>லிஸ்ட் வகை</span><select value={listStyle} disabled={disabled} onChange={event => onChange({ ...block, listStyle: event.target.value as ListStyle })}><option value="ta">அ)</option><option value="1">1)</option><option value="a">a)</option><option value="i">i)</option><option value="bullet">• Bullet</option><option value="none">None</option></select></label>;
   if (mode === 'paragraph') return <div className="tm-paragraph-block">
     {onTextChange && <div className="tm-paragraph-editor-row">
       <div className="tm-field-label" style={{ flex: '1 1 0%', minWidth: 0, margin: 0 }} role="group" aria-label="விடை உரை"><RichTextEditor pasteTarget={pasteTarget} value={value || ''} disabled={disabled} placeholder="விடையை இங்கே எழுதவும்…" onChange={onTextChange} onCheck={onCheck} checkBusy={checkBusy} onCopy={onCopy} onPaste={onPaste}/></div>
-      <label className="tm-row-mark tm-row-mark-stacked"><span>Mark</span><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:para:0`)} value={block?.marks ?? ''} onChange={marks => onChange({ ...block, marks, content: value ?? block?.content })}/></label>
+      {!hideMarks && <label className="tm-row-mark tm-row-mark-stacked"><span>Mark</span><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:para:0`)} value={block?.marks ?? ''} onChange={marks => onChange({ ...block, marks, content: value ?? block?.content })}/></label>}
     </div>}
   </div>;
   if (mode === 'table') {
     const rows = block?.tableRows || [['', '']];
-    return <AnswerTableEditor rows={rows} rowMarks={block?.rowMarks || rows.map(() => '')} disabled={disabled} bordered={block?.bordered ?? true} widths={block?.columnWidths || []} missingMarkKeys={missingMarkKeys} keyPrefix={keyPrefix} onChange={tableRows => onChange({ ...block, tableRows, rowMarks: Array.from({ length: tableRows.length }, (_, index) => block?.rowMarks?.[index] ?? ''), bordered: block?.bordered ?? true, columnWidths: block?.columnWidths || [] })} onRowMarksChange={rowMarks => onChange({ ...block, tableRows: rows, rowMarks })} onBorderChange={bordered => onChange({ ...block, tableRows: rows, bordered })} onWidthChange={columnWidths => onChange({ ...block, tableRows: rows, columnWidths })}/>;
+    return <AnswerTableEditor rows={rows} rowMarks={block?.rowMarks || rows.map(() => '')} disabled={disabled} bordered={block?.bordered ?? true} widths={block?.columnWidths || []} missingMarkKeys={missingMarkKeys} keyPrefix={keyPrefix} hideMarks={hideMarks} separator={block?.tableSeparator === undefined ? ':' : String(block.tableSeparator)} onChange={tableRows => onChange({ ...block, tableRows, rowMarks: Array.from({ length: tableRows.length }, (_, index) => block?.rowMarks?.[index] ?? ''), bordered: block?.bordered ?? true, columnWidths: block?.columnWidths || [] })} onRowMarksChange={rowMarks => onChange({ ...block, tableRows: rows, rowMarks })} onBorderChange={bordered => onChange({ ...block, tableRows: rows, bordered })} onWidthChange={columnWidths => onChange({ ...block, tableRows: rows, columnWidths })} onSeparatorChange={tableSeparator => onChange({ ...block, tableRows: rows, tableSeparator })}/>;
   }
   if (mode === 'list') return <div className="tm-structured-list">
     {!hideListStyle && listStyleControl}
-    {items.map((item: any, index: number) => <div className="tm-structured-item" key={item.id || index}>
+    {items.map((item: any, index: number) => <div className={`tm-structured-item ${hideMarks ? 'no-marks' : ''}`} key={item.id || index}>
       <span className="tm-option-letter" aria-hidden="true">{listMarker(listStyle, index)}</span>
       <textarea rows={1} className="tm-plain-list-input" value={item.text || ''} disabled={disabled} placeholder={`லிஸ்ட் உருப்படி ${index + 1}`} onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, text: e.target.value } : entry) }); }}/>
-      <label className="tm-row-mark"><span>Mark</span><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:list:${index}`)} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></label>
+      {!hideMarks && <label className="tm-row-mark"><span>Mark</span><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:list:${index}`)} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></label>}
       <button className="tm-remove-item" aria-label="லிஸ்ட் உருப்படியை நீக்கு" title="லிஸ்ட் உருப்படியை நீக்கு" disabled={disabled || items.length <= 1} onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })}><Trash2 size={14}/></button>
     </div>)}
     <button className="tm-add-item" disabled={disabled} onClick={() => onChange({ ...block, items: [...items, { id: idOf(), text: '', marks: '' }] })}><Plus size={15}/> லிஸ்ட் உருப்படி சேர்</button>
@@ -440,10 +443,10 @@ function StructuredItemsEditor({ mode, block, disabled, onChange, value, onTextC
   const splitSeparatorControl = <label className="tm-list-style-control"><span>இடைக் குறியீடு</span><select value={splitSep} disabled={disabled} onChange={event => onChange({ ...block, splitSeparator: event.target.value })}><option value="">None</option><option value=":">:</option><option value="-">-</option><option value="=">=</option><option value="→">→</option></select></label>;
   return <div className="tm-structured-list">
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>{listStyleControl}{splitSeparatorControl}</div>
-    <div className="tm-split-list-heading"><span>ஸ்பிளிட் லிஸ்ட்</span><span>ஒவ்வொரு வரிக்கும் Mark</span></div>
+    <div className={`tm-split-list-heading ${hideMarks ? 'no-marks' : ''}`}><span>ஸ்பிளிட் லிஸ்ட்</span>{!hideMarks && <span>ஒவ்வொரு வரிக்கும் Mark</span>}</div>
     {items.map((item: any, index: number) => <div className="tm-split-entry" key={item.id || index}>
       <div className="tm-split-entry-heading"><span className="tm-option-letter" aria-hidden="true">{listMarker(listStyle, index)}</span><button className="tm-remove-item" aria-label="ஸ்பிளிட் லிஸ்ட் உருப்படியை நீக்கு" title="ஸ்பிளிட் லிஸ்ட் உருப்படியை நீக்கு" disabled={disabled || items.length <= 1} onClick={() => onChange({ ...block, items: items.filter((_: any, i: number) => i !== index) })}><Trash2 size={14}/></button></div>
-      <div className={`tm-split-item ${splitSep ? 'has-sep' : ''}`}><textarea rows={1} className="tm-plain-list-input" value={item.left || ''} disabled={disabled} placeholder="இடது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, left: e.target.value } : entry) }); }}/>{splitSep && <span className="tm-split-sep" aria-hidden="true">{splitSep}</span>}<textarea rows={1} className="tm-plain-list-input" value={item.right || ''} disabled={disabled} placeholder="வலது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, right: e.target.value } : entry) }); }}/><MarkInput ariaLabel={`வரிசை ${index + 1} Mark`} disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:split:${index}`)} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/></div>
+      <div className={`tm-split-item ${splitSep ? 'has-sep' : ''} ${hideMarks ? 'no-marks' : ''}`}><textarea rows={1} className="tm-plain-list-input" value={item.left || ''} disabled={disabled} placeholder="இடது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, left: e.target.value } : entry) }); }}/>{splitSep && <span className="tm-split-sep" aria-hidden="true">{splitSep}</span>}<textarea rows={1} className="tm-plain-list-input" value={item.right || ''} disabled={disabled} placeholder="வலது உரை" onChange={e => { fitTextareaToContent(e.target); onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, right: e.target.value } : entry) }); }}/>{!hideMarks && <MarkInput ariaLabel={`வரிசை ${index + 1} Mark`} disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:split:${index}`)} value={item.marks ?? ''} onChange={marks => onChange({ ...block, items: items.map((entry: any, i: number) => i === index ? { ...entry, marks } : entry) })}/> }</div>
     </div>)}
     <button className="tm-add-item" disabled={disabled} onClick={() => onChange({ ...block, items: [...items, { id: idOf(), left: '', right: '', marks: '' }] })}><Plus size={15}/> ஸ்பிளிட் லிஸ்ட் உருப்படி சேர்</button>
   </div>;
@@ -486,6 +489,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
   const [shareToast, setShareToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingBlueprint, setLoadingBlueprint] = useState(false);
+  const [openingBlueprintId, setOpeningBlueprintId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [activeQuestionId, setActiveQuestionId] = useState('');
@@ -844,6 +848,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       return;
     }
     setLoadingBlueprint(true);
+    setOpeningBlueprintId(listItem.id);
     try {
       let full: Blueprint | undefined;
       let loadedFromOfflineCache = false;
@@ -929,6 +934,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       await Swal.fire({ title: 'தேர்வைத் திறக்க முடியவில்லை', text: error instanceof Error ? error.message : 'தரவுத் தொடர்பைச் சரிபார்க்கவும்.', icon: 'error', confirmButtonText: 'சரி' });
     } finally {
       setLoadingBlueprint(false);
+      setOpeningBlueprintId(null);
     }
   };
 
@@ -1079,12 +1085,19 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         }
       }
     }
+    const cleanedItems = screen === 'questions'
+      ? blueprint.items.map(cleanBlueprintItemQuestionsOnSave)
+      : blueprint.items;
     const toSave: Blueprint = {
       ...blueprint,
+      items: cleanedItems,
       isBlueprintSaved: (screen === 'blueprint' || screen === 'questions') ? true : blueprint.isBlueprintSaved,
       isQuestionsSaved: screen === 'questions' ? true : blueprint.isQuestionsSaved,
       updatedAt: new Date().toISOString()
     };
+    if (screen === 'questions') {
+      setBlueprint(toSave);
+    }
     setSaving(true);
     try {
       const status = await persistBlueprintToServerOrQueue(toSave);
@@ -1436,7 +1449,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const currentBlocks = optionB ? activeItem.questionBlocksB : activeItem.questionBlocks;
     const block = currentBlocks?.find((entry: any) => entry.type === mode) || emptyContentBlock(mode);
     const prompt = text || '';
-    const html = `${prompt ? `<p>${prompt}</p>` : ''}${blockHTML(block, mode)}`;
+    const html = `${prompt ? `<p>${prompt}</p>` : ''}${blockHTML(block, mode, false)}`;
     updateItem(activeItem.id, optionB ? { mobileQuestionTextModeB: mode, questionPromptB: prompt, questionBlocksB: [block], questionTextB: html } : { mobileQuestionTextMode: mode, questionPrompt: prompt, questionBlocks: [block], questionText: html });
   };
   const updateQuestionTable = (optionB: boolean, rows: string[][], changes: { bordered?: boolean; columnWidths?: number[] } = {}) => {
@@ -1446,14 +1459,14 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const columnWidths = changes.columnWidths ?? current?.columnWidths ?? [];
     const block = { ...(current || {}), id: idOf(), type: 'table' as const, tableRows: rows, bordered, columnWidths };
     block.rowMarks = block.rowMarks || rows.map(() => '');
-    const html = `${optionB ? activeItem.questionPromptB || '' : activeItem.questionPrompt || ''}${blockHTML(block, 'table')}`;
+    const html = `${optionB ? activeItem.questionPromptB || '' : activeItem.questionPrompt || ''}${blockHTML(block, 'table', false)}`;
     updateItem(activeItem.id, optionB ? { mobileQuestionTextModeB: 'table', questionBlocksB: [block], questionTextB: html } : { mobileQuestionTextMode: 'table', questionBlocks: [block], questionText: html });
   };
   const updateQuestionBlock = (optionB: boolean, block: any) => {
     if (!activeItem) return;
     const mode = (optionB ? activeItem.mobileQuestionTextModeB : activeItem.mobileQuestionTextMode) || 'paragraph';
     const prompt = optionB ? activeItem.questionPromptB || '' : activeItem.questionPrompt || '';
-    const html = mode === 'paragraph' ? blockHTML(block, mode) : `${prompt ? `<p>${prompt}</p>` : ''}${blockHTML(block, mode)}`;
+    const html = mode === 'paragraph' ? blockHTML(block, mode, false) : `${prompt ? `<p>${prompt}</p>` : ''}${blockHTML(block, mode, false)}`;
     updateItem(activeItem.id, optionB ? { questionBlocksB: [block], questionTextB: html } : { questionBlocks: [block], questionText: html });
   };
   const setQuestionText = (optionB: boolean, value: string) => {
@@ -1462,7 +1475,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const blocks = optionB ? activeItem.questionBlocksB : activeItem.questionBlocks;
     const block = blocks?.find((entry: any) => entry.type === mode) || emptyContentBlock(mode);
     if (mode === 'paragraph') block.content = value;
-    const html = mode === 'paragraph' ? blockHTML(block, mode) : `${value ? `<p>${value}</p>` : ''}${blockHTML(block, mode)}`;
+    const html = mode === 'paragraph' ? blockHTML(block, mode, false) : `${value ? `<p>${value}</p>` : ''}${blockHTML(block, mode, false)}`;
     if (optionB) {
       const basePatch: Partial<BlueprintItem> = { questionPromptB: value, questionTextB: html, questionBlocksB: [block] };
       if (isAutoEnabled(activeItem.id, true)) {
@@ -1771,7 +1784,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       const qText = optionB ? item.questionTextB : item.questionText;
       const aText = optionB ? item.answerTextB : item.answerText;
 
-      if (!format) reasons.push(`Type தேர்வு செய்யப்படவில்லை${sideLabel}`);
+      if (!format || !isFormatAllowedForMarks(format, marks)) reasons.push(`Type தேர்வு செய்யப்படவில்லை / மதிப்பெண்ணுக்குப் பொருந்தவில்லை${sideLabel}`);
       if (marks <= 0) reasons.push(`Mark அமைக்கப்படவில்லை${sideLabel}`);
       if (!time || Number(time) <= 0) reasons.push(`Answering Time (நிமி.) அமைக்கப்படவில்லை${sideLabel}`);
       if (!cog) reasons.push(`Cognitive Process தேர்வு செய்யப்படவில்லை${sideLabel}`);
@@ -1791,14 +1804,25 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         reasons.push(`வினா உரை உள்ளிடப்படவில்லை${sideLabel}`);
       }
 
-      const blocks = optionB ? item.answerBlocksB : item.answerBlocks;
-      const hasBlockText = Array.isArray(blocks) && blocks.some((b: any) =>
-        isNonEmpty(b?.content) ||
-        (Array.isArray(b?.items) && b.items.some((x: any) => isNonEmpty(x?.text))) ||
-        (Array.isArray(b?.tableRows) && b.tableRows.some((r: any[]) => Array.isArray(r) && r.some(c => isNonEmpty(String(c || '')))))
+      const qTextErrors = getQuestionTextValidationErrorsForSide(
+        item,
+        optionB,
+        item.id === activeItem?.id && spellIssues.some(s => s.type === 'spelling')
       );
-      if (!isNonEmpty(aText) && !hasBlockText) {
-        reasons.push(`விடை உள்ளிடப்படவில்லை${sideLabel}`);
+      qTextErrors.forEach(err => reasons.push(`${err}${sideLabel}`));
+
+      const isThreeToSix = discourseRequired(marks);
+      const answerInputEnabled = !isThreeToSix || !!(optionB ? (item.enableInputAnswerB || item.enableWriteContentB) : (item.enableInputAnswer || item.enableWriteContent));
+      if (answerInputEnabled) {
+        const blocks = optionB ? item.answerBlocksB : item.answerBlocks;
+        const hasBlockText = Array.isArray(blocks) && blocks.some((b: any) =>
+          isNonEmpty(b?.content) ||
+          (Array.isArray(b?.items) && b.items.some((x: any) => isNonEmpty(x?.text) || isNonEmpty(x?.left) || isNonEmpty(x?.right))) ||
+          (Array.isArray(b?.tableRows) && b.tableRows.some((r: any[]) => Array.isArray(r) && r.some(c => isNonEmpty(String(c || '')))))
+        );
+        if (!isNonEmpty(aText) && !hasBlockText) {
+          reasons.push(`விடை உள்ளிடப்படவில்லை${sideLabel}`);
+        }
       }
     };
 
@@ -1830,7 +1854,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
     const rawFormatVal = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
     const parsedFormat = normalizeItemFormat(rawFormatVal);
-    const format = (parsedFormat && isFormatAllowedForMarks(parsedFormat, marks) ? parsedFormat : '') || (Number(marks) === 1 ? ItemFormat.SR1 : Number(marks) <= 4 ? ItemFormat.CRS1 : ItemFormat.CRL2);
+    const defaultFmt = Number(marks) === 1 ? ItemFormat.SR1 : Number(marks) === 2 ? ItemFormat.CRS1 : Number(marks) <= 4 ? ItemFormat.CRS2 : ItemFormat.CRL2;
+    const format = (parsedFormat && isFormatAllowedForMarks(parsedFormat, marks) ? parsedFormat : '') || defaultFmt;
     const time = optionB ? activeItem.timeB : activeItem.time;
     const knowledgeLevel = optionB ? (activeItem.knowledgeLevelB || activeItem.knowledgeLevel) : activeItem.knowledgeLevel;
     const cognitive = optionB ? (activeItem.cognitiveProcessB || activeItem.cognitiveProcess) : activeItem.cognitiveProcess;
@@ -1848,13 +1873,62 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     ].filter(([value]) => isFormatAllowedForMarks(value, marks));
     const chooseDiscourse = (id: string) => {
       const selected = matchingDiscourses.find(d => d.id === id);
+      const isAkaraVarisai = !!selected && /அகர\s*வரிசை/.test(selected.name || '');
+      const isThanvivaram = !!selected && /தன்விவர/.test(selected.name || '');
+      const existingBlocks = optionB ? activeItem.answerBlocksB : activeItem.answerBlocks;
+      const existingListBlock = existingBlocks?.find((b: any) => b.type === 'list');
+      const hasNonEmptyList = !!existingListBlock?.items?.some((x: any) => isNonEmpty(x?.text));
+      const existingSplitBlock = existingBlocks?.find((b: any) => b.type === 'split_list');
+      const hasNonEmptySplit = !!existingSplitBlock?.items?.some((x: any) => isNonEmpty(x?.left) || isNonEmpty(x?.right));
+      const akaraListBlock = {
+        id: idOf(),
+        type: 'list' as const,
+        listStyle: '1' as const,
+        items: Array.from({ length: 4 }, () => ({ id: idOf(), text: '', marks: '½' })),
+      };
+      const thanvivaramSplitBlock = {
+        id: idOf(),
+        type: 'split_list' as const,
+        listStyle: 'ta' as const,
+        items: Array.from({ length: 6 }, () => ({ id: idOf(), left: '', right: '', marks: '½' })),
+      };
       if (optionB) updateItem(activeItem.id, {
         discourseIdB: selected?.id, enableDiscourseB: !!selected,
-        ...(activeItem.answerPromptB === discourses.find(d => d.id === activeItem.discourseIdB)?.name ? { answerPromptB: '' } : {})
+        ...(isAkaraVarisai ? {
+          enableInputAnswerB: true,
+          enableWriteContentB: true,
+          mobileAnswerModeB: 'list',
+          answerPromptB: 'அகரவரிசை - பொருள் : ',
+          ...(!hasNonEmptyList ? { answerBlocksB: [akaraListBlock] } : {}),
+        } : isThanvivaram ? {
+          enableInputAnswerB: false,
+          enableWriteContentB: false,
+          mobileQuestionModeB: 'paragraph',
+          mobileQuestionTextModeB: 'paragraph',
+          questionContentB: { type: 'text' },
+          mobileAnswerModeB: 'split_list',
+          answerPromptB: 'தன்விவரப் பட்டியல் :',
+          ...(!hasNonEmptySplit ? { answerBlocksB: [thanvivaramSplitBlock] } : {}),
+        } : (activeItem.answerPromptB === discourses.find(d => d.id === activeItem.discourseIdB)?.name ? { answerPromptB: '' } : {})),
       });
       else updateItem(activeItem.id, {
         discourseId: selected?.id, enableDiscourse: !!selected,
-        ...(activeItem.answerPrompt === discourses.find(d => d.id === activeItem.discourseId)?.name ? { answerPrompt: '' } : {})
+        ...(isAkaraVarisai ? {
+          enableInputAnswer: true,
+          enableWriteContent: true,
+          mobileAnswerMode: 'list',
+          answerPrompt: 'அகரவரிசை - பொருள் : ',
+          ...(!hasNonEmptyList ? { answerBlocks: [akaraListBlock] } : {}),
+        } : isThanvivaram ? {
+          enableInputAnswer: false,
+          enableWriteContent: false,
+          mobileQuestionMode: 'paragraph',
+          mobileQuestionTextMode: 'paragraph',
+          questionContent: { type: 'text' },
+          mobileAnswerMode: 'split_list',
+          answerPrompt: 'தன்விவரப் பட்டியல் :',
+          ...(!hasNonEmptySplit ? { answerBlocks: [thanvivaramSplitBlock] } : {}),
+        } : (activeItem.answerPrompt === discourses.find(d => d.id === activeItem.discourseId)?.name ? { answerPrompt: '' } : {})),
       });
     };
     const extractSideFields = (sourceItem: BlueprintItem, isB: boolean): Partial<BlueprintItem> => {
@@ -1928,7 +2002,9 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       const savedTarget = savedItem && targetFmt && savedFmt === targetFmt ? extractSideFields(savedItem, optionB) : undefined;
       const restored = cachedTarget || savedTarget;
 
-      const patch: Partial<BlueprintItem> = optionB ? { itemFormatB: formatValue } : { itemFormat: formatValue };
+      const patch: Partial<BlueprintItem> = optionB
+        ? { itemFormatB: formatValue }
+        : { itemFormat: formatValue, ...(activeItem.hasInternalChoice ? { itemFormatB: formatValue } : {}) };
       if (restored) {
         Object.assign(patch, restored);
         updateItem(activeItem.id, patch);
@@ -2252,7 +2328,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
     const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
     const rawFormat = optionB ? (activeItem.itemFormatB || activeItem.itemFormat) : activeItem.itemFormat;
     const parsedFormat = normalizeItemFormat(rawFormat);
-    const format = (parsedFormat && isFormatAllowedForMarks(parsedFormat, marks) ? parsedFormat : '') || (Number(marks) === 1 ? ItemFormat.SR1 : Number(marks) <= 4 ? ItemFormat.CRS1 : ItemFormat.CRL2);
+    const defaultFmt = Number(marks) === 1 ? ItemFormat.SR1 : Number(marks) === 2 ? ItemFormat.CRS1 : Number(marks) <= 4 ? ItemFormat.CRS2 : ItemFormat.CRL2;
+    const format = (parsedFormat && isFormatAllowedForMarks(parsedFormat, marks) ? parsedFormat : '') || defaultFmt;
     const mode = (optionB ? activeItem.mobileQuestionTextModeB : activeItem.mobileQuestionTextMode) || 'paragraph';
     const blocks = optionB ? activeItem.questionBlocksB : activeItem.questionBlocks;
     const block = blocks?.find((entry: any) => entry.type === mode) || emptyContentBlock(mode);
@@ -2304,7 +2381,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         <ContentModeSelector title="வினா அமைப்பு" hidden={!SHOW_QUESTION_MODE_SELECTOR} value={mode} disabled={!ready} onChange={next => setQuestionTextMode(optionB, next)}/>
         <div className="tm-field-label" role="group" aria-label="வினா உரை"><RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-question`} pasteTarget="question" listIconsOnly enableTableAndImage value={prompt || ''} disabled={!ready} placeholder={optionB ? 'வினா B-ஐ எழுதவும்…' : 'வினாவை இங்கே உள்ளிடவும்…'} onChange={value => setQuestionText(optionB, value)} onCheck={Number(marks) > 2 ? () => void runSpelling('question') : undefined} checkBusy={spellBusy && spellTarget === 'question'} onCopy={() => void copyText(questionText || '')} onPaste={() => void pasteText('question')}/></div>
         {renderReviewSuggestions(optionB ? 'questionTextB' : 'questionText')}
-        <StructuredItemsEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-q-items-${mode}`} mode={mode} block={block} disabled={!ready} onChange={next => updateQuestionBlock(optionB, next)}/>
+        <StructuredItemsEditor hideMarks key={`${activeItem.id}-${optionB ? 'b' : 'a'}-q-items-${mode}`} mode={mode} block={block} disabled={!ready} onChange={next => updateQuestionBlock(optionB, next)}/>
       </> : <>
         <StructuredQuestionEditor
           key={`${activeItem.id}-${optionB ? 'b' : 'a'}-${layout}`}
@@ -2506,7 +2583,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 const completedQns = bp.items.filter(i => isNonEmpty(i.questionText)).length;
                 const completedPct = totalQns > 0 ? Math.min(100, Math.round((completedQns / totalQns) * 100)) : 0;
                 return (
-                  <button className="tm-exam-card" style={{ animationDelay: `${idx * 65}ms` }} key={bp.id} onClick={() => void openExam(bp)}>
+                  <button className="tm-exam-card" style={{ animationDelay: `${idx * 65}ms` }} key={bp.id} disabled={!!openingBlueprintId} onClick={() => void openExam(bp)}>
                     <div className={`tm-exam-card-side ${classTheme}`} aria-label={`வகுப்பு ${rawClass}`}>
                       <span className="tm-exam-class-num">{classNum}</span>
                       {rawClass === 'SSLC' && <span className="tm-exam-class-tag">SSLC</span>}
@@ -2541,7 +2618,11 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                         </div>
                       </div>
                     </div>
-                    <ChevronRight size={18} className="tm-chevron"/>
+                    {openingBlueprintId === bp.id ? (
+                      <LoaderCircle size={18} className="tm-chevron tm-spin" aria-label="ஏற்றப்படுகிறது" />
+                    ) : (
+                      <ChevronRight size={18} className="tm-chevron"/>
+                    )}
                   </button>
                 );
               })}</div>}
@@ -2889,7 +2970,79 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
               </section>
 
               <section className="tm-editor-card tm-answer-card">
-                <div className="tm-card-heading"><div><h2>விடை பகுதி</h2></div><span className={`tm-answer-state ${activeQuestionComplete ? 'ready' : ''}`}>{activeQuestionComplete ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {activeQuestionComplete ? 'முடிந்தது' : 'நிரப்பவும்'}</span></div>
+                <div className="tm-card-heading">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {!blueprint.isLocked && (
+                      <button
+                        type="button"
+                        title="விடையை மட்டும் நீக்குக"
+                        aria-label="விடையை மட்டும் நீக்குக"
+                        style={{ width: '28px', height: '28px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
+                        onClick={async () => {
+                          const res = await Swal.fire({
+                            title: 'விடையை மட்டும் நீக்கவா?',
+                            text: 'இந்த வினாவுக்கான விடைப் பகுதி மட்டுமே நீக்கப்படும். வினா மாற்றப்படாது.',
+                            icon: 'warning',
+                            showCancelButton: true,
+                            confirmButtonText: 'ஆம், நீக்கு',
+                            cancelButtonText: 'ரத்து',
+                            confirmButtonColor: '#dc2626',
+                          });
+                          if (!res.isConfirmed || !activeItem) return;
+                          const clearAnswerPatch: Partial<BlueprintItem> = {
+                            answerText: '',
+                            answerPrompt: '',
+                            answerBlocks: undefined,
+                            mobileAnswerMode: 'paragraph',
+                            structuredAnswers: [],
+                            enableInputAnswer: false,
+                            enableWriteContent: false,
+                            enableFurtherInfo: false,
+                            furtherInfo: '',
+                            discourseId: undefined,
+                            enableDiscourse: false,
+                            ...(activeItem.hasInternalChoice ? {
+                              answerTextB: '',
+                              answerPromptB: '',
+                              answerBlocksB: undefined,
+                              mobileAnswerModeB: 'paragraph',
+                              structuredAnswersB: [],
+                              enableInputAnswerB: false,
+                              enableWriteContentB: false,
+                              enableFurtherInfoB: false,
+                              furtherInfoB: '',
+                              discourseIdB: undefined,
+                              enableDiscourseB: false,
+                            } : {}),
+                          };
+                          const updatedItems = blueprint.items.map(it => it.id === activeItem.id ? { ...it, ...clearAnswerPatch } : it);
+                          const nextBp: Blueprint = { ...blueprint, items: updatedItems, updatedAt: new Date().toISOString() };
+                          setBlueprint(nextBp);
+                          await persistBlueprintToServerOrQueue(nextBp);
+                          await Swal.fire({ toast: true, position: 'top', title: 'விடை நீக்கப்பட்டது', icon: 'success', timer: 1600, showConfirmButton: false });
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                    <h2>விடை பகுதி</h2>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
+                    {!activeItem.hasInternalChoice && !blueprint.isLocked && (!discourseRequired(activeItem.marksPerQuestion) || !!activeItem.enableInputAnswer) && (
+                      <button
+                        type="button"
+                        data-testid="qp-auto-answer"
+                        disabled={autoFillBusyKey === `ans:${getAutoKey(activeItem.id, false)}`}
+                        onClick={() => void runAutoAnswerForSide(activeItem, false)}
+                        className="tm-info-button"
+                        style={{ background: '#059669', color: '#fff', borderColor: '#059669', whiteSpace: 'nowrap' }}
+                      >
+                        {autoFillBusyKey === `ans:${getAutoKey(activeItem.id, false)}` ? <LoaderCircle size={14} className="animate-spin" /> : <Sparkles size={14} />} Auto Answer
+                      </button>
+                    )}
+                    <span className={`tm-answer-state ${activeQuestionComplete ? 'ready' : ''}`}>{activeQuestionComplete ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {activeQuestionComplete ? 'முடிந்தது' : 'நிரப்பவும்'}</span>
+                  </div>
+                </div>
                 {[false, ...(activeItem.hasInternalChoice ? [true] : [])].map((optionB) => {
                   const marks = optionB ? (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) : activeItem.marksPerQuestion;
                   const discourseId = optionB ? activeItem.discourseIdB : activeItem.discourseId;
@@ -2910,11 +3063,11 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                             <input
                               type="checkbox"
                               checked={showAnswerInput}
-                              onChange={e => updateItem(activeItem.id, optionB ? { enableInputAnswerB: e.target.checked } : { enableInputAnswer: e.target.checked })}
+                              onChange={e => updateItem(activeItem.id, optionB ? { enableInputAnswerB: e.target.checked, enableWriteContentB: e.target.checked } : { enableInputAnswer: e.target.checked, enableWriteContent: e.target.checked })}
                             />
                             <span>விடை உள்ளீடு (Answer Input)</span>
                           </label>
-                          {showAnswerInput && !blueprint.isLocked && (
+                          {activeItem.hasInternalChoice && showAnswerInput && !blueprint.isLocked && (
                             <button
                               type="button"
                               data-testid="qp-auto-answer"
@@ -2928,7 +3081,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                           )}
                         </div>
                       ) : (
-                        !blueprint.isLocked && (
+                        activeItem.hasInternalChoice && !blueprint.isLocked && (
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginBottom: '8px' }}>
                             <button
                               type="button"
@@ -3276,12 +3429,48 @@ function MatchEditor({ item, optionB = false, disabled = false, onChange }: { it
   </div>;
 }
 
-function AnswerTableEditor({ rows: sourceRows, rowMarks = [], disabled = false, bordered = true, widths = [], missingMarkKeys, keyPrefix = 'a', onChange, onRowMarksChange, onBorderChange, onWidthChange }: { rows: string[][]; rowMarks?: (string | number)[]; disabled?: boolean; bordered?: boolean; widths?: number[]; missingMarkKeys?: Set<string>; keyPrefix?: string; onChange: (rows: string[][]) => void; onRowMarksChange?: (marks: (string | number)[]) => void; onBorderChange?: (bordered: boolean) => void; onWidthChange?: (widths: number[]) => void }) {
+function ColumnWidthInput({ value, defaultValue, disabled, onCommit }: { value?: number; defaultValue: number; disabled?: boolean; onCommit: (val: number) => void }) {
+  const effective = value || defaultValue;
+  const [draft, setDraft] = useState(String(effective));
+  useEffect(() => {
+    setDraft(String(effective));
+  }, [effective]);
+  return (
+    <input
+      disabled={disabled}
+      type="text"
+      inputMode="numeric"
+      value={draft}
+      onChange={e => {
+        const raw = e.target.value.replace(/[^0-9]/g, '');
+        setDraft(raw);
+        if (raw !== '') {
+          const num = Number(raw);
+          if (num >= 5 && num <= 95) onCommit(num);
+        }
+      }}
+      onBlur={() => {
+        const num = draft === '' ? defaultValue : Math.max(5, Math.min(95, Number(draft) || defaultValue));
+        setDraft(String(num));
+        if (num !== effective) onCommit(num);
+      }}
+    />
+  );
+}
+
+function AnswerTableEditor({ rows: sourceRows, rowMarks = [], disabled = false, bordered = true, widths = [], missingMarkKeys, keyPrefix = 'a', hideMarks = false, separator = ':', onChange, onRowMarksChange, onBorderChange, onWidthChange, onSeparatorChange }: { rows: string[][]; rowMarks?: (string | number)[]; disabled?: boolean; bordered?: boolean; widths?: number[]; missingMarkKeys?: Set<string>; keyPrefix?: string; hideMarks?: boolean; separator?: string; onChange: (rows: string[][]) => void; onRowMarksChange?: (marks: (string | number)[]) => void; onBorderChange?: (bordered: boolean) => void; onWidthChange?: (widths: number[]) => void; onSeparatorChange?: (sep: string) => void }) {
+  const editorRef = useRef<HTMLDivElement>(null);
   const rows = (sourceRows.length ? sourceRows : [['', ''], ['', '']]).map(row => [...row]);
   const columns = Math.max(2, ...rows.map(row => row.length));
   const normalizedRows = rows.map(row => Array.from({ length: columns }, (_, i) => row[i] || ''));
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      editorRef.current?.querySelectorAll('textarea').forEach(ta => fitTextareaToContent(ta as HTMLTextAreaElement));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [normalizedRows, widths]);
   const updateCell = (r: number, c: number, value: string) => onChange(normalizedRows.map((row, ri) => row.map((cell, ci) => ri === r && ci === c ? value : cell)));
-  return <div className="tm-answer-table-editor"><label className="tm-table-border-toggle"><input type="checkbox" disabled={disabled} checked={bordered} onChange={e => onBorderChange?.(e.target.checked)}/> எல்லை கோடுகளைக் காட்டு</label><div className={`tm-table-scroll ${bordered ? 'has-borders' : 'no-borders'}`}><table><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <React.Fragment key={ci}>{ci === 1 && columns === 2 && <td className="tm-table-colon-cell" style={{ width: '16px', textAlign: 'center', fontWeight: 700, padding: '2px', userSelect: 'none' }}>:</td>}<td style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea disabled={disabled} rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => { fitTextareaToContent(e.target); updateCell(ri, ci, e.target.value); }}/></td></React.Fragment>)}<td className="tm-table-score-cell"><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:table:${ri}`)} value={rowMarks[ri] ?? ''} placeholder="Mark" aria-label={`வரிசை ${ri + 1} Mark`} onChange={mark => { const marks = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); marks[ri] = mark; onRowMarksChange?.(marks); }}/></td></tr>)}</tbody></table></div><div className="tm-column-widths">{Array.from({ length: columns }, (_, i) => <label key={i}><span>காலம் {i + 1} (%)</span><input disabled={disabled} type="number" min={5} max={95} value={widths[i] || Math.floor(100 / columns)} onChange={e => { const next = Array.from({ length: columns }, (_, j) => widths[j] || Math.floor(100 / columns)); next[i] = Math.max(5, Math.min(95, Number(e.target.value) || 5)); onWidthChange?.(next); }}/></label>)}</div><div className="tm-table-actions"><button disabled={disabled} onClick={() => onChange([...normalizedRows, Array.from({ length: columns }, () => '')])}><Plus size={14}/> வரிசை</button><button disabled={disabled} onClick={() => { onChange(normalizedRows.map(row => [...row, ''])); onWidthChange?.([...widths, Math.floor(100 / (columns + 1))]); }}><Plus size={14}/> நெடுவரிசை</button><button disabled={disabled} onClick={() => onChange(normalizedRows.length > 1 ? normalizedRows.slice(0, -1) : normalizedRows)}><Trash2 size={14}/> கடைசி வரிசை</button></div></div>;
+  return <div ref={editorRef} className="tm-answer-table-editor"><div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between' }}><label className="tm-table-border-toggle"><input type="checkbox" disabled={disabled} checked={bordered} onChange={e => onBorderChange?.(e.target.checked)}/> எல்லை கோடுகளைக் காட்டு</label>{columns === 2 && onSeparatorChange && <label className="tm-list-style-control"><span>இடைக் குறியீடு</span><select value={separator} disabled={disabled} onChange={e => onSeparatorChange(e.target.value)}><option value="">மறை (None)</option><option value=":">:</option><option value="-">-</option><option value="=">=</option><option value="→">→</option></select></label>}</div><div className={`tm-table-scroll ${bordered ? 'has-borders' : 'no-borders'}`}><table><tbody>{normalizedRows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <React.Fragment key={ci}>{ci === 1 && columns === 2 && separator && <td className="tm-table-colon-cell" style={{ width: '16px', textAlign: 'center', fontWeight: 700, padding: '2px', userSelect: 'none' }}>{separator}</td>}<td style={{ width: `${widths[ci] || Math.floor(100 / columns)}%` }}><textarea disabled={disabled} rows={1} value={cell} placeholder={ri === 0 ? `தலைப்பு ${ci + 1}` : 'உள்ளீடு'} onChange={e => { fitTextareaToContent(e.target); updateCell(ri, ci, e.target.value); }}/></td></React.Fragment>)}{!hideMarks && <td className="tm-table-score-cell"><MarkInput disabled={disabled} isError={missingMarkKeys?.has(`${keyPrefix}:table:${ri}`)} value={rowMarks[ri] ?? ''} placeholder="Mark" aria-label={`வரிசை ${ri + 1} Mark`} onChange={mark => { const marks = Array.from({ length: normalizedRows.length }, (_, index) => rowMarks[index] ?? ''); marks[ri] = mark; onRowMarksChange?.(marks); }}/></td>}</tr>)}</tbody></table></div><div className="tm-column-widths">{Array.from({ length: columns }, (_, i) => <label key={i}><span>காலம் {i + 1} (%)</span><ColumnWidthInput disabled={disabled} value={widths[i]} defaultValue={Math.floor(100 / columns)} onCommit={val => { const next = Array.from({ length: columns }, (_, j) => widths[j] || Math.floor(100 / columns)); next[i] = val; onWidthChange?.(next); }}/></label>)}</div><div className="tm-table-actions"><button disabled={disabled} onClick={() => onChange([...normalizedRows, Array.from({ length: columns }, () => '')])}><Plus size={14}/> வரிசை</button><button disabled={disabled} onClick={() => { onChange(normalizedRows.map(row => [...row, ''])); onWidthChange?.([...widths, Math.floor(100 / (columns + 1))]); }}><Plus size={14}/> நெடுவரிசை</button><button disabled={disabled} onClick={() => onChange(normalizedRows.length > 1 ? normalizedRows.slice(0, -1) : normalizedRows)}><Trash2 size={14}/> கடைசி வரிசை</button></div></div>;
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
@@ -3299,6 +3488,21 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
   const [tablePropertiesTarget, setTablePropertiesTarget] = useState<{ table: HTMLTableElement; cell: HTMLTableCellElement } | null>(null);
   const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null);
   const { push: pushHistory, syncExternal: syncHistory, undo: undoHistory, redo: redoHistory, canUndo, canRedo } = useUndoRedoHistory(value || '');
+  const questionHighlights = useMemo(
+    () => (
+      pasteTarget === 'question'
+        ? findQuestionTextErrorHighlights(value || '')
+        : pasteTarget === 'answer'
+        ? findDoubleSpaceHighlights(value || '')
+        : []
+    ),
+    [pasteTarget, value]
+  );
+  useEffect(() => {
+    if (pasteTarget !== 'question' && pasteTarget !== 'answer') return;
+    syncQuestionEditorCssHighlights(editor.current, questionHighlights.map(h => h.snippet));
+    return () => syncQuestionEditorCssHighlights(editor.current, []);
+  }, [pasteTarget, questionHighlights, value]);
   const emitChange = (nextHtml: string) => {
     pushHistory(nextHtml);
     onChange(nextHtml);
@@ -3610,10 +3814,20 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       }}
       data-paste-target={pasteTarget}
     />
+    {(pasteTarget === 'question' || pasteTarget === 'answer') && questionHighlights.length > 0 && (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '5px 8px', borderTop: '1px solid #fecaca', background: '#fff5f5', fontSize: '11px', lineHeight: 1.35 }}>
+        {questionHighlights.map((item, idx) => (
+          <span key={`${item.snippet}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '1px 6px', borderRadius: '6px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', fontWeight: 700 }} title={item.reason}>
+            <span>“{item.snippet}”</span>
+            <span style={{ fontWeight: 500, color: '#b91c1c' }}>— {item.reason}</span>
+          </span>
+        ))}
+      </div>
+    )}
   </div>;
 }
 
-export function AnalysisScreen({ blueprint, curriculum, paperType, onGoQuestions }: { blueprint: Blueprint; curriculum: Curriculum; paperType?: QuestionPaperType; onGoQuestions: () => void }) {
+export function AnalysisScreen({ blueprint, curriculum, paperType, onGoQuestions, onBack }: { blueprint: Blueprint; curriculum: Curriculum; paperType?: QuestionPaperType; onGoQuestions: () => void; onBack?: () => void }) {
   const questionsWritten = blueprint.items.filter(item => isNonEmpty(item.questionText)).length;
   const answersWritten = blueprint.items.filter(item => isNonEmpty(item.answerText) || !!item.discourseId).length;
   const formatSections = (paperType?.sections || []).map(section => {
@@ -3639,5 +3853,5 @@ export function AnalysisScreen({ blueprint, curriculum, paperType, onGoQuestions
     };
   }).filter(r => r.marks > 0);
   const readiness = Math.round(((questionsWritten + answersWritten) / Math.max(1, blueprint.items.length * 2)) * 100);
-  return <main className="tm-screen-content tm-analysis-screen"><div className="tm-section-title"><div><h2>Analysis</h2><p>தேர்வு அமைப்பு மற்றும் உள்ளீட்டு நிலை</p></div><button className="tm-refresh-button" onClick={onGoQuestions}><PencilLine size={15}/> திருத்தவும்</button></div><div className="tm-analysis-hero"><span>மொத்த Markகள்</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong><div className="tm-progress-track"><span style={{ width: `${readiness}%` }}/></div><p>{readiness}% உள்ளீடு நிறைவு — {blueprint.items.length} blueprint item-கள்</p></div><div className="tm-analysis-kpis"><div><strong>{questionsWritten}/{blueprint.items.length}</strong><span>வினா உரைகள்</span></div><div><strong>{answersWritten}/{blueprint.items.length}</strong><span>விடை / Discourse</span></div><div><strong>{blueprint.items.filter(i => i.hasInternalChoice).length}</strong><span>Internal choices</span></div></div><section className="tm-analysis-section"><h3><Layers3 size={17}/> பிரிவு வாரியான நிலை</h3>{formatSections.map(({ section, actual, count }) => <div className="tm-analysis-row" key={section.id}><div><strong>{formatMobileMark(section.marks)} Mark</strong><small>{count}/{section.count} வினாக்கள்</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, section.count ? count / section.count * 100 : 0)}%` }}/></div><b>{formatMobileMark(actual)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BookOpen size={17}/> Unit Mark பகிர்வு</h3>{unitRows.map(({ unit, marks, count }) => <div className="tm-analysis-row" key={unit.id}><div><strong>{unit.unitNumber}. {unit.name}</strong><small>{Math.round(marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(marks)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BarChart3 size={17}/> Cognitive செயல்முறை</h3>{cognitiveRows.map(row => <div className="tm-analysis-row" key={row.name}><div><strong>{row.name}</strong><small>{Math.round(row.marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, row.marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(row.marks)}M <span>({row.count})</span></b></div>)}</section><button className="tm-primary-action tm-analysis-cta" onClick={onGoQuestions}><PencilLine size={17}/> வினா / விடையைத் தொடரவும்</button></main>;
+  return <main className="tm-screen-content tm-analysis-screen"><div className="tm-section-title"><div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>{onBack && <button type="button" className="tm-info-button" onClick={onBack} title="வினாத்தாள் முகப்புக்குத் திரும்பு"><ArrowLeft size={15}/> Back</button>}<div><h2>Analysis</h2><p>தேர்வு அமைப்பு மற்றும் உள்ளீட்டு நிலை</p></div></div><button className="tm-refresh-button" onClick={onGoQuestions}><PencilLine size={15}/> திருத்தவும்</button></div><div className="tm-analysis-hero"><span>மொத்த Markகள்</span><strong>{formatMobileMark(blueprint.totalMarks)}</strong><div className="tm-progress-track"><span style={{ width: `${readiness}%` }}/></div><p>{readiness}% உள்ளீடு நிறைவு — {blueprint.items.length} blueprint item-கள்</p></div><div className="tm-analysis-kpis"><div><strong>{questionsWritten}/{blueprint.items.length}</strong><span>வினா உரைகள்</span></div><div><strong>{answersWritten}/{blueprint.items.length}</strong><span>விடை / Discourse</span></div><div><strong>{blueprint.items.filter(i => i.hasInternalChoice).length}</strong><span>Internal choices</span></div></div><section className="tm-analysis-section"><h3><Layers3 size={17}/> பிரிவு வாரியான நிலை</h3>{formatSections.map(({ section, actual, count }) => <div className="tm-analysis-row" key={section.id}><div><strong>{formatMobileMark(section.marks)} Mark</strong><small>{count}/{section.count} வினாக்கள்</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, section.count ? count / section.count * 100 : 0)}%` }}/></div><b>{formatMobileMark(actual)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BookOpen size={17}/> Unit Mark பகிர்வு</h3>{unitRows.map(({ unit, marks, count }) => <div className="tm-analysis-row" key={unit.id}><div><strong>{unit.unitNumber}. {unit.name}</strong><small>{Math.round(marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(marks)}M <span>({count})</span></b></div>)}</section><section className="tm-analysis-section"><h3><BarChart3 size={17}/> Cognitive செயல்முறை</h3>{cognitiveRows.map(row => <div className="tm-analysis-row" key={row.name}><div><strong>{row.name}</strong><small>{Math.round(row.marks / Math.max(1, blueprint.totalMarks) * 100)}%</small></div><div className="tm-analysis-bar"><span style={{ width: `${Math.min(100, row.marks / Math.max(1, blueprint.totalMarks) * 100)}%` }}/></div><b>{formatMobileMark(row.marks)}M <span>({row.count})</span></b></div>)}</section><button className="tm-primary-action tm-analysis-cta" onClick={onGoQuestions}><PencilLine size={17}/> வினா / விடையைத் தொடரவும்</button></main>;
 }

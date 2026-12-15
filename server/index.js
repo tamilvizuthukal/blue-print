@@ -55,7 +55,7 @@ app.use(express.json({ limit: '50mb' }));
 app.use('/images', express.static(path.resolve(__dirname, '../public/images')));
 
 const GEMINI_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash';
 
 const extractGeminiText = (response) => {
   if (typeof response?.text === 'string') return response.text;
@@ -548,6 +548,7 @@ aiRouter.post('/qp-auto-fill', auth, async (req, res) => {
       ? 'பணி முறை: answer-only. வினா அமைப்பை மாற்றாமல், விடைத் தலைப்பு (answerTitle), விடை முறை (answerMode), விடை உள்ளடக்கம் (answerParagraph / answerPoints / splitItems / tableRows), மற்றும் மதிப்பீட்டுக் கூறுகளுக்கு ஏற்ப suggestedMarks ஆகியவற்றை மட்டும் துல்லியமாக உருவாக்கு.'
       : 'பணி முறை: full. வினா மற்றும் விடைக்கான அனைத்துப் பொருத்தமான புலங்களையும் உருவாக்கு.';
 
+    const effectiveAnswerMode = questionLayout === 'profile_table' ? 'paragraph' : answerMode;
     const prompt = `நீ தமிழ் வினாத்தாள் உருவாக்கத்திற்கான நிபுணர் உதவியாளர்.
 கீழே தரப்பட்ட தமிழ் வினா, பாடநூல் சூழல் மற்றும் Discourse வழிகாட்டுதலைக் கொண்டு, வினாத்தாள் வடிவமைப்பிற்கான கட்டமைக்கப்பட்ட JSON பதிலை மட்டும் உருவாக்கு.
 
@@ -559,7 +560,7 @@ ${subUnitName ? `துணை அலகு / பாடம் (Sub-unit): ${subUn
 தற்போதைய மதிப்பெண்: ${marks ?? 'தானாகப் பரிந்துரை செய்'}
 தற்போதைய வினா வகை (itemFormat): ${itemFormat || 'தானாகத் தீர்மானி'}
 தற்போதைய வினா வடிவம் (questionLayout): ${questionLayout || 'தானாகத் தீர்மானி'}
-தற்போதைய விடை முறை (answerMode): ${answerMode || 'தானாகத் தீர்மானி'}
+தற்போதைய விடை முறை (answerMode): ${effectiveAnswerMode || 'தானாகத் தீர்மானி'}
 
 வினா உரை:
 ${trimmedQuestion}
@@ -575,13 +576,14 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
    - answerMode ("list" அல்லது "paragraph")
    - answerPoints[] (list எனில்) அல்லது answerParagraph (paragraph எனில்)
    - suggestedMarks (பொதுவாக 2 அல்லது 3)
-3. "வாழ்க்கைக் குறிப்பு" / "தன்விவர அட்டவணை" (profile_table) வினாவாக இருந்தால்:
-   - answerTitle: யாரைப்பற்றி வாழ்க்கைக் குறிப்பு எழுதுகிறோமோ அவரின் பெயர் + " - வாழ்க்கைக் குறிப்பு" (எ.கா. "பாரதியார் - வாழ்க்கைக் குறிப்பு")
+3. "வாழ்க்கைக் குறிப்பு" / "தன்விவரப் பட்டியல்" (profile_table) வினாவாக இருந்தால் (அதாவது தன்விவரப் பட்டியலிலிருந்து வாழ்க்கைக் குறிப்பாக மாற்றும் வினா):
+   - மிக முக்கியம்: இதற்கு விடை எப்போதும் "பத்தி" (paragraph) அமைப்பில் மட்டுமே இருக்க வேண்டும்! answerMode கட்டாயம் "paragraph" ஆக இருக்க வேண்டும்; ஒருபோதும் "table" ஆகவோ tableRows ஆகவோ அமைக்கக் கூடாது.
+   - answerTitle: யாரைப்பற்றி வாழ்க்கைக் குறிப்பு எழுதுகிறோமோ அவரின் பெயர் + " - வாழ்க்கைக் குறிப்பு" (எ.கா. "கி. ராஜநாராயணன் - வாழ்க்கைக் குறிப்பு")
    - answerMode: "paragraph"
-   - answerParagraph: கொடுக்கப்பட்ட தன்விவரப் பட்டியல் தகவல்களின் (பெயர், பிறப்பு, பெற்றோர், கல்வி, பணி, விருது, இறப்பு) அடிப்படையில் வாழ்க்கை வரலாறு போன்ற வடிவத்தில் சிறந்த, இயல்பான தமிழ் வாக்கிய அமைப்புடன் கூடிய பத்தி விடை
+   - answerParagraph: கொடுக்கப்பட்ட தன்விவரப் பட்டியல் தகவல்களின் (பெயர், சிறப்புப் பெயர், பிறப்பு, இடம், பெற்றோர், படைப்புகள், விருது, மறைவு போன்றவை) அடிப்படையில், முழுமையான இயல்பான தமிழ் வாக்கியங்களால் கோர்வையாக எழுதப்பட்ட வாழ்க்கைக் குறிப்புப் பத்தி விடை (அட்டவணை அல்லது பட்டியல் வடிவில் அல்ல).
    - itemFormat: "CRS2 - SA"
    - questionLayout: "profile_table"
-   - bioRows: [{ "label": "...", "value": "..." }] (பெயர், பிறப்பு, பெற்றோர், கல்வி, பணி, விருது, இறப்பு போன்றவை)
+   - bioRows: [{ "label": "...", "value": "..." }] (full முறையில் மட்டுமே; answer-only முறையில் விடையை answerParagraph-ல் மட்டும் பத்தியாகத் தருக)
    - suggestedMarks (பொதுவாக 3 அல்லது 4)
 3b. questionLayout === "biography_to_profile" (தமிழ் BT வாழ்க்கைக் குறிப்பு -> தன்விவரப் பட்டியல்) எனில்:
    - வினா பத்தியாக (paragraph) இருக்க வேண்டும். வினா உரை காலியாக இருந்தால் பாடப்பகுதிக்குப் பொருத்தமான ஒருவரின் வாழ்க்கைக் குறிப்புப் பத்தியை "பத்தி" வடிவில் answerParagraph-க்குப் பதிலாக questionText-இல் இல்லாமல், வினா உரை தரப்பட்டிருந்தால் அதிலிருந்து தகவல்களை எடுக்கவும்.
@@ -672,19 +674,30 @@ ${discourseContext}${lessonContext ? `\nபாடநூல் சூழல் (�
 
     let response;
     try {
-      response = await callModelWithTimeout(GEMINI_PRIMARY_MODEL, 20000);
+      response = await callModelWithTimeout(GEMINI_PRIMARY_MODEL, 30000);
     } catch (primaryErr) {
       const classifiedPrimary = classifyGeminiError(primaryErr);
       if (classifiedPrimary.errorCode === 'INVALID_API_KEY' || classifiedPrimary.errorCode === 'QUOTA_EXCEEDED') {
         throw primaryErr;
       }
       console.warn(`${GEMINI_PRIMARY_MODEL} failed [status=${primaryErr?.status || primaryErr?.code || 'unknown'}], falling back to ${GEMINI_FALLBACK_MODEL}:`, primaryErr?.message || primaryErr);
-      response = await callModelWithTimeout(GEMINI_FALLBACK_MODEL, 15000);
+      response = await callModelWithTimeout(GEMINI_FALLBACK_MODEL, 25000);
     }
 
     const rawText = extractGeminiText(response);
     const jsonText = rawText.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
-    let parsed = JSON.parse(jsonText);
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      const firstBrace = jsonText.indexOf('{');
+      const lastBrace = jsonText.lastIndexOf('}');
+      if (firstBrace >= 0 && lastBrace > firstBrace) {
+        parsed = JSON.parse(jsonText.slice(firstBrace, lastBrace + 1));
+      } else {
+        throw new Error('Gemini returned non-JSON response');
+      }
+    }
 
     // Dedicated Tamil spelling & grammar cleanup pass on generated answer text
     if (parsed && typeof parsed === 'object') {

@@ -13,7 +13,7 @@ import {
 import {
     Trash2, Plus, Download, LogOut, FileText,
     Settings, Edit2, Edit3, Save, UserCircle, LayoutDashboard, ChevronLeft, List, CheckCircle, RefreshCw, Clock,
-    Share2, Lock, ChevronDown, ChevronUp, Sparkles, BookOpen, GraduationCap, Filter
+    Share2, Lock, ChevronDown, ChevronUp, Sparkles, BookOpen, GraduationCap, Filter, Loader2
 } from 'lucide-react';
 import { useExport } from '@/hooks/useExport';
 import { ensureBlueprintItemsHaveQNo } from '../utils/reportCalculations';
@@ -124,6 +124,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
     });
     const [isConfigExpanded, setIsConfigExpanded] = useState(true);
     const [sharingBlueprintId, setSharingBlueprintId] = useState<string | null>(null);
+    const [editingBlueprintId, setEditingBlueprintId] = useState<string | null>(null);
     const [filterView, setFilterView] = useState<'all' | 'owned' | 'shared'>('all');
     const [listCombinedFilter, setListCombinedFilter] = useState<string>('all');
     const [isSaving, setIsSaving] = useState(false);
@@ -444,6 +445,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
             Swal.fire("Locked", "This question paper is locked by the admin and cannot be edited.", "info");
             return;
         }
+        setEditingBlueprintId(bp.id);
         try {
             const fullBp = await getBlueprintById(bp.id);
             if (fullBp) {
@@ -469,6 +471,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
         } catch (error) {
             console.error("Failed to load blueprint:", error);
             Swal.fire("Error", "Failed to load blueprint details", "error");
+        } finally {
+            setEditingBlueprintId(null);
         }
     };
 
@@ -1116,17 +1120,18 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                 .ud-new-btn-sm:hover { transform: translateY(-2px); filter: brightness(1.1); box-shadow: 0 8px 15px rgba(37,99,235,0.2); }
 
                 .ud-select-sm {
-                    padding: 0.35rem 0.5rem;
+                    padding: 0.3rem 0.5rem;
                     border: 1px solid var(--ap-border);
-                    border-radius: 6px;
-                    font-size: 0.65rem;
+                    border-radius: 7px;
+                    font-size: 0.7rem;
                     font-weight: 700;
                     background: #fff;
                     color: var(--ap-text);
                     outline: none;
+                    height: 32px;
                 }
                 @media (min-width: 768px) {
-                    .ud-select-sm { padding: 0.55rem 1rem; font-size: 0.85rem; border-radius: 10px; max-width: 220px; }
+                    .ud-select-sm { padding: 0.32rem 0.75rem; font-size: 0.78rem; border-radius: 8px; height: 34px; max-width: 220px; }
                 }
 
                 /* ── Desktop Table (Ultra Premium Design) ────────── */
@@ -1429,9 +1434,11 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                 .ud-form-select, .ud-form-input {
                     background: var(--dash-surface2);
                     border: 1px solid var(--dash-border);
-                    border-radius: 10px;
-                    padding: 0.6rem 0.85rem;
-                    font-size: 0.85rem;
+                    border-radius: 8px;
+                    padding: 0.38rem 0.7rem;
+                    font-size: 0.8rem;
+                    line-height: 1.3;
+                    min-height: 34px;
                     font-family: var(--dash-font);
                     color: var(--dash-text);
                     outline: none;
@@ -1767,9 +1774,9 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                                             }`}
                                                                             title="Edit"
                                                                             onClick={() => handleEdit(bp)}
-                                                                            disabled={!!bp.isLocked}
+                                                                            disabled={!!bp.isLocked || editingBlueprintId === bp.id}
                                                                         >
-                                                                            {bp.isLocked ? <Lock size={15} /> : <Edit3 size={15} />}
+                                                                            {editingBlueprintId === bp.id ? <Loader2 size={15} className="animate-spin" /> : bp.isLocked ? <Lock size={15} /> : <Edit3 size={15} />}
                                                                         </button>
                                                                         {isOwner && (
                                                                             <>
@@ -1937,9 +1944,15 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                             </div>
 
                                                             <div className="ud-card-actions">
-                                                                <button className="ud-card-btn edit" onClick={() => handleEdit(bp)} disabled={!!bp.isLocked}>
-                                                                    {bp.isLocked ? <Lock size={14} /> : <Edit2 size={14} />}
-                                                                    Edit
+                                                                <button className="ud-card-btn edit" onClick={() => handleEdit(bp)} disabled={!!bp.isLocked || editingBlueprintId === bp.id}>
+                                                                    {editingBlueprintId === bp.id ? (
+                                                                        <Loader2 size={14} className="animate-spin" />
+                                                                    ) : (
+                                                                        <>
+                                                                            {bp.isLocked ? <Lock size={14} /> : <Edit2 size={14} />}
+                                                                            Edit
+                                                                        </>
+                                                                    )}
                                                                 </button>
                                                                 {isOwner && (
                                                                     <>

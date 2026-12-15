@@ -92,6 +92,30 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
     const [collapseQuestionTabs] = useState(true);
     const onPageChangeRef = useRef(onPageChange);
     onPageChangeRef.current = onPageChange;
+    const prevPageRef = useRef(activePage);
+    const handlingPopRef = useRef(false);
+
+    useEffect(() => {
+        onPageChangeRef.current?.(activePage);
+        const prev = prevPageRef.current;
+        prevPageRef.current = activePage;
+        if (typeof window !== 'undefined' && prev === 'home' && activePage !== 'home' && !handlingPopRef.current) {
+            window.history.pushState({ ...(window.history.state || {}), ubvSubPage: activePage }, '');
+        }
+        handlingPopRef.current = false;
+    }, [activePage]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const onPopState = () => {
+            if (prevPageRef.current !== 'home') {
+                handlingPopRef.current = true;
+                setActivePage('home');
+            }
+        };
+        window.addEventListener('popstate', onPopState);
+        return () => window.removeEventListener('popstate', onPopState);
+    }, []);
 
     const activeMode = activePage === 'home' ? 'Home' : activePage;
 
@@ -201,7 +225,7 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
                         onUpdateItemField={onUpdateItemField}
                         onSave={onSaveQuestions || onSave}
                         onConfirmAnswerKey={onConfirmAnswerKey}
-                        onBack={onBack}
+                        onBack={() => setActivePage('home')}
                         isSaving={isSaving}
                     />
                 )}
@@ -243,7 +267,7 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
                     />
                 )}
                 {activeMode === 'Reports' && !canOpenReports && <div className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">Reports பக்கத்தைத் திறக்க முதலில் Question Paper-ஐ சேமிக்கவும்.</div>}
-                {activeMode === 'Analysis' && <AnalysisScreen blueprint={blueprint} curriculum={curriculum} paperType={paperType} onGoQuestions={() => canOpenQuestions && setActivePage('Questions')} />}
+                {activeMode === 'Analysis' && <AnalysisScreen blueprint={blueprint} curriculum={curriculum} paperType={paperType} onGoQuestions={() => canOpenQuestions && setActivePage('Questions')} onBack={() => setActivePage('home')} />}
             </div>}
         </div>
     );

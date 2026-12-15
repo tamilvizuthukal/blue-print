@@ -33,7 +33,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     });
     const [pageSize, setPageSize] = useState<number>(() => {
         const saved = Number(localStorage.getItem('adminQpPageSize'));
-        return Number.isFinite(saved) && saved >= 1 ? Math.floor(saved) : 5;
+        return [6, 12, 18, 24, 30].includes(saved) ? saved : 6;
     });
     const prevFilterRef = React.useRef<{ searchTerm: string; selectedFilter: string } | null>(null);
     const [loading, setLoading] = useState(true);
@@ -1120,7 +1120,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                 }}
                                 className="bg-white border border-gray-100 rounded-xl px-3 py-1.5 text-xs font-black text-gray-700 focus:outline-none shadow-sm cursor-pointer"
                             >
-                                {[5, 10, 15, 20, 25].map(size => (
+                                {[6, 12, 18, 24, 30].map(size => (
                                     <option key={size} value={size}>{size}</option>
                                 ))}
                             </select>
@@ -1367,7 +1367,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                     }}
                                     className="bg-white border border-gray-100 rounded-xl px-3 py-1.5 text-xs font-black text-gray-700 focus:outline-none shadow-sm cursor-pointer"
                                 >
-                                    {[5, 10, 15, 20, 25].map(size => (
+                                    {[6, 12, 18, 24, 30].map(size => (
                                         <option key={size} value={size}>{size}</option>
                                     ))}
                                 </select>
@@ -1523,7 +1523,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                         <div className="flex items-center gap-3">
                             <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Rows per page:</span>
                             <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }} className="bg-white border border-gray-100 rounded-xl px-3 py-1.5 text-xs font-black text-gray-700 focus:outline-none shadow-sm cursor-pointer">
-                                {[5, 10, 15, 20, 25].map(size => (<option key={size} value={size}>{size}</option>))}
+                                {[6, 12, 18, 24, 30].map(size => (<option key={size} value={size}>{size}</option>))}
                             </select>
                         </div>
                         <span className="text-xs font-bold text-gray-500">Showing {groupedBlueprints.length === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, groupedBlueprints.length)} of {groupedBlueprints.length} entries</span>

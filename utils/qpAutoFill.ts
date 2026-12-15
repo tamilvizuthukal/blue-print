@@ -554,8 +554,11 @@ function formatBioDateDDMMYYYY(raw: string): string {
   }
 
   // 5. Handle Answer Content & Mode (paragraph | list | split_list | table)
+  const isProfileToBio = existingContent?.type === 'profile_table' || ai.questionLayout === 'profile_table';
   const targetMode: AutoFillContentMode =
-    ai.answerMode === 'list' || ai.answerMode === 'split_list' || ai.answerMode === 'table' || ai.answerMode === 'paragraph'
+    isProfileToBio
+      ? 'paragraph'
+      : ai.answerMode === 'list' || ai.answerMode === 'split_list' || ai.answerMode === 'table' || ai.answerMode === 'paragraph'
       ? ai.answerMode
       : Array.isArray(ai.tableRows) && ai.tableRows.length > 0
       ? 'table'
@@ -848,7 +851,9 @@ export async function executeQpAutoFill(params: {
   const itemFormat = (optionB ? (effectiveItem.itemFormatB || effectiveItem.itemFormat) : effectiveItem.itemFormat) || undefined;
   const activeQMode = optionB ? effectiveItem.mobileQuestionModeB : effectiveItem.mobileQuestionMode;
   const questionLayout = layoutOverride || (activeQMode === 'biography_to_profile' ? 'biography_to_profile' : (optionB ? effectiveItem.questionContentB?.type : effectiveItem.questionContent?.type)) || undefined;
-  const answerMode = answerModeOverride || (optionB ? effectiveItem.mobileAnswerModeB : effectiveItem.mobileAnswerMode) || undefined;
+  const answerMode = questionLayout === 'profile_table'
+    ? 'paragraph'
+    : (answerModeOverride || (optionB ? effectiveItem.mobileAnswerModeB : effectiveItem.mobileAnswerMode) || undefined);
   const resolvedDiscourseId = discourseId || (optionB ? item.discourseIdB : item.discourseId) || undefined;
   const resolvedUnitId = optionB ? (item.unitIdB || item.unitId) : item.unitId;
   const resolvedSubUnitId = optionB ? (item.subUnitIdB || item.subUnitId) : item.subUnitId;

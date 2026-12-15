@@ -262,6 +262,13 @@ body {
 
 .admin-native-shell select {
   cursor: pointer;
+  line-height: 1.3;
+}
+
+::highlight(qp-text-error) {
+  background-color: #fee2e2;
+  color: #991b1b;
+  text-decoration: wavy underline #dc2626;
 }
 
 @media (max-width: 1023px) {
@@ -271,9 +278,12 @@ body {
   .admin-native-shell input[type="email"],
   .admin-native-shell input[type="number"],
   .admin-native-shell input[type="password"] {
-    min-height: 44px;
-    border-radius: 14px;
-    font-size: 14px;
+    min-height: 34px;
+    border-radius: 9px;
+    font-size: 13px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    line-height: 1.3;
   }
 }
 

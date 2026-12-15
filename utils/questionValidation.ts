@@ -1,4 +1,5 @@
 import { BlueprintItem, Discourse, ItemFormat, StructuredQuestionContent } from '../types';
+import { getQuestionTextValidationErrorsForSide } from './questionTextValidation';
 
 export type MatchData = NonNullable<StructuredQuestionContent['matchPairs']>;
 export type MCData = NonNullable<StructuredQuestionContent['multipleChoice']>;
@@ -102,6 +103,7 @@ export function isItemComplete(item: BlueprintItem, discourses?: Discourse[], su
   if (!validateDiscourse(false) || (item.hasInternalChoice && !validateDiscourse(true))) return false;
 
   const validateOption = (optionB: boolean) => {
+    if (getQuestionTextValidationErrorsForSide(item, optionB).length > 0) return false;
     const format = optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat;
     const text = optionB ? item.questionTextB : item.questionText;
     const answer = optionB ? item.answerTextB : item.answerText;
@@ -169,7 +171,7 @@ export function isItemComplete(item: BlueprintItem, discourses?: Discourse[], su
     }
     const marks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
     const isThreeToSix = marks >= 3 && marks <= 6;
-    const answerInputEnabled = !isThreeToSix || !!(optionB ? item.enableInputAnswerB : item.enableInputAnswer);
+    const answerInputEnabled = !isThreeToSix || !!(optionB ? (item.enableInputAnswerB || item.enableWriteContentB) : (item.enableInputAnswer || item.enableWriteContent));
     if (!answerInputEnabled) return true;
     const answerBlocks = optionB ? item.answerBlocksB : item.answerBlocks;
     const hasBlockAnswer = !!answerBlocks?.some((b: any) =>

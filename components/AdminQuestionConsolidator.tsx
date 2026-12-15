@@ -399,20 +399,30 @@ const AdminQuestionConsolidator = () => {
             root.innerHTML = html;
             const out: string[] = [];
 
+            const INLINE_TAGS = new Set([
+                'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'INS',
+                'SUB', 'SUP', 'A', 'FONT', 'MARK', 'CODE', 'SMALL', 'BIG', 'ABBR', 'LABEL',
+            ]);
+            const BLOCK_ELEMENT_TAGS = new Set([
+                'P', 'DIV', 'SECTION', 'LI', 'BLOCKQUOTE', 'PRE', 'ARTICLE',
+                'HEADER', 'FOOTER', 'ASIDE', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION',
+                'DL', 'DT', 'DD', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+            ]);
+            const isInlineStyleBlock = (el: HTMLElement) => {
+                const display = el.style?.display?.toLowerCase() || '';
+                return display === 'block' || display === 'flex' || display === 'grid' || display === 'list-item' || display === 'table' || display === 'table-row';
+            };
+
             const extractInline = (node: Node): string => {
                 if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
                 if (node.nodeType !== Node.ELEMENT_NODE) return '';
                 const el = node as HTMLElement;
                 if (el.tagName === 'BR') return '\n';
+                const isBlock = !INLINE_TAGS.has(el.tagName) || isInlineStyleBlock(el);
                 let s = '';
                 el.childNodes.forEach(c => { s += extractInline(c); });
-                return s;
+                return isBlock ? `\n${s}\n` : s;
             };
-
-            const INLINE_TAGS = new Set([
-                'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'INS',
-                'SUB', 'SUP', 'A', 'FONT', 'MARK', 'CODE', 'SMALL', 'BIG', 'ABBR', 'LABEL',
-            ]);
 
             const walkChildren = (parent: Node) => {
                 let inlineBuf = '';
@@ -439,9 +449,9 @@ const AdminQuestionConsolidator = () => {
                         flushInline();
                         return;
                     }
-                    if (INLINE_TAGS.has(el.tagName) && !el.classList.contains('qp-q__choice')) {
+                    if (INLINE_TAGS.has(el.tagName) && !el.classList.contains('qp-q__choice') && !isInlineStyleBlock(el)) {
                         const hasNestedBlock = Array.from(el.querySelectorAll('*')).some(
-                            c => !INLINE_TAGS.has(c.tagName) && c.tagName !== 'BR'
+                            c => (!INLINE_TAGS.has(c.tagName) && c.tagName !== 'BR') || isInlineStyleBlock(c as HTMLElement)
                         );
                         if (!hasNestedBlock) {
                             inlineBuf += extractInline(el);
@@ -457,8 +467,12 @@ const AdminQuestionConsolidator = () => {
 
             const walk = (node: Node) => {
                 if (node.nodeType === Node.TEXT_NODE) {
-                    const t = (node.textContent || '').replace(/\u00a0/g, ' ').replace(/ {2,}/g, ' ').trim();
-                    if (t) out.push(t);
+                    (node.textContent || '')
+                        .replace(/\u00a0/g, ' ')
+                        .split(/\r?\n/)
+                        .map(l => l.replace(/ {2,}/g, ' ').trim())
+                        .filter(Boolean)
+                        .forEach(l => out.push(l));
                     return;
                 }
                 if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -527,8 +541,26 @@ const AdminQuestionConsolidator = () => {
                     return;
                 }
 
+                // Profile table row
+                if (cls.contains('qp-structured-profile-row')) {
+                    const label = el.querySelector('.qp-structured-profile-label')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+                    const valEl = el.querySelector('.qp-structured-profile-val');
+                    const val = valEl ? extractInline(valEl).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : '';
+                    if (label || val) out.push(`${label} : ${val}`.trim());
+                    return;
+                }
+
                 // Match pairs
                 if (cls.contains('qp-structured-match')) {
+                    if (cls.contains('qp-structured-match--rows')) {
+                        el.querySelectorAll('.qp-structured-match__pair').forEach(pair => {
+                            const cells = Array.from(pair.querySelectorAll('.qp-structured-match__cell'))
+                                .map(c => extractInline(c).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim())
+                                .filter(Boolean);
+                            if (cells.length) out.push(cells.join('    '));
+                        });
+                        return;
+                    }
                     const cols = Array.from(el.querySelectorAll('.qp-structured-match__column'));
                     const leftRows = cols[0] ? Array.from(cols[0].querySelectorAll('.qp-structured-match__row')).map(r => extractInline(r).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()) : [];
                     const rightRows = cols[1] ? Array.from(cols[1].querySelectorAll('.qp-structured-match__row')).map(r => extractInline(r).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()) : [];
@@ -566,8 +598,11 @@ const AdminQuestionConsolidator = () => {
                     const lis = Array.from(el.children).filter(c => c.tagName === 'LI');
                     lis.forEach((li, idx) => {
                         const prefix = el.tagName === 'OL' ? `${idx + 1}. ` : '• ';
-                        const txt = extractInline(li).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
-                        if (txt) out.push(`${prefix}${txt}`);
+                        const liLines = htmlToLines(li.innerHTML);
+                        if (liLines.length > 0) {
+                            out.push(`${prefix}${liLines[0]}`);
+                            liLines.slice(1).forEach(l => out.push(l));
+                        }
                     });
                     return;
                 }
@@ -588,12 +623,16 @@ const AdminQuestionConsolidator = () => {
                     }
                 }
 
+                if (el.tagName === 'HR') {
+                    return;
+                }
+
                 // Generic block elements
-                if (el.tagName === 'P' || el.tagName === 'DIV' || el.tagName === 'SECTION' || el.tagName === 'LI' || /^H[1-6]$/.test(el.tagName)) {
-                    const hasBlockChildren = Array.from(el.children).some(c =>
-                        ['DIV', 'P', 'TABLE', 'UL', 'OL', 'SECTION', 'SVG', 'BR'].includes(c.tagName) || c.tagName.toLowerCase() === 'svg'
+                if (BLOCK_ELEMENT_TAGS.has(el.tagName)) {
+                    const hasBlockDescendants = Array.from(el.querySelectorAll('*')).some(
+                        c => (!INLINE_TAGS.has(c.tagName) && c.tagName !== 'BR') || isInlineStyleBlock(c as HTMLElement)
                     );
-                    if (!hasBlockChildren) {
+                    if (!hasBlockDescendants) {
                         const txt = extractInline(el).replace(/\u00a0/g, ' ').replace(/\r?\n/g, '\n');
                         txt.split('\n').map(l => l.replace(/ {2,}/g, ' ').trim()).filter(Boolean).forEach(l => out.push(l));
                         return;
@@ -642,18 +681,19 @@ const AdminQuestionConsolidator = () => {
                 const roman = secEl.querySelector('.qp-section__roman')?.textContent?.trim() || '';
                 const title = secEl.querySelector('.qp-section__title')?.textContent?.replace(/\s+/g, ' ').trim() || '';
                 const total = secEl.querySelector('.qp-section__total')?.textContent?.replace(/\s+/g, ' ').trim() || '';
-                if (roman || title) lines.push(`${roman} ${title}`.trim());
-                if (total) lines.push(total);
+                const combined = [roman, title, total].filter(Boolean).join(' ').trim();
+                if (combined) lines.push(combined);
                 continue;
             }
 
             if (block.kind === 'question') {
                 const fullEl = document.createElement('div');
                 fullEl.innerHTML = block.html || '';
+                const isContinuation = Boolean(fullEl.querySelector('.qp-q--continuation'));
                 const numEl = fullEl.querySelector('.qp-q__number, .qp-q__num');
-                const qNum = numEl?.textContent?.trim() || (block.questionNumber ? `${block.questionNumber}.` : '');
+                const qNum = isContinuation ? '' : (numEl?.textContent?.trim() || (block.questionNumber ? `${block.questionNumber}.` : ''));
                 if (numEl) numEl.remove();
-                const qHtml = block.fragments.length > 0 ? block.fragments.map(f => f.html).join('') : fullEl.innerHTML;
+                const qHtml = block.fragments.length > 0 ? block.fragments.map(f => f.html).join('\n') : fullEl.innerHTML;
                 const qLines = htmlToLines(qHtml);
                 if (qLines.length > 0) {
                     lines.push(qNum ? `${qNum} ${qLines[0]}` : qLines[0]);
@@ -668,7 +708,13 @@ const AdminQuestionConsolidator = () => {
             blockLines.forEach(l => lines.push(l));
         }
 
-        return lines.join('\n').trim();
+        return lines
+            .join('\n')
+            .trim()
+            .replace(
+                /([•◆]\s*முதல் 15 நிமிடம் சிந்தனை நேரமாகும்\.)\s*\n\s*[•◆]\s*(வினாக்களை வாசித்து விடைகளை வரிசைப்படுத்த இந்த நேரத்தைப் பயன்படுத்தலாம்\.)/g,
+                '$1 $2'
+            );
     };
 
     const buildTextExportPayload = (bp: Blueprint) => {
