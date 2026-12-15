@@ -1,6 +1,12 @@
 @import "tailwindcss";
 
 /* index.css - Main application styles */
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+}
 
 /* Font settings for Reports */
 .reports-container,

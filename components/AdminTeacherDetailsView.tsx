@@ -349,8 +349,8 @@ const AdminTeacherDetailsView = () => {
 
             {/* Table Container */}
             <div className="ap-card overflow-hidden shadow-sm border border-gray-100">
-                <div className="overflow-x-auto scrollbar-hide">
-                    <table className="w-full text-left border-collapse min-w-[1100px] text-[11px]">
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-[11px]">
                         <thead>
                             <tr className="bg-gray-50/80 border-b border-gray-100">
                                 <th className="p-3 font-black text-[9px] text-gray-400 uppercase tracking-widest border-x border-gray-100 w-[18%]">

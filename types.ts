@@ -131,10 +131,21 @@ export enum SchoolType {
   PRIVATE = 'Private'
 }
 
+export interface Lesson {
+  id: string;
+  name: string;
+  learningOutcomes?: string;
+  learningOutcomeList?: string[];
+  loSource?: string;
+}
+
 export interface SubUnit {
   id: string;
   name: string;
   learningOutcomes?: string; // Added field for Learning Outcomes (LOs)
+  learningOutcomeList?: string[]; // Individual LOs for blueprint selection
+  lessons?: Lesson[]; // Textbook lessons under this sub unit
+  loSource?: string;
 }
 
 export interface Unit {
@@ -176,9 +187,9 @@ export interface BlueprintItem {
   answerText?: string;   // Added
   questionType?: QuestionType; // Added new field
   /** Mobile teacher editor mode; optional so older saved blueprints remain compatible. */
-  mobileQuestionMode?: 'multiple_choice' | 'match_pairs' | 'choose_statements';
+  mobileQuestionMode?: 'multiple_choice' | 'match_pairs' | 'choose_statements' | 'paragraph' | 'fill_blank' | 'short_note' | 'biography_to_profile';
   /** Same question subtype for internal-choice option B. */
-  mobileQuestionModeB?: 'multiple_choice' | 'match_pairs' | 'choose_statements';
+  mobileQuestionModeB?: 'multiple_choice' | 'match_pairs' | 'choose_statements' | 'paragraph' | 'fill_blank' | 'short_note' | 'biography_to_profile';
   mobileQuestionTextMode?: 'paragraph' | 'table' | 'list' | 'split_list';
   mobileQuestionTextModeB?: 'paragraph' | 'table' | 'list' | 'split_list';
   questionPrompt?: string;
@@ -188,6 +199,10 @@ export interface BlueprintItem {
   hasInternalChoice?: boolean; // Toggle for "Either/Or" options
   unitIdB?: string;
   subUnitIdB?: string;
+  lessonId?: string;
+  lessonIdB?: string;
+  learningOutcome?: string;
+  learningOutcomeB?: string;
   selectionSource?: 'user' | 'system';
   choiceSelectionSource?: 'user' | 'system';
   questionTextB?: string; // For Option B

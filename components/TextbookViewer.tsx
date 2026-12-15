@@ -238,6 +238,18 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
   useEffect(() => {
     setSelectedSubject(initialSubject);
   }, [initialSubject]);
+
+  useEffect(() => {
+    if (!onBack) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onBack]);
   const [book, setBook] = useState<TextbookBookData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>('');

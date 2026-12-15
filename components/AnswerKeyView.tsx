@@ -857,24 +857,24 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
     return (
         <div className="w-full bg-gray-100 min-h-screen py-4 md:py-8 overflow-x-auto ak-view-root" data-paper-code={paperCodeGI}>
             {!isExportMode && (
-                <div className="mb-6 p-4 rounded-2xl border transition-all no-print bg-white shadow-sm max-w-[210mm] mx-auto w-full">
+                <div className="mb-3 sm:mb-6 p-2 sm:p-4 rounded-xl sm:rounded-2xl border transition-all no-print bg-white shadow-sm max-w-[210mm] mx-auto w-full">
                     {(blueprint.isQuestionConfirmed || blueprint.isAnswerKeyConfirmed) ? (
-                        <div className="flex items-center justify-between bg-emerald-50 border-emerald-200 p-4 rounded-xl text-emerald-800">
-                            <div className="flex items-center gap-3">
-                                <CheckCircle2 className="text-emerald-500 shrink-0" size={24} />
-                                <div>
-                                    <h4 className="font-bold text-sm">Question Paper &amp; Answer Key Confirmed</h4>
-                                    <p className="text-xs opacity-90 mt-0.5">Question paper and answer key have been confirmed successfully.</p>
+                        <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 p-2.5 sm:p-4 rounded-lg sm:rounded-xl text-emerald-800">
+                            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                                <CheckCircle2 className="text-emerald-500 shrink-0 w-5 h-5 sm:w-6 sm:h-6" />
+                                <div className="min-w-0">
+                                    <h4 className="font-bold text-[13px] sm:text-sm leading-tight">Question Paper &amp; Answer Key Confirmed</h4>
+                                    <p className="text-[11px] sm:text-xs opacity-90 mt-0.5 leading-snug">Question paper and answer key have been confirmed successfully.</p>
                                 </div>
                             </div>
                         </div>
                     ) : (
-                        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-xl border ${isAnswerConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                            <div className="flex items-start gap-3">
+                        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 p-2.5 sm:p-4 rounded-lg sm:rounded-xl border ${isAnswerConfirmable ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                            <div className="flex items-start gap-2 sm:gap-3 min-w-0">
                                 {isAnswerConfirmable ? (
-                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5" size={24} />
+                                    <CheckCircle2 className="text-blue-500 shrink-0 mt-0.5 w-5 h-5 sm:w-6 sm:h-6" />
                                 ) : (
-                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={24} />
+                                    <AlertTriangle className="text-amber-500 shrink-0 mt-0.5 w-5 h-5 sm:w-6 sm:h-6" />
                                 )}
                                 <div>
                                     <h4 className="font-bold text-sm">

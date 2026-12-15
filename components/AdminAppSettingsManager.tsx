@@ -12,6 +12,7 @@ const AdminAppSettingsManager = () => {
     });
     const [loading, setLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
+    const [isTogglingSpellCheck, setIsTogglingSpellCheck] = useState(false);
     const [showKey, setShowKey] = useState(false);
 
     // Database management states
@@ -208,6 +209,31 @@ const AdminAppSettingsManager = () => {
         }
     };
 
+    const handlePublicSpellCheckToggle = async () => {
+        if (isTogglingSpellCheck || loading) return;
+        const previousValue = !!settings.enablePublicSpellCheck;
+        const nextValue = !previousValue;
+        const updatedSettings: AppSettings = {
+            ...settings,
+            geminiApiKey: '',
+            clearGeminiApiKey: false,
+            enablePublicSpellCheck: nextValue
+        };
+
+        // Persist immediately: the toggle is a global switch, not a pending form field.
+        setSettings(updatedSettings);
+        setIsTogglingSpellCheck(true);
+        try {
+            await saveAppSettings(updatedSettings);
+        } catch (err) {
+            console.error("Failed to save public spell check setting:", err);
+            setSettings(current => ({ ...current, enablePublicSpellCheck: previousValue }));
+            Swal.fire("Error", "Failed to update the public Spell Check button. Please try again.", "error");
+        } finally {
+            setIsTogglingSpellCheck(false);
+        }
+    };
+
     if (loading) {
         return (
             <div className="flex flex-col items-center justify-center py-20 gap-4">
@@ -318,11 +344,17 @@ const AdminAppSettingsManager = () => {
                             <p className="text-xs text-gray-500 font-medium">
                                 லாகின் பக்கத்தின் மேல்பகுதியில் "Spell Check" பொத்தானைக் காட்டு / மறை (Show or hide the public Spell Check button on the login page).
                             </p>
+                            <p className={`text-[10px] font-bold ${isTogglingSpellCheck ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                {isTogglingSpellCheck ? 'Saving...' : 'Saved immediately'}
+                            </p>
                         </div>
                         <button
                             type="button"
-                            onClick={() => setSettings({ ...settings, enablePublicSpellCheck: !settings.enablePublicSpellCheck })}
-                            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.enablePublicSpellCheck ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                            onClick={handlePublicSpellCheckToggle}
+                            disabled={isTogglingSpellCheck}
+                            aria-pressed={!!settings.enablePublicSpellCheck}
+                            aria-label="Toggle public Spell Check button"
+                            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-60 disabled:cursor-wait ${settings.enablePublicSpellCheck ? 'bg-indigo-600' : 'bg-slate-300'}`}
                         >
                             <span
                                 className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${settings.enablePublicSpellCheck ? 'translate-x-5' : 'translate-x-0'}`}
@@ -347,7 +379,7 @@ const AdminAppSettingsManager = () => {
                     <div className="flex justify-end pt-4">
                         <button
                             type="submit"
-                            disabled={isSaving}
+                            disabled={isSaving || isTogglingSpellCheck}
                             className="flex items-center gap-2 px-8 py-3.5 bg-indigo-600 text-white rounded-2xl font-black text-sm hover:bg-indigo-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all shadow-lg shadow-indigo-200 disabled:opacity-50 disabled:cursor-wait cursor-pointer"
                         >
                             {isSaving ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}

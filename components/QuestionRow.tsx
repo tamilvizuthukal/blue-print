@@ -193,7 +193,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         }
         return {};
     };
-    const getQuestionFormatName = (code: 'SR1' | 'SR2', fallback: string) =>
+    const getQuestionFormatName = (code: 'SR1' | 'SR2' | 'CRS1', fallback: string) =>
         systemSettings?.itemFormats?.find((format: any) => String(format.code).toUpperCase() === code)?.name || fallback;
     const [localActiveTab, setLocalActiveTab] = useState<'question' | 'answer'>('question');
     const [activeAnswerOption, setActiveAnswerOption] = useState<'A' | 'B'>('A');
@@ -940,7 +940,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         if (match) return `${match[1]}½`;
         return str;
     };
-    const questionModeHtml = (mode: QuestionContentMode, block: any, prompt = '') => {
+    const questionModeHtml = (mode: QuestionContentMode, block: any, prompt = '', isAnswer = false) => {
         const markText = (value: unknown) => formatModeMark(value);
         const markSpan = (value: unknown) => {
             if (!isAnswer) return '';
@@ -1019,7 +1019,7 @@ export const QuestionRow = ({ item, index, qNumber, onUpdateItem, availableDisco
         // Structured answer modes are edited in their table/list controls below.
         // Do not also serialize the legacy answer text as a prompt above them.
         const titleHtml = nextBlock.title ? `<p><strong>${escapeModeHtml(nextBlock.title)}</strong></p>` : '';
-        const html = `${titleHtml}${questionModeHtml(mode, nextBlock, '')}`;
+        const html = `${titleHtml}${questionModeHtml(mode, nextBlock, '', true)}`;
         if (optionB) onUpdateItem(item.id, { mobileAnswerModeB: mode, answerBlocksB: [nextBlock], answerTextB: html, enableInputAnswerB: true, enableWriteContentB: true });
         else onUpdateItem(item.id, { mobileAnswerMode: mode, answerBlocks: [nextBlock], answerText: html, enableInputAnswer: true, enableWriteContent: true });
     };

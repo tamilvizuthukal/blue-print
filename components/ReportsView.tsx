@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Swal from 'sweetalert2';
 import { Blueprint, Curriculum, BlueprintItem, QuestionPaperType, Discourse, ReportSettings } from '@/types';
-import { Download, FileText, Settings, X, Check, BarChart3, ChartNoAxesCombined, ClipboardList, ZoomIn, ZoomOut, ArrowLeft } from 'lucide-react';
+import { Download, FileText, Settings, X, Check, BarChart3, ChartNoAxesCombined, ClipboardList, ZoomIn, ZoomOut, ArrowLeft, ChevronDown } from 'lucide-react';
 import { runBulkExportAndMerge } from '../services/pdfExportService';
 import AnswerKeyView from './AnswerKeyView';
 import { Report1 } from './Report1';
@@ -63,6 +63,7 @@ export const ReportsView = ({
     const [isSavingSettings, setIsSavingSettings] = useState(false);
     const [isExportingAll, setIsExportingAll] = useState(false);
     const [isConfirmingReport, setIsConfirmingReport] = useState(false);
+    const [showMobileActions, setShowMobileActions] = useState(false);
     const [internalZoom, setInternalZoom] = useState(1);
     const userZoom = zoomProp !== undefined ? zoomProp : internalZoom;
     const setUserZoom = (updater: number | ((z: number) => number)) => {
@@ -70,6 +71,8 @@ export const ReportsView = ({
         if (onZoomChange) onZoomChange(next);
         else setInternalZoom(next);
     };
+
+    const showAdminActions = isAdmin || isWebmaster;
 
     React.useEffect(() => {
         if (defaultTab) {
@@ -176,10 +179,11 @@ export const ReportsView = ({
     };
 
     const settings = getSettingsForTab(activeTab);
-  const a4PreviewWidth = activeTab === 'report2' || activeTab === 'report3' ? 1122.52 : 793.7;
-    const a4PreviewScale = fitMobileA4 && previewViewportWidth > 0
-        ? Math.min(1, previewViewportWidth / a4PreviewWidth)
-        : 1;
+    const isLandscapeA4 = activeTab === 'report2' || activeTab === 'report3';
+    const a4PreviewWidth = isLandscapeA4 ? 1122.52 : 793.7; // A4 @96dpi
+    const a4PreviewHeight = isLandscapeA4 ? 793.7 : 1122.52;
+    const a4FitScale = previewViewportWidth > 0 ? Math.min(1, (previewViewportWidth - 16) / a4PreviewWidth) : 1;
+    const effectiveZoom = a4FitScale * userZoom;
 
     const handleDownloadWord = (tab: string) => {
         if (onDownloadWord) {
@@ -215,8 +219,99 @@ export const ReportsView = ({
         { id: 'answerkey', label: 'Answer Key', icon: <ClipboardList size={16} /> }
     ];
 
+    const actionButtons = showAdminActions ? (
+        <>
+            {isWebmaster && activeTab !== 'answerkey' && (
+                <button
+                    onClick={handleConfirmReport}
+                    disabled={isConfirmingReport || !!confirmedReports[activeTab] || !onConfirmReport}
+                    title={confirmedReports[activeTab] ? 'This report is confirmed' : `Confirm ${activeTab}`}
+                    className={`h-9 md:h-10 border transition-all inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold px-3 shadow-sm ${confirmedReports[activeTab] ? 'bg-emerald-50 text-emerald-700 border-emerald-200 cursor-default' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 disabled:opacity-60'}`}
+                >
+                    <Check size={15} />
+                    <span>{confirmedReports[activeTab] ? 'Confirmed' : isConfirmingReport ? 'Confirming…' : 'Confirm'}</span>
+                </button>
+            )}
+            {isAdmin && (
+                <>
+                    <button
+                        onClick={() => onDownloadPDF(activeTab)}
+                        title="High Quality PDF (Export)"
+                        className="h-9 md:h-10 bg-white hover:bg-red-50 text-red-700 border border-red-200 hover:border-red-300 transition-all inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold px-3 shadow-sm"
+                    >
+                        <Download size={15} />
+                        <span>HQ PDF</span>
+                    </button>
+                    <button
+                        onClick={() => handleDownloadWord(activeTab)}
+                        title="Export as Word Document"
+                        className="h-9 md:h-10 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 hover:border-blue-300 transition-all inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold px-3 shadow-sm"
+                    >
+                        <FileText size={15} />
+                        <span>Word</span>
+                    </button>
+                    <button
+                        onClick={() => { setIsSettingsOpen(true); setShowMobileActions(false); }}
+                        title="Report Settings"
+                        aria-label="Report Settings"
+                        className="h-9 md:h-10 bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition-all rounded-lg inline-flex items-center gap-1.5 px-3 justify-center shadow-sm text-xs font-semibold"
+                    >
+                        <Settings size={16} />
+                        <span>Settings</span>
+                    </button>
+                </>
+            )}
+            {(isAdmin || isWebmaster) && (
+                <button
+                    onClick={handleExportAllPDFs}
+                    disabled={isExportingAll}
+                    title="Export Report 1, Report 2, Report 3 and Answer Key as one PDF"
+                    className={`h-9 md:h-10 ${isExportingAll ? 'bg-rose-400 border-rose-400 cursor-not-allowed' : 'bg-rose-600 hover:bg-rose-700 border-rose-600'} text-white border transition-all inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold px-3 shadow-sm`}
+                >
+                    <Download size={15} />
+                    <span>{isExportingAll ? 'Exporting…' : 'All Reports PDF'}</span>
+                </button>
+            )}
+        </>
+    ) : null;
+
+    const zoomControls = !hideToolbarZoom ? (
+        <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm shrink-0" aria-label="Report zoom">
+            <button
+                type="button"
+                onClick={() => setUserZoom(z => Math.max(0.5, Math.round((z - 0.15) * 100) / 100))}
+                disabled={userZoom <= 0.5}
+                title="Zoom Out"
+                aria-label="Zoom Out"
+                className="p-1.5 md:p-2 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer"
+            >
+                <ZoomOut size={15} />
+            </button>
+            <button
+                type="button"
+                onClick={() => setUserZoom(1)}
+                title="Reset Zoom"
+                className="px-1 md:px-1.5 py-1.5 rounded-md text-[10px] md:text-[11px] font-bold text-slate-700 hover:bg-slate-100 min-w-[38px] md:min-w-[44px] text-center transition-colors cursor-pointer tabular-nums"
+            >
+                {Math.round(userZoom * 100)}%
+            </button>
+            <button
+                type="button"
+                onClick={() => setUserZoom(z => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))}
+                disabled={userZoom >= 2.5}
+                title="Zoom In"
+                aria-label="Zoom In"
+                className="p-1.5 md:p-2 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer"
+            >
+                <ZoomIn size={15} />
+            </button>
+        </div>
+    ) : null;
+
+    const isPortalReportView = showAdminActions && !hideToolbarZoom;
+
     return (
-        <div className="mt-10 w-full text-black reports-container relative">
+        <div className={`w-full text-black reports-container relative ${isPortalReportView ? 'mt-0' : 'mt-10'}`}>
             <style dangerouslySetInnerHTML={{ __html: `
                 @media print {
                     .reports-container {
@@ -244,130 +339,194 @@ export const ReportsView = ({
                 }
             ` }} />
             
-            <div className="reports-toolbar sticky top-[72px] md:top-[76px] z-20 bg-white py-4 mb-4 no-print border-b flex justify-center items-center gap-4 flex-wrap px-4 shadow-sm">
-                {onBack && (
-                    <button
-                        type="button"
-                        onClick={onBack}
-                        title="வினாத்தாள் ஹோம் பக்கத்திற்குத் திரும்பு"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer"
-                        style={{ height: '40px' }}
-                    >
-                        <ArrowLeft size={16} />
-                        <span>Back</span>
-                    </button>
-                )}
-                <div className="reports-tab-list flex items-center justify-center bg-gray-100 p-1 border border-black/20 overflow-x-auto rounded-xl" role="tablist" aria-label="Report pages">
-                    {tabs.map(tab => (
-                        <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
-                            className={`reports-tab-button inline-flex flex-col items-center justify-center gap-1 text-center px-4 py-2 font-bold transition-all text-sm md:text-base whitespace-nowrap rounded-lg ${activeTab === tab.id ? 'bg-black text-white shadow-md' : 'text-gray-700 hover:bg-gray-200'}`}>
-                            <span className="reports-tab-icon flex items-center justify-center" aria-hidden="true">{tab.icon}</span>
-                            <span className="reports-tab-label">{tab.label}</span>
-                        </button>
-                    ))}
-                </div>
+            <div className={`reports-toolbar sticky z-30 bg-white/95 backdrop-blur-sm mb-4 no-print border-b border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${isPortalReportView ? 'top-0' : 'top-[72px] md:top-[76px]'}`}>
+                {isPortalReportView ? (
+                    <div className="px-3 md:px-5 py-2.5 md:py-3">
+                        {/* Mobile: native-compact header (admin/webmaster) */}
+                        <div className="md:hidden space-y-2">
+                            <div className="flex items-center gap-2">
+                                {onBack && (
+                                    <button
+                                        type="button"
+                                        onClick={onBack}
+                                        title="வினாத்தாள் ஹோம் பக்கத்திற்குத் திரும்பு"
+                                        className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 w-10 h-10 shrink-0 shadow-sm"
+                                        aria-label="Back"
+                                    >
+                                        <ArrowLeft size={18} />
+                                    </button>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-[11px] font-extrabold text-slate-800 truncate leading-tight">Reports Preview</div>
+                                    <div className="text-[10px] font-semibold text-slate-400 truncate leading-tight">A4 Fixed Preview</div>
+                                </div>
+                                {zoomControls}
+                                {showAdminActions && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowMobileActions(v => !v)}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 h-10 shrink-0 text-xs font-bold shadow-sm"
+                                        aria-expanded={showMobileActions}
+                                        aria-controls="mobile-report-actions"
+                                        title="Actions"
+                                    >
+                                        <span>Actions</span>
+                                        <ChevronDown size={15} className={`transition-transform ${showMobileActions ? 'rotate-180' : ''}`} />
+                                    </button>
+                                )}
+                            </div>
 
-                {!hideToolbarZoom && (
-                <div className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-gray-100 p-1" aria-label="Report zoom">
-                    <button
-                        type="button"
-                        onClick={() => setUserZoom(z => Math.max(0.5, Math.round((z - 0.15) * 100) / 100))}
-                        disabled={userZoom <= 0.5}
-                        title="Zoom Out"
-                        aria-label="Zoom Out"
-                        className="p-1.5 rounded-lg text-gray-700 hover:bg-white disabled:opacity-40 transition-colors cursor-pointer"
-                    >
-                        <ZoomOut size={16} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setUserZoom(1)}
-                        title="Reset Zoom"
-                        className="px-2 py-1 rounded-lg text-xs font-bold text-gray-800 hover:bg-white min-w-[48px] text-center transition-colors cursor-pointer"
-                    >
-                        {Math.round(userZoom * 100)}%
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setUserZoom(z => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))}
-                        disabled={userZoom >= 2.5}
-                        title="Zoom In"
-                        aria-label="Zoom In"
-                        className="p-1.5 rounded-lg text-gray-700 hover:bg-white disabled:opacity-40 transition-colors cursor-pointer"
-                    >
-                        <ZoomIn size={16} />
-                    </button>
-                </div>
-                )}
+                            <div className="w-full">
+                                <div className="reports-tab-list grid grid-cols-4 gap-1 bg-slate-100/90 p-1 border border-slate-200/80 rounded-xl shadow-inner w-full" role="tablist" aria-label="Report pages">
+                                    {tabs.map(tab => (
+                                        <button
+                                            key={tab.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={activeTab === tab.id}
+                                            onClick={() => setActiveTab(tab.id)}
+                                            className={`reports-tab-button inline-flex items-center justify-center gap-1 text-center px-1 py-1.5 font-semibold transition-all text-[10px] sm:text-[12px] whitespace-nowrap rounded-lg min-w-0 ${activeTab === tab.id ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}
+                                        >
+                                            <span className={`reports-tab-icon flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 ${activeTab === tab.id ? 'text-indigo-600' : 'text-slate-500'}`} aria-hidden="true">{tab.icon}</span>
+                                            <span className="reports-tab-label truncate">
+                                                {tab.id === 'answerkey' ? (<><span className="hidden min-[390px]:inline">Answer Key</span><span className="min-[390px]:hidden">Ans Key</span></>) : tab.label}
+                                            </span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
 
-                {(isAdmin || isWebmaster) && (
-                <div className="flex gap-2 items-center">
-                    {isWebmaster && activeTab !== 'answerkey' && (
-                        <button
-                            onClick={handleConfirmReport}
-                            disabled={isConfirmingReport || !!confirmedReports[activeTab] || !onConfirmReport}
-                            title={confirmedReports[activeTab] ? 'This report is confirmed' : `Confirm ${activeTab}`}
-                            className={`border-0 p-2 transition-all flex items-center gap-1.5 rounded-lg text-xs font-bold px-3 ${confirmedReports[activeTab] ? 'bg-emerald-100 text-emerald-800 cursor-default' : 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60'}`}
-                            style={{ height: '40px' }}
-                        >
-                            <Check size={16} />
-                            <span>{confirmedReports[activeTab] ? 'Confirmed' : isConfirmingReport ? 'Confirming…' : 'Confirm Report'}</span>
-                        </button>
-                    )}
-                    {isAdmin && (
-                        <>
-                            <button
-                                onClick={() => onDownloadPDF(activeTab)}
-                                title="High Quality PDF (Export)"
-                                className="bg-red-600 hover:bg-red-700 text-white border-0 p-2 transition-all flex items-center gap-1.5 rounded-lg text-xs font-bold px-3"
-                                style={{ height: '40px' }}
-                            >
-                                <Download size={16} />
-                                <span className="hidden sm:inline">HQ PDF</span>
-                            </button>
-                            <button
-                                onClick={() => handleDownloadWord(activeTab)}
-                                title="Export as Word Document"
-                                className="bg-blue-700 hover:bg-blue-800 text-white border-0 p-2 transition-all flex items-center gap-1.5 rounded-lg text-xs font-bold px-3"
-                                style={{ height: '40px' }}
-                            >
-                                <FileText size={16} />
-                                <span className="hidden sm:inline">Word</span>
-                            </button>
-                            <button onClick={() => setIsSettingsOpen(true)} className="bg-gray-100 text-black border border-gray-300 p-2 hover:bg-gray-200 transition-all rounded-lg flex items-center justify-center" style={{ width: '40px', height: '40px' }}><Settings size={18} /></button>
-                        </>
-                    )}
-                    {(isAdmin || isWebmaster) && (
-                        <button
-                            onClick={handleExportAllPDFs}
-                            disabled={isExportingAll}
-                            title="Export Report 1, Report 2, Report 3 and Answer Key as one PDF"
-                            className={`${isExportingAll ? 'bg-red-400 cursor-not-allowed' : 'bg-rose-700 hover:bg-rose-800'} text-white border-0 p-2 transition-all flex items-center gap-1.5 rounded-lg text-xs font-bold px-3`}
-                            style={{ height: '40px' }}
-                        >
-                            <Download size={16} />
-                            <span>{isExportingAll ? 'Exporting…' : 'All Reports PDF'}</span>
-                        </button>
-                    )}
-                </div>
+                            {showAdminActions && showMobileActions && (
+                                <div id="mobile-report-actions" className="rounded-xl border border-slate-200 bg-slate-50/80 p-2">
+                                    <div className="flex flex-wrap gap-2 items-center">
+                                        {actionButtons}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Desktop: compact single-row toolbar */}
+                        <div className="hidden md:flex items-center gap-3">
+                            <div className="flex items-center gap-2 shrink-0">
+                                {onBack && (
+                                    <button
+                                        type="button"
+                                        onClick={onBack}
+                                        title="வினாத்தாள் ஹோம் பக்கத்திற்குத் திரும்பு"
+                                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 px-3 py-2 text-sm font-semibold transition-all cursor-pointer shadow-sm h-10"
+                                    >
+                                        <ArrowLeft size={16} className="shrink-0" />
+                                        <span>Back</span>
+                                    </button>
+                                )}
+                            </div>
+
+                            <div className="flex-1 flex justify-center min-w-0">
+                                <div className="reports-tab-list inline-flex items-center bg-slate-100/90 p-1 border border-slate-200/80 overflow-x-auto rounded-xl shadow-inner max-w-full" role="tablist" aria-label="Report pages">
+                                    {tabs.map(tab => (
+                                        <button
+                                            key={tab.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={activeTab === tab.id}
+                                            onClick={() => setActiveTab(tab.id)}
+                                            className={`reports-tab-button inline-flex items-center justify-center gap-2 text-center px-3 lg:px-4 py-2 font-semibold transition-all text-[13px] lg:text-sm whitespace-nowrap rounded-lg ${activeTab === tab.id ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}
+                                        >
+                                            <span className={`reports-tab-icon flex items-center justify-center shrink-0 ${activeTab === tab.id ? 'text-indigo-600' : 'text-slate-500'}`} aria-hidden="true">{tab.icon}</span>
+                                            <span className="reports-tab-label">{tab.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                                {zoomControls}
+                                {showAdminActions && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowMobileActions(v => !v)}
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 h-10 text-xs font-semibold shadow-sm"
+                                        aria-expanded={showMobileActions}
+                                        aria-controls="desktop-report-actions"
+                                        title="Show actions"
+                                    >
+                                        <span>Actions</span>
+                                        <ChevronDown size={15} className={`transition-transform ${showMobileActions ? 'rotate-180' : ''}`} />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {showAdminActions && showMobileActions && (
+                            <div id="desktop-report-actions" className="hidden md:block mt-2.5 pt-2.5 border-t border-slate-200/80">
+                                <div className="flex flex-wrap gap-2 items-center justify-end">
+                                    {actionButtons}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <div className="px-3 md:px-5 py-3 md:py-3.5">
+                        <div className="flex flex-wrap md:flex-nowrap items-center gap-2.5 md:gap-4">
+                            <div className="order-1 flex items-center gap-2 shrink-0">
+                                {onBack && (
+                                    <button
+                                        type="button"
+                                        onClick={onBack}
+                                        title="வினாத்தாள் ஹோம் பக்கத்திற்குத் திரும்பு"
+                                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 px-3 py-2 text-sm font-semibold transition-all cursor-pointer shadow-sm h-10"
+                                    >
+                                        <ArrowLeft size={16} className="shrink-0" />
+                                        <span>Back</span>
+                                    </button>
+                                )}
+                            </div>
+                            <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 flex justify-center min-w-0">
+                                <div className="reports-tab-list inline-flex items-center bg-slate-100/90 p-1 border border-slate-200/80 overflow-x-auto rounded-xl shadow-inner max-w-full" role="tablist" aria-label="Report pages">
+                                    {tabs.map(tab => (
+                                        <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
+                                            className={`reports-tab-button inline-flex items-center justify-center gap-2 text-center px-3 md:px-4 py-2 font-semibold transition-all text-[13px] md:text-sm whitespace-nowrap rounded-lg ${activeTab === tab.id ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}>
+                                            <span className={`reports-tab-icon flex items-center justify-center shrink-0 ${activeTab === tab.id ? 'text-indigo-600' : 'text-slate-500'}`} aria-hidden="true">{tab.icon}</span>
+                                            <span className="reports-tab-label">{tab.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="order-2 md:order-3 ml-auto md:ml-0 flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                                {!hideToolbarZoom && (
+                                    <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm" aria-label="Report zoom">
+                                        <button type="button" onClick={() => setUserZoom(z => Math.max(0.5, Math.round((z - 0.15) * 100) / 100))} disabled={userZoom <= 0.5} title="Zoom Out" aria-label="Zoom Out" className="p-2 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer"><ZoomOut size={15} /></button>
+                                        <button type="button" onClick={() => setUserZoom(1)} title="Reset Zoom" className="px-1.5 py-1.5 rounded-md text-[11px] font-bold text-slate-700 hover:bg-slate-100 min-w-[44px] text-center transition-colors cursor-pointer tabular-nums">{Math.round(userZoom * 100)}%</button>
+                                        <button type="button" onClick={() => setUserZoom(z => Math.min(2.5, Math.round((z + 0.15) * 100) / 100))} disabled={userZoom >= 2.5} title="Zoom In" aria-label="Zoom In" className="p-2 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer"><ZoomIn size={15} /></button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
                 )}
             </div>
 
-            <div ref={previewViewportRef} className={`reports-preview-viewport w-full overflow-x-auto custom-scrollbar ${userZoom > 1 ? 'is-zoomed' : ''}`}>
-                <div className="reports-visible-content flex flex-col items-center" style={{
+            <div ref={previewViewportRef} className={`reports-preview-viewport w-full overflow-auto custom-scrollbar py-2 sm:py-3 ${effectiveZoom > a4FitScale ? 'is-zoomed' : ''}`}>
+                <div className="reports-visible-content flex flex-col items-center min-w-full px-2" style={{
                     fontFamily: `${settings.fontFamilyEnglish || 'Georgia'}, ${settings.fontFamily}, serif`,
                     fontSize: `${settings.fontSizeBody}pt`,
-                    height: 'auto !important',
-                    overflow: 'visible !important'
                 }}>
-                    {activeTab === 'report3' && <div style={userZoom !== 1 ? { zoom: userZoom } : undefined}><Report3 blueprint={blueprint} data={reportData} /></div>}
-                    {activeTab === 'report2' && <div className={`mobile-a4-preview is-landscape ${fitMobileA4 ? 'is-mobile-fit' : ''}`} style={fitMobileA4 || userZoom !== 1 ? { zoom: (fitMobileA4 ? a4PreviewScale : 1) * userZoom } : undefined}><Report2 blueprint={blueprint} data={reportData} /></div>}
-                    {activeTab === 'report1' && <div className={`mobile-a4-preview is-portrait ${fitMobileA4 ? 'is-mobile-fit' : ''}`} style={fitMobileA4 || userZoom !== 1 ? { zoom: (fitMobileA4 ? a4PreviewScale : 1) * userZoom } : undefined}><Report1 blueprint={blueprint} data={reportData} /></div>}
-                    {activeTab === 'answerkey' && (
-                        <div className="flex-1 w-full overflow-auto" style={userZoom !== 1 ? { zoom: userZoom } : undefined}>
+                    <div
+                        className="a4-preview-sheet bg-white shadow-sm ring-1 ring-slate-200/70 mx-auto"
+                        style={{
+                            width: `${a4PreviewWidth}px`,
+                            minWidth: `${a4PreviewWidth}px`,
+                            minHeight: `${a4PreviewHeight}px`,
+                            zoom: effectiveZoom,
+                        }}
+                    >
+                        {activeTab === 'report3' && <Report3 blueprint={blueprint} data={reportData} />}
+                        {activeTab === 'report2' && <Report2 blueprint={blueprint} data={reportData} />}
+                        {activeTab === 'report1' && <Report1 blueprint={blueprint} data={reportData} />}
+                        {activeTab === 'answerkey' && (
                             <AnswerKeyView blueprint={blueprint} curriculum={curriculum} discourses={discourses} isExportMode={false} settings={getSettingsForTab('answerkey')} onConfirmAnswerKey={onConfirmAnswerKey} />
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
             </div>
 

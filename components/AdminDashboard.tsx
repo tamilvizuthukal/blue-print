@@ -456,13 +456,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onEditBlueprint }
 
                 <div className="flex items-center gap-3 sm:gap-4 p-2 bg-white/80 backdrop-blur-md rounded-3xl border border-gray-100 shadow-sm w-fit">
                     <div className="flex items-center gap-3 bg-gray-50/50 p-2.5 sm:p-3 rounded-2xl border border-gray-100/50">
-                        <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl ${isHealthy ? 'bg-green-100 text-green-600 shadow-green-50' : 'bg-red-100 text-red-600 shadow-red-50'} flex items-center justify-center shadow-lg transition-all`}>
+                        <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl ${isHealthy ? 'bg-green-100 text-green-600 shadow-green-50' : health.status === 'connecting' ? 'bg-slate-100 text-slate-500 shadow-slate-50' : 'bg-red-100 text-red-600 shadow-red-50'} flex items-center justify-center shadow-lg transition-all`}>
                             <Shield className="w-5 h-5 sm:w-6 sm:h-6" />
                         </div>
                         <div className="hidden sm:block">
                             <span className="text-[8px] font-black text-gray-400 uppercase tracking-widest block mb-0.5">Integrity</span>
-                            <span className={`text-xs font-black tracking-tight ${isHealthy ? 'text-gray-900' : 'text-red-600'}`}>
-                                {isHealthy ? 'Optimized' : 'Disrupted'}
+                            <span className={`text-xs font-black tracking-tight ${isHealthy ? 'text-gray-900' : health.status === 'connecting' ? 'text-slate-500' : 'text-red-600'}`}>
+                                {isHealthy ? 'Optimized' : health.status === 'connecting' ? 'Checking...' : 'Disrupted'}
                             </span>
                         </div>
                     </div>

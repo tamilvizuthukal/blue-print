@@ -28,6 +28,7 @@ import { BlueprintMatrix } from './BlueprintMatrix';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
 import { QuestionPreviewModal } from './QuestionPreviewModal';
 import { convertAnswerBlocksToHtml, parseDisplayMark } from './UniversalAnswerBuilder';
+import type { TeacherWorkspaceNavState } from '../App';
 import { GrammarHighlightEditor } from './GrammarHighlightEditor';
 import {
   createHtmlTable, createImageElement, ImageToolbarPanel, insertNodeAtEditorCursor, insertTableOnNextLine,
@@ -1867,10 +1868,10 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       ...(currentPaperType?.sections || []).map(section => section.marks),
       ...discourses.filter(d => d.subject === blueprint.subject).map(d => d.marks)
     ].filter(value => Number(value) > 0))].sort((a, b) => a - b);
-    const formatOptions: [ItemFormat, string][] = [
+    const formatOptions: [ItemFormat, string][] = ([
       [ItemFormat.SR1, 'SR1 - Multiple Choice'], [ItemFormat.SR2, 'SR2 - Matching'], [ItemFormat.CRS1, 'CRS1 - VSA'],
       [ItemFormat.CRS2, 'CRS2 - SA'], [ItemFormat.CRL1, 'CRL1 - Essay (SE)'], [ItemFormat.CRL2, 'CRL2 - Essay (E)']
-    ].filter(([value]) => isFormatAllowedForMarks(value, marks));
+    ] as [ItemFormat, string][]).filter(([value]) => isFormatAllowedForMarks(value, marks));
     const chooseDiscourse = (id: string) => {
       const selected = matchingDiscourses.find(d => d.id === id);
       const isAkaraVarisai = !!selected && /அகர\s*வரிசை/.test(selected.name || '');
@@ -2359,7 +2360,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         <MCQEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-mcq-${sr1Kind}`} item={activeItem} optionB={optionB} kind={sr1Kind} disabled={!ready} onChange={mc => updateMC(activeItem, mc, sr1Kind, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
-    if (isSR2(format) && questionMode !== 'choose_statements') {
+    if (isSR2(format)) {
       return <div className="tm-question-pattern-content">
         <MatchEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-match`} item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;

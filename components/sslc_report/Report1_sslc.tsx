@@ -59,15 +59,15 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                         <thead>
                             <tr className="bg-transparent">
                                 <th className="border border-black p-1 w-[5%] font-bold text-center text-[10pt]" rowSpan={2}>Sl. No.</th>
-                                <th className="border border-black p-1 w-[29%] font-bold text-center text-[10pt] whitespace-normal break-words" rowSpan={2}>Learning Objective</th>
-                                <th className="border border-black p-1 w-[19%] font-bold text-center text-[10pt] whitespace-normal break-words" rowSpan={2}>Unit / Topic / Chapter</th>
-                                <th className="border border-black p-1 w-[19%] font-bold text-center text-[10pt] whitespace-normal break-words" rowSpan={2}>Sub-unit / Sub-topic / Discourse</th>
-                                <th className="border border-black p-1 w-[18%] font-bold text-center text-[10pt]" colSpan={2}>Score</th>
-                                <th className="text-[10pt] border border-black p-1 w-[10%] font-bold text-center whitespace-normal break-words" rowSpan={2}>Percentage</th>
+                                <th className="border border-black p-1 w-[25%] font-bold text-center text-[10pt] whitespace-normal" rowSpan={2}>Learning Objective</th>
+                                <th className="border border-black p-1 w-[19%] font-bold text-center text-[10pt] whitespace-normal" rowSpan={2}>Unit / Topic / Chapter</th>
+                                <th className="border border-black p-1 w-[19%] font-bold text-center text-[10pt] whitespace-normal" rowSpan={2}>Sub-unit / Sub-topic / Discourse</th>
+                                <th className="border border-black p-1 w-[20%] font-bold text-center text-[10pt]" colSpan={2}>Score</th>
+                                <th className="text-[9.5pt] border border-black p-1 w-[12%] font-bold text-center whitespace-normal" rowSpan={2}>Percentage</th>
                             </tr>
                             <tr className="bg-transparent">
-                                <th className="text-[10pt] border border-black p-1 font-bold text-center w-[9%] whitespace-normal break-words">Weightage</th>
-                                <th className="text-[10pt] border border-black p-1 font-bold text-center w-[9%] whitespace-normal break-words">Total Marks</th>
+                                <th className="text-[9pt] border border-black p-1 font-bold text-center w-[10%] whitespace-normal">Weightage</th>
+                                <th className="text-[9pt] border border-black p-1 font-bold text-center w-[10%] whitespace-normal">Total Marks</th>
                             </tr>
                         </thead>
                         <tbody>

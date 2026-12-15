@@ -336,7 +336,7 @@ export interface AppSettings {
 
 export const getPublicSettings = async (): Promise<{ enablePublicSpellCheck: boolean }> => {
   try {
-    const res = await fetch(`${API_URL}/public-settings`);
+    const res = await fetch(`${API_URL}/public-settings`, { cache: 'no-store' });
     if (res.ok) {
       return await res.json();
     }
@@ -345,7 +345,7 @@ export const getPublicSettings = async (): Promise<{ enablePublicSpellCheck: boo
 };
 
 export const getAppSettings = async (): Promise<AppSettings> => {
-  const res = await fetch(`${API_URL}/admin/app-settings`, { headers: getAuthHeaders() });
+  const res = await fetch(`${API_URL}/admin/app-settings`, { headers: getAuthHeaders(), cache: 'no-store' });
   return await handleResponse(res);
 };
 

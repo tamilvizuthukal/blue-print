@@ -32,7 +32,7 @@ const isTokenExpired = (token: string | null): boolean => {
  */
 export interface TeacherWorkspaceNavState {
     blueprintId: string | null;
-    screen: 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'profile';
+    screen: 'exams' | 'exam-home' | 'weightage' | 'blueprint' | 'questions' | 'reports' | 'analysis' | 'share' | 'textbook' | 'profile';
 }
 
 const WORKSPACE_NAV_STORAGE_KEY = 'teacher_workspace_nav_v1';
@@ -44,6 +44,8 @@ const VALID_WORKSPACE_SCREENS = new Set<TeacherWorkspaceNavState['screen']>([
     'questions',
     'reports',
     'analysis',
+    'share',
+    'textbook',
     'profile',
 ]);
 

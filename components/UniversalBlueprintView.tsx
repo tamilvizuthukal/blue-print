@@ -50,6 +50,10 @@ interface UniversalBlueprintViewProps {
     isSaving?: boolean;
     isAdmin?: boolean;
     isWebmaster?: boolean;
+    teacherName?: string;
+    teacherPen?: string;
+    teacherSchool?: string;
+    teacherMobile?: string;
     initialPage?: 'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis';
     onPageChange?: (page: 'home' | 'Weightage' | 'Matrix' | 'Questions' | 'Reports' | 'Analysis') => void;
 }
@@ -67,6 +71,10 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
     discourses = [],
     isAdmin,
     isWebmaster = false,
+    teacherName,
+    teacherPen,
+    teacherSchool,
+    teacherMobile,
     onBack,
     onUpdateItemField,
     onMoveItem,
@@ -140,17 +148,33 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
     return (
         <div className="space-y-6">
             {/* Content Area */}
-            {activeMode === 'Home' ? <main className="tm-exam-home max-w-4xl mx-auto px-5 sm:px-8 md:px-10 py-6">
+            {activeMode === 'Home' ? <div className="tm-exam-home max-w-4xl mx-auto px-5 sm:px-8 md:px-10 py-6">
                 {(isAdmin || isWebmaster) && (
-                    <div className="mb-3 flex items-center justify-between">
-                        <button
-                            type="button"
-                            onClick={onBack}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-xs text-xs font-bold transition-colors cursor-pointer"
-                        >
-                            <ArrowLeft size={15} />
-                            <span>வினாத்தாள் பட்டியல்</span>
-                        </button>
+                    <div className="mb-3 space-y-2.5">
+                        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-3 py-2 shadow-sm">
+                            <button
+                                type="button"
+                                onClick={onBack}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                <ArrowLeft size={15} />
+                                <span>QP Home</span>
+                            </button>
+                        </div>
+                        {(teacherName || teacherPen || teacherSchool || teacherMobile) && (
+                            <div className="w-full rounded-xl border border-indigo-100 bg-white px-4 py-3 shadow-sm">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    {teacherName && <span className="text-sm font-extrabold text-slate-900 leading-tight">{teacherName}</span>}
+                                    {teacherPen && (
+                                        <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-100 px-2 py-0.5 text-[11px] font-black tracking-wide text-indigo-700">
+                                            PEN: {teacherPen}
+                                        </span>
+                                    )}
+                                </div>
+                                {teacherSchool && <div className="mt-1 text-xs font-semibold text-slate-600 leading-snug">{teacherSchool}</div>}
+                                {teacherMobile && <div className="mt-1 text-xs font-semibold text-slate-600 leading-snug">Mobile: {teacherMobile}</div>}
+                            </div>
+                        )}
                     </div>
                 )}
                 {(() => {
@@ -179,7 +203,7 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
                     <button className="tm-feature-card tm-report-feature" disabled={!canOpenReports} onClick={() => canOpenReports && setActivePage('Reports')}><span className="tm-feature-icon"><FileText size={23}/></span><strong>Reports View</strong><small>Reports &amp; Answer Key</small>{!canOpenReports && <span className="tm-feature-locked"><Lock size={11}/> Save Questions First</span>}<span aria-hidden="true">›</span></button>
                     <button className="tm-feature-card tm-analysis-feature" onClick={() => setActivePage('Analysis')}><span className="tm-feature-icon"><ChartNoAxesCombined size={23}/></span><strong>Analysis</strong><small>Marks &amp; Completion</small><span aria-hidden="true">›</span></button>
                 </div>
-            </main> : <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 ${activeMode === 'Reports' ? 'p-0 border-none bg-transparent shadow-none' : activeMode === 'Questions' ? 'p-0' : activeMode === 'Matrix' ? 'sm:p-6 p-1 border-none sm:border-solid shadow-sm sm:shadow-md' : 'p-6'}`}>
+            </div> : <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 ${activeMode === 'Reports' ? 'p-0 border-none bg-transparent shadow-none' : activeMode === 'Questions' ? 'p-0' : activeMode === 'Matrix' ? 'sm:p-6 p-1 border-none sm:border-solid shadow-sm sm:shadow-md' : 'p-6'}`}>
                 {activeMode === 'Weightage' && (
                     <WeightageConfigView
                         blueprint={blueprint}

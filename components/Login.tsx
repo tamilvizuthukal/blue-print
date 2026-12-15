@@ -3,20 +3,29 @@ import { UserCircle, Lock, Eye, EyeOff, Sparkles, Loader2 } from 'lucide-react';
 import { User } from '../types';
 import { login, getPublicSettings } from '../services/db';
 
+let cachedPublicSpellCheckEnabled: boolean | null = null;
+
 const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; onSpellCheckClick: () => void }) => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
     const [isLoggingIn, setIsLoggingIn] = useState(false);
-    const [enableSpellCheck, setEnableSpellCheck] = useState(true);
+    const [enableSpellCheck, setEnableSpellCheck] = useState(cachedPublicSpellCheckEnabled ?? false);
+    const [publicSettingsLoaded, setPublicSettingsLoaded] = useState(cachedPublicSpellCheckEnabled !== null);
 
     useEffect(() => {
+        let active = true;
         getPublicSettings().then(res => {
+            if (!active) return;
             if (res && typeof res.enablePublicSpellCheck === 'boolean') {
+                cachedPublicSpellCheckEnabled = res.enablePublicSpellCheck;
                 setEnableSpellCheck(res.enablePublicSpellCheck);
             }
-        }).catch(() => {});
+        }).catch(() => {}).finally(() => {
+            if (active) setPublicSettingsLoaded(true);
+        });
+        return () => { active = false; };
     }, []);
 
     const handleLogin = async (e: React.FormEvent) => {
@@ -50,7 +59,7 @@ const Login = ({ onLogin, onSpellCheckClick }: { onLogin: (user: User) => void; 
     return (
         <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-blue-50 via-indigo-50/50 to-slate-100 p-4 sm:p-6 relative overflow-hidden">
             {/* Top Navigation Bar with Spell Check button */}
-            {enableSpellCheck && (
+            {publicSettingsLoaded && enableSpellCheck && (
                 <div className="w-full max-w-5xl flex justify-end items-center p-3 sm:p-6 absolute top-0 left-0 right-0 z-20 mx-auto pointer-events-none">
                     <button
                         type="button"

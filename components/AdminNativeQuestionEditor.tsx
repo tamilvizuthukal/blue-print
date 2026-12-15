@@ -1595,10 +1595,10 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       ...(currentPaperType?.sections || []).map(section => section.marks),
       ...discourses.filter(d => d.subject === blueprint.subject).map(d => d.marks)
     ].filter(value => Number(value) > 0))].sort((a, b) => a - b);
-    const formatOptions: [ItemFormat, string][] = [
+    const formatOptions: [ItemFormat, string][] = ([
       [ItemFormat.SR1, 'SR1 - Multiple Choice'], [ItemFormat.SR2, 'SR2 - Matching'], [ItemFormat.CRS1, 'CRS1 - VSA'],
       [ItemFormat.CRS2, 'CRS2 - SA'], [ItemFormat.CRL1, 'CRL1 - Essay (SE)'], [ItemFormat.CRL2, 'CRL2 - Essay (E)']
-    ].filter(([value]) => isFormatAllowedForMarks(value, marks));
+    ] as [ItemFormat, string][]).filter(([value]) => isFormatAllowedForMarks(value, marks));
     const chooseDiscourse = (id: string) => {
       const selected = matchingDiscourses.find(d => d.id === id);
       const isAkaraVarisai = !!selected && /அகர\s*வரிசை/.test(selected.name || '');
@@ -1958,7 +1958,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         <MCQEditor item={activeItem} optionB={optionB} kind={sr1Kind} disabled={!ready} onChange={mc => updateMC(activeItem, mc, sr1Kind, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
     }
-    if (isSR2(format) && questionMode !== 'choose_statements') {
+    if (isSR2(format)) {
       return <div className="tm-question-pattern-content">
         <MatchEditor item={activeItem} optionB={optionB} disabled={!ready} onChange={match => syncMatch(activeItem, match, optionB)} onCopy={text => void copyText(text)} onPaste={() => void pasteText('question')}/>
       </div>;
@@ -2194,7 +2194,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         }
       `}</style>
       <div className="tm-app-shell">
-        <main className="tm-question-screen tm-screen-content">
+        <div className="tm-question-screen tm-screen-content">
           <div className="tm-question-progress">
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -2599,7 +2599,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
               </button>
             </div>
           </> : <div className="tm-empty-state"><BookOpen size={28}/><span>வினா தரவு இல்லை.</span></div>}
-        </main>
+        </div>
       </div>
 
       {showInfo && activeItem && <div className="tm-drawer-backdrop" role="presentation" onClick={() => setShowInfo(false)}><aside className="tm-info-drawer" role="dialog" aria-modal="true" aria-label="வினா தகவல்" onClick={e => e.stopPropagation()}><div className="tm-drawer-head"><div><span>QUESTION DETAILS</span><h2>வினா விவரங்கள்</h2></div><button className="tm-icon-button" onClick={() => setShowInfo(false)} aria-label="மூடு"><X size={21}/></button></div><div className="tm-drawer-scroll"><div className="tm-info-qno"><span>{activeItem.qNo || 'வினா'}</span><b>{formatMobileMark(activeItem.marksPerQuestion)} Markகள்</b></div><InfoRow label="தேர்வு" value={blueprint.questionPaperTypeName}/><InfoRow label="பாடம்" value={blueprint.subject}/><InfoRow label="வகுப்பு" value={String(blueprint.classLevel)}/><InfoRow label="Term" value={blueprint.examTerm}/><InfoRow label="Unit" value={curriculum.units.find(u => u.id === activeItem.unitId)?.name || '—'}/><InfoRow label="பாடப்பகுதி" value={curriculum.units.flatMap(u => u.subUnits).find(s => s.id === activeItem.subUnitId)?.name || '—'}/><InfoRow label="Knowledge Level" value={activeItem.knowledgeLevel}/><InfoRow label="Cognitive Process" value={activeItem.cognitiveProcess}/><InfoRow label="வினா Type" value={activeItem.itemFormat}/><InfoRow label="Question count" value={String(activeItem.questionCount)}/><InfoRow label="மொத்த Mark" value={formatMobileMark(activeItem.totalMarks)}/><InfoRow label="Section" value={currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.instruction || currentPaperType?.sections.find(s => s.id === activeItem.sectionId)?.id || '—'}/><InfoRow label="Learning outcome" value={curriculum.units.find(u => u.id === activeItem.unitId)?.subUnits.find(s => s.id === activeItem.subUnitId)?.learningOutcomes || curriculum.units.find(u => u.id === activeItem.unitId)?.learningOutcomes || '—'}/><InfoRow label="Discourse" value={discourses.find(d => d.id === activeItem.discourseId)?.name || 'தேர்வு செய்யப்படவில்லை'}/><InfoRow label="உறுதி நிலை" value={activeQuestionComplete ? 'வினா + விடை முடிந்தது' : 'இன்னும் நிரப்ப வேண்டும்'}/></div><button className="tm-primary-action tm-drawer-done" onClick={() => setShowInfo(false)}>முடிந்தது</button></aside></div>}

@@ -502,7 +502,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         if (group.length > 1) {
             const options: Record<string, string> = { 'all': 'All Teachers / அனைத்து ஆசிரியர்களும்' };
             group.forEach(b => {
-                const name = getUserName(b.ownerId);
+                const name = getUserName(b.ownerId || (b as any).userId, b.ownerName);
                 options[b.id] = name;
             });
 
@@ -630,7 +630,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         if (group.length > 1) {
             const options: Record<string, string> = { 'all': 'All Teachers / அனைத்து ஆசிரியர்களும்' };
             group.forEach(b => {
-                const name = getUserName(b.ownerId);
+                const name = getUserName(b.ownerId || (b as any).userId, b.ownerName);
                 options[b.id] = name;
             });
 
@@ -724,11 +724,14 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
         }
     };
 
-    const getUserName = (userId?: string) => {
-        if (!userId) return 'Unknown';
+    const getUserName = (userId?: string, fallbackName?: string) => {
+        if (!userId) return fallbackName || 'Unknown';
         const user = users.find(u => u.id === userId);
-        return user ? user.name : 'Unknown';
+        return user ? user.name : (fallbackName || 'Unknown');
     };
+
+    const resolveBlueprintTeacherName = (bp: Blueprint) =>
+        getUserName(bp.ownerId || (bp as any).userId, bp.ownerName);
 
     const filterOptions = React.useMemo(() => {
         if (managedExams.length > 0) {
@@ -746,7 +749,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
     const filteredBlueprints = blueprints.filter(bp => {
         if (!selectedFilter) return false;
 
-        const ownerName = getUserName(bp.ownerId).toLowerCase();
+        const ownerName = resolveBlueprintTeacherName(bp).toLowerCase();
         const paperName = bp.questionPaperTypeName.toLowerCase();
         const subject = bp.subject.toLowerCase();
         const search = searchTerm.toLowerCase();
@@ -1272,7 +1275,7 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                                                             <UserIcon size={12} />
                                                                         </div>
                                                                         <div className="overflow-hidden">
-                                                                            <div className="text-xs font-bold text-gray-800 truncate">{user?.name || <span className="italic text-gray-400">Unknown</span>}</div>
+                                                                            <div className="text-xs font-bold text-gray-800 truncate">{user?.name || b.ownerName || <span className="italic text-gray-400">Unknown</span>}</div>
                                                                             <div className="text-[8px] text-gray-400 flex items-center gap-1">
                                                                                 <Calendar size={8} /> {new Date(b.createdAt).toLocaleDateString()}
                                                                             </div>
@@ -1468,7 +1471,18 @@ const AdminQuestionPaperManager = ({ user, onEditBlueprint }: AdminQuestionPaper
                                             <UserIcon size={14} className="text-gray-400" />
                                             <div className="flex flex-col min-w-0">
                                                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tighter">Assigned Teacher</span>
-                                                <span className="text-xs font-bold truncate">{group.map(b => users.find(u => u.id === (b as any).userId)?.name || 'Unknown').filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span>
+                                                <span className="text-xs font-bold truncate">
+                                                    {(() => {
+                                                        const teacherItems = group.filter(b => {
+                                                            const oid = b.ownerId || (b as any).userId;
+                                                            const u = oid ? users.find(usr => usr.id === oid) : undefined;
+                                                            return u ? u.role !== 'ADMIN' : Boolean(b.ownerName);
+                                                        });
+                                                        const sourceGroup = teacherItems.length > 0 ? teacherItems : group;
+                                                        const names = Array.from(new Set(sourceGroup.map(b => resolveBlueprintTeacherName(b)).filter(n => n && n !== 'Unknown')));
+                                                        return names.length > 0 ? names.join(', ') : (teacherItems.length === 0 ? 'No Teacher Assigned' : 'Unknown');
+                                                    })()}
+                                                </span>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2 text-gray-600">

@@ -1950,6 +1950,7 @@ app.post('/settings', auth, adminAuth, async (req, res, next) => {
 app.get(['/public-settings', '/api/public-settings'], async (req, res, next) => {
   try {
     const settings = await AppSettings.findOne().lean();
+    res.set('Cache-Control', 'no-store');
     res.json({ enablePublicSpellCheck: settings ? settings.enablePublicSpellCheck !== false : true });
   } catch (err) { next(err); }
 });
@@ -1963,6 +1964,7 @@ app.get(['/admin/app-settings', '/api/admin/app-settings'], auth, adminAuth, asy
       settings = settings.toObject();
     }
     const { geminiApiKey, ...safeSettings } = settings;
+    res.set('Cache-Control', 'no-store');
     res.json({ ...safeSettings, geminiApiKeyConfigured: Boolean(geminiApiKey) });
   } catch (err) { next(err); }
 });

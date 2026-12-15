@@ -38,6 +38,8 @@ interface UserDashboardProps {
     user: User;
     onLogout: () => void;
     onUpdateUser: (user: User) => void;
+    workspaceNav?: TeacherWorkspaceNavState;
+    onWorkspaceNavChange?: React.Dispatch<React.SetStateAction<TeacherWorkspaceNavState>>;
 }
 
 // ─── Expanded Gradient palette ───────────────────────────────────────────────
@@ -659,7 +661,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
     useEffect(() => {
         const runSync = async () => {
             if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-            const { syncedIds } = await flushPendingBlueprintSaves(user.id);
+            const { syncedIds } = await flushPendingBlueprintSaves({ userId: user.id });
             if (syncedIds.length > 0) {
                 const updated = await getAllAccessibleBlueprints(user.id).catch(() => null);
                 if (updated) {
@@ -2008,13 +2010,13 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                         <div className="ud-form-grid">
                                             <div className="ud-form-group">
                                                 <label className="ud-form-label">Class</label>
-                                                <select className="ud-form-select" disabled={view === 'edit' || !!currentBlueprint?.isConfirmed} value={selectedClass} onChange={e => setSelectedClass(parseInt(e.target.value, 10) as ClassLevel)}>
+                                                <select className="ud-form-select" disabled={!!currentBlueprint?.isConfirmed} value={selectedClass} onChange={e => setSelectedClass(parseInt(e.target.value, 10) as ClassLevel)}>
                                                     {Object.values(ClassLevel).filter(v => typeof v === 'number').map(v => <option key={v} value={v}>Class {v}</option>)}
                                                 </select>
                                             </div>
                                             <div className="ud-form-group">
                                                 <label className="ud-form-label">Subject</label>
-                                                <select className="ud-form-select" disabled={view === 'edit' || !!currentBlueprint?.isConfirmed} value={selectedSubject} onChange={e => setSelectedSubject(e.target.value as SubjectType)}>
+                                                <select className="ud-form-select" disabled={!!currentBlueprint?.isConfirmed} value={selectedSubject} onChange={e => setSelectedSubject(e.target.value as SubjectType)}>
                                                     {Object.values(SubjectType).map(v => <option key={v} value={v}>{v}</option>)}
                                                 </select>
                                             </div>
@@ -2023,7 +2025,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                 {managedExams.length > 0 ? (
                                                     <select
                                                         className="ud-form-select"
-                                                        disabled={view === 'edit' || !!currentBlueprint?.isConfirmed}
+                                                        disabled={!!currentBlueprint?.isConfirmed}
                                                         value={`${selectedAcademicYear}|${selectedTerm}`}
                                                         onChange={e => {
                                                             const [yr, term] = e.target.value.split('|');
@@ -2042,14 +2044,14 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                         )}
                                                     </select>
                                                 ) : (
-                                                    <select className="ud-form-select" disabled={view === 'edit' || !!currentBlueprint?.isConfirmed} value={selectedTerm} onChange={e => setSelectedTerm(e.target.value as ExamTerm)}>
+                                                    <select className="ud-form-select" disabled={!!currentBlueprint?.isConfirmed} value={selectedTerm} onChange={e => setSelectedTerm(e.target.value as ExamTerm)}>
                                                         {Object.values(ExamTerm).map(v => <option key={v} value={v}>{v}</option>)}
                                                     </select>
                                                 )}
                                             </div>
                                             <div className="ud-form-group">
                                                 <label className="ud-form-label">Set</label>
-                                                <select className="ud-form-select" disabled={view === 'edit' || !!currentBlueprint?.isConfirmed} value={selectedSet} onChange={e => setSelectedSet(e.target.value)}>
+                                                <select className="ud-form-select" disabled={!!currentBlueprint?.isConfirmed} value={selectedSet} onChange={e => setSelectedSet(e.target.value)}>
                                                     {['Set A', 'Set B', 'Set C', 'Set D'].map(s => <option key={s} value={s}>{s}</option>)}
                                                 </select>
                                             </div>
@@ -2057,14 +2059,6 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                                                 <label className="ud-form-label">Academic Year</label>
                                                 <input type="text" className="ud-form-input" disabled={managedExams.length > 0 || !!currentBlueprint?.isConfirmed} value={selectedAcademicYear} onChange={e => setSelectedAcademicYear(e.target.value)} placeholder="e.g. 2026-27" />
                                             </div>
-                                            {view === 'edit' && (
-                                                <div className="ud-form-group">
-                                                    <label className="ud-form-label">Paper Type</label>
-                                                    <div className="ud-form-input" style={{ background: '#f8fafc', color: 'var(--ap-accent)', fontWeight: 800 }}>
-                                                        {currentBlueprint?.questionPaperTypeName}
-                                                    </div>
-                                                </div>
-                                            )}
                                         </div>
 
                                         {/* ── Paper Type Selection Cards ── */}

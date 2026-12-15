@@ -236,7 +236,7 @@ const AdminQuestionConsolidator = () => {
     useEffect(() => {
         setQuestionPaperLayoutDraft((selectedBlueprint as any)?.questionPaperLayout || {});
     }, [selectedBlueprint?.id]);
-    const questionPaperLayout = useMemo(() => ({
+    const questionPaperLayout = useMemo<Record<string, any>>(() => ({
         ...questionPaperLayoutDraft,
         pageSize: 'A4',
         orientation: 'portrait',
@@ -691,7 +691,7 @@ const AdminQuestionConsolidator = () => {
                 fullEl.innerHTML = block.html || '';
                 const isContinuation = Boolean(fullEl.querySelector('.qp-q--continuation'));
                 const numEl = fullEl.querySelector('.qp-q__number, .qp-q__num');
-                const qNum = isContinuation ? '' : (numEl?.textContent?.trim() || (block.questionNumber ? `${block.questionNumber}.` : ''));
+                const qNum = isContinuation ? '' : (numEl?.textContent?.trim() || (block.displayNumber ? `${block.displayNumber}.` : ''));
                 if (numEl) numEl.remove();
                 const qHtml = block.fragments.length > 0 ? block.fragments.map(f => f.html).join('\n') : fullEl.innerHTML;
                 const qLines = htmlToLines(qHtml);
@@ -1271,8 +1271,8 @@ const AdminQuestionConsolidator = () => {
             }
             const normalizedLayout = normalizeQuestionPaperLayout(questionPaperLayout);
             const sequence = buildQuestionSequence(selectedBlueprint, selectedPaperType);
-            const headerMeta = buildHeaderMeta(selectedBlueprint);
             const identity = buildIdentity(selectedBlueprint);
+            const headerMeta = buildHeaderMeta(selectedBlueprint, identity.paperCode);
             const payload = {
                 blueprint: selectedBlueprint,
                 layout: normalizedLayout,

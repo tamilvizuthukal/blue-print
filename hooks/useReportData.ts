@@ -183,9 +183,18 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
         const normKL = normalizeLevelValue(item.knowledgeLevel as string) as KnowledgeLevel;
         const normFmt = normalizeFormatValue(item.itemFormat as string) as ItemFormat;
 
+        const selectedLesson = item.lessonId ? subUnit?.lessons?.find(l => l.id === item.lessonId) : undefined;
+        const resolvedLO =
+            item.learningOutcome?.trim() ||
+            selectedLesson?.learningOutcomeList?.find(x => x.trim())?.trim() ||
+            selectedLesson?.learningOutcomes?.trim() ||
+            subUnit?.learningOutcomeList?.find(x => x.trim())?.trim() ||
+            subUnit?.learningOutcomes?.trim() ||
+            'Add Learning Objective';
+
         const baseRow = {
             qNo: (idx + 1).toString(),
-            learningObjective: subUnit?.learningOutcomes?.trim() ? subUnit.learningOutcomes.trim() : 'Add Learning Objective',
+            learningObjective: resolvedLO,
             unit: unit?.name || '-',
             subTopic: subUnit?.name || '-',
             score: score,
@@ -224,12 +233,21 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
         const normKLB = normalizeLevelValue((item.knowledgeLevelB || item.knowledgeLevel) as string) as KnowledgeLevel;
         const normFmtB = normalizeFormatValue((item.itemFormatB || item.itemFormat) as string) as ItemFormat;
 
+        const selectedLessonB = (item.lessonIdB || item.lessonId) ? subUnitB?.lessons?.find(l => l.id === (item.lessonIdB || item.lessonId)) : undefined;
+        const resolvedLOB =
+            item.learningOutcomeB?.trim() ||
+            selectedLessonB?.learningOutcomeList?.find(x => x.trim())?.trim() ||
+            selectedLessonB?.learningOutcomes?.trim() ||
+            subUnitB?.learningOutcomeList?.find(x => x.trim())?.trim() ||
+            subUnitB?.learningOutcomes?.trim() ||
+            'Add Learning Objective';
+
         return [
             { ...baseRow, qNo: `${idx + 1}(அ)`, isChoiceA: true },
             {
                 qNo: `${idx + 1}(ஆ)`,
                 isChoiceB: true,
-                learningObjective: subUnitB?.learningOutcomes?.trim() ? subUnitB.learningOutcomes.trim() : 'Add Learning Objective',
+                learningObjective: resolvedLOB,
                 unit: unitB?.name || '-',
                 subTopic: subUnitB?.name || '-',
                 score: score,

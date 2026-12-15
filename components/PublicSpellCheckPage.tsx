@@ -145,7 +145,7 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                 });
             }
 
-            const misspelledWords = Array.from(new Set(spellRes?.misspelled || [])).filter(
+            const misspelledWords = Array.from(new Set(Array.isArray(spellRes) ? spellRes : [])).filter(
                 (w) => !correctGrammarSet.has(w)
             );
 

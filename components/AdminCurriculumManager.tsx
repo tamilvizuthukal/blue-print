@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Swal from 'sweetalert2';
 import {
-    Trash2, Plus, X, BookOpen, Layers, Search, ChevronRight, ChevronDown,
-    Edit3, Save, CheckCircle2, AlertCircle, PanelLeft, Check
+    Trash2, Plus, X, BookOpen, Layers, Search, ChevronRight, ChevronDown, ChevronUp,
+    Edit3, Save, CheckCircle2, AlertCircle, PanelLeft, Check, FileText
 } from 'lucide-react';
 import {
-    ClassLevel, SubjectType, Curriculum, Unit, SubUnit
+    ClassLevel, SubjectType, Curriculum, Unit, SubUnit, Lesson
 } from '../types';
 import {
     getCurriculum, saveCurriculum
@@ -27,6 +27,13 @@ const AdminCurriculumManager = () => {
     // Mobile-specific states: Bottom Sheet Editor & Inner Slide-over Unit Drawer
     const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+    const [expandedSubUnits, setExpandedSubUnits] = useState<Record<string, boolean>>({});
+
+    const toggleSubUnitExpanded = (subId: string) => {
+        setExpandedSubUnits(prev => ({ ...prev, [subId]: prev[subId] === false ? true : false }));
+    };
+
+    const isSubUnitExpanded = (subId: string) => expandedSubUnits[subId] !== false;
 
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const latestCurriculumRef = useRef<Curriculum | null>(null);
@@ -50,12 +57,12 @@ const AdminCurriculumManager = () => {
             setIsMobileDrawerOpen(false);
             try {
                 const data = await getCurriculum(selectedClass, selectedSubject);
-                const curr = data || { 
-                    id: `curr_${Date.now()}`, 
-                    name: `${selectedSubject} - ${selectedClass}`, 
-                    classLevel: selectedClass, 
-                    subject: selectedSubject, 
-                    units: [] 
+                const curr = data || {
+                    id: `curr_${Date.now()}`,
+                    name: `${selectedSubject} - ${selectedClass}`,
+                    classLevel: selectedClass,
+                    subject: selectedSubject,
+                    units: []
                 };
                 setCurriculum(curr);
                 latestCurriculumRef.current = curr;
@@ -150,22 +157,187 @@ const AdminCurriculumManager = () => {
         scheduleSave({ ...curriculum, units: curriculum.units.map(u => u.id === id ? { ...u, [field]: val } : u) });
     };
 
+    const getLessonLoList = (lesson: Lesson): string[] => {
+        if (Array.isArray(lesson.learningOutcomeList)) {
+            return lesson.learningOutcomeList;
+        }
+        const raw = (lesson.learningOutcomes || '').trim();
+        if (!raw) return [];
+        return raw.split(/\r?\n+/).map(line => line.trim()).filter(Boolean);
+    };
+
+    const getLessonLoCount = (lesson: Lesson): number =>
+        getLessonLoList(lesson).filter(item => item.trim().length > 0).length;
+
+    const getSubUnitLoList = (sub: SubUnit): string[] => {
+        if (Array.isArray(sub.learningOutcomeList)) {
+            return sub.learningOutcomeList;
+        }
+        const raw = (sub.learningOutcomes || '').trim();
+        if (!raw) return [];
+        return raw.split(/\r?\n+/).map(line => line.trim()).filter(Boolean);
+    };
+
+    const getSubUnitLoCount = (sub: SubUnit): number => {
+        const direct = getSubUnitLoList(sub).filter(item => item.trim().length > 0).length;
+        const fromLessons = (sub.lessons || []).reduce((sum, l) => sum + getLessonLoCount(l), 0);
+        return direct + fromLessons;
+    };
+
     const addSubUnit = (unitId: string) => {
         if (!curriculum) return;
+        const newId = Math.random().toString(36).substr(2, 9);
+        setExpandedSubUnits(prev => ({ ...prev, [newId]: true }));
         saveCurr({
             ...curriculum, units: curriculum.units.map(u => u.id === unitId ? {
-                ...u, subUnits: [...u.subUnits, { id: Math.random().toString(36).substr(2, 9), name: '', learningOutcomes: '' }]
+                ...u, subUnits: [...u.subUnits, { id: newId, name: '', learningOutcomes: '', learningOutcomeList: [], lessons: [] }]
             } : u)
         });
     };
 
-    const updateSubUnit = (unitId: string, sId: string, field: keyof SubUnit, val: string) => {
+    const updateSubUnit = (unitId: string, sId: string, field: keyof SubUnit, val: any) => {
         if (!curriculum) return;
         scheduleSave({
             ...curriculum, units: curriculum.units.map(u => u.id === unitId ? {
                 ...u, subUnits: u.subUnits.map(s => s.id === sId ? { ...s, [field]: val } : s)
             } : u)
         });
+    };
+
+    const syncSubUnitOutcomes = (sub: SubUnit, nextDirectList: string[], nextLessons: Lesson[]): string => {
+        const directClean = nextDirectList.map(item => item.trim()).filter(Boolean);
+        const lessonClean = nextLessons.flatMap(l => getLessonLoList(l).map(item => item.trim()).filter(Boolean));
+        return Array.from(new Set([...directClean, ...lessonClean])).join('\n');
+    };
+
+    const updateSubUnitLoList = (unitId: string, sId: string, nextList: string[], immediate = false) => {
+        if (!curriculum) return;
+        const nextCurriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u => u.id === unitId ? {
+                ...u,
+                subUnits: u.subUnits.map(s => s.id === sId ? {
+                    ...s,
+                    learningOutcomeList: nextList,
+                    learningOutcomes: syncSubUnitOutcomes(s, nextList, s.lessons || []),
+                } : s)
+            } : u)
+        };
+        if (immediate) saveCurr(nextCurriculum);
+        else scheduleSave(nextCurriculum);
+    };
+
+    const addSubUnitLo = (unitId: string, sId: string) => {
+        if (!curriculum) return;
+        const unit = curriculum.units.find(u => u.id === unitId);
+        const sub = unit?.subUnits.find(s => s.id === sId);
+        if (!sub) return;
+        const current = getSubUnitLoList(sub);
+        updateSubUnitLoList(unitId, sId, [...current, ''], true);
+    };
+
+    const removeSubUnitLo = (unitId: string, sId: string, index: number) => {
+        if (!curriculum) return;
+        const unit = curriculum.units.find(u => u.id === unitId);
+        const sub = unit?.subUnits.find(s => s.id === sId);
+        if (!sub) return;
+        const current = getSubUnitLoList(sub);
+        updateSubUnitLoList(unitId, sId, current.filter((_, i) => i !== index), true);
+    };
+
+    const addLesson = (unitId: string, sId: string) => {
+        if (!curriculum) return;
+        const newLesson: Lesson = {
+            id: Math.random().toString(36).substr(2, 9),
+            name: '',
+            learningOutcomes: '',
+            learningOutcomeList: [],
+        };
+        saveCurr({
+            ...curriculum,
+            units: curriculum.units.map(u => u.id === unitId ? {
+                ...u,
+                subUnits: u.subUnits.map(s => s.id === sId ? {
+                    ...s,
+                    lessons: [...(s.lessons || []), newLesson],
+                } : s)
+            } : u)
+        });
+    };
+
+    const updateLesson = (unitId: string, sId: string, lId: string, field: keyof Lesson, val: any) => {
+        if (!curriculum) return;
+        scheduleSave({
+            ...curriculum,
+            units: curriculum.units.map(u => u.id === unitId ? {
+                ...u,
+                subUnits: u.subUnits.map(s => s.id === sId ? {
+                    ...s,
+                    lessons: (s.lessons || []).map(l => l.id === lId ? { ...l, [field]: val } : l),
+                } : s)
+            } : u)
+        });
+    };
+
+    const deleteLesson = (unitId: string, sId: string, lId: string) => {
+        if (!curriculum) return;
+        saveCurr({
+            ...curriculum,
+            units: curriculum.units.map(u => u.id === unitId ? {
+                ...u,
+                subUnits: u.subUnits.map(s => {
+                    if (s.id !== sId) return s;
+                    const nextLessons = (s.lessons || []).filter(l => l.id !== lId);
+                    return {
+                        ...s,
+                        lessons: nextLessons,
+                        learningOutcomes: syncSubUnitOutcomes(s, getSubUnitLoList(s), nextLessons),
+                    };
+                })
+            } : u)
+        });
+    };
+
+    const updateLessonLoList = (unitId: string, sId: string, lId: string, nextList: string[], immediate = false) => {
+        if (!curriculum) return;
+        const joined = nextList.map(item => item.trim()).filter(Boolean).join('\n');
+        const nextCurriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u => u.id === unitId ? {
+                ...u,
+                subUnits: u.subUnits.map(s => {
+                    if (s.id !== sId) return s;
+                    const nextLessons = (s.lessons || []).map(l => l.id === lId ? {
+                        ...l,
+                        learningOutcomeList: nextList,
+                        learningOutcomes: joined,
+                    } : l);
+                    return {
+                        ...s,
+                        lessons: nextLessons,
+                        learningOutcomes: syncSubUnitOutcomes(s, getSubUnitLoList(s), nextLessons),
+                    };
+                })
+            } : u)
+        };
+        if (immediate) saveCurr(nextCurriculum);
+        else scheduleSave(nextCurriculum);
+    };
+
+    const addLessonLo = (unitId: string, sId: string, lId: string) => {
+        if (!curriculum) return;
+        const sub = curriculum.units.find(u => u.id === unitId)?.subUnits.find(s => s.id === sId);
+        const lesson = sub?.lessons?.find(l => l.id === lId);
+        if (!lesson) return;
+        updateLessonLoList(unitId, sId, lId, [...getLessonLoList(lesson), ''], true);
+    };
+
+    const removeLessonLo = (unitId: string, sId: string, lId: string, index: number) => {
+        if (!curriculum) return;
+        const sub = curriculum.units.find(u => u.id === unitId)?.subUnits.find(s => s.id === sId);
+        const lesson = sub?.lessons?.find(l => l.id === lId);
+        if (!lesson) return;
+        updateLessonLoList(unitId, sId, lId, getLessonLoList(lesson).filter((_, i) => i !== index), true);
     };
 
     const deleteSubUnit = (unitId: string, sId: string) => {
@@ -201,8 +373,8 @@ const AdminCurriculumManager = () => {
         });
     };
 
-    const filteredUnits = curriculum?.units.filter(u => 
-        u.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    const filteredUnits = curriculum?.units.filter(u =>
+        u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         u.unitNumber.toString().includes(searchTerm)
     ) || [];
 
@@ -236,7 +408,7 @@ const AdminCurriculumManager = () => {
             <div className="p-3.5 sm:p-4 border-b border-gray-50 space-y-3">
                 <div className="relative">
                     <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input 
+                    <input
                         type="text"
                         placeholder="Search units..."
                         value={searchTerm}
@@ -244,7 +416,7 @@ const AdminCurriculumManager = () => {
                         className="w-full bg-gray-50 border-none rounded-2xl py-2.5 sm:py-3 pl-11 pr-4 text-sm font-medium focus:ring-2 focus:ring-blue-500/10 transition-all"
                     />
                 </div>
-                <button 
+                <button
                     onClick={handleAddUnit}
                     className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg shadow-blue-100 flex items-center justify-center gap-2 transition-all active:scale-95"
                 >
@@ -267,8 +439,8 @@ const AdminCurriculumManager = () => {
                             onClick={() => onItemSelect(u.id)}
                             className={`
                                 w-full flex items-center gap-3.5 p-3.5 sm:p-4 rounded-[1.5rem] transition-all duration-300 group text-left
-                                ${activeUnitId === u.id 
-                                    ? 'bg-blue-50 text-blue-600 shadow-sm ring-1 ring-blue-100' 
+                                ${activeUnitId === u.id
+                                    ? 'bg-blue-50 text-blue-600 shadow-sm ring-1 ring-blue-100'
                                     : 'hover:bg-gray-50 active:bg-gray-100 text-gray-500 hover:text-gray-900'}
                             `}
                         >
@@ -282,15 +454,42 @@ const AdminCurriculumManager = () => {
                                 <p className={`text-sm font-bold truncate ${activeUnitId === u.id ? 'text-blue-900' : 'text-gray-800'} tamil-font`}>
                                     {u.name || 'Untitled Unit'}
                                 </p>
-                                <div className="flex items-center gap-2 mt-0.5">
+                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                                     <span className="text-[10px] font-black uppercase tracking-tighter opacity-60">
-                                        {u.subUnits.length} Chapters
+                                        {u.subUnits.length} {u.subUnits.length === 1 ? 'Sub Unit' : 'Sub Units'}
                                     </span>
-                                    {u.learningOutcomes && (
-                                        <span className="text-[10px] text-emerald-600 font-bold truncate">
-                                            • LO added
-                                        </span>
-                                    )}
+                                    {(() => {
+                                        const suCount = u.subUnits.length;
+                                        const suWithLo = u.subUnits.filter(s => getSubUnitLoCount(s) > 0).length;
+                                        const totalLo = u.subUnits.reduce((sum, s) => sum + getSubUnitLoCount(s), 0);
+                                        const hasUnitLo = Boolean((u.learningOutcomes || '').trim());
+                                        if (suCount > 0 && suWithLo === suCount) {
+                                            return (
+                                                <span className="text-[10px] text-emerald-600 font-bold truncate">
+                                                    • {totalLo} LOs ({suWithLo}/{suCount} Sub)
+                                                </span>
+                                            );
+                                        }
+                                        if (suWithLo > 0) {
+                                            return (
+                                                <span className="text-[10px] text-amber-600 font-bold truncate">
+                                                    • {totalLo} LOs ({suWithLo}/{suCount} Sub)
+                                                </span>
+                                            );
+                                        }
+                                        if (hasUnitLo) {
+                                            return (
+                                                <span className="text-[10px] text-amber-600 font-bold truncate" title="Only unit-level LO is set; sub units have no LOs yet.">
+                                                    • Unit LO only (0/{suCount} Sub)
+                                                </span>
+                                            );
+                                        }
+                                        return (
+                                            <span className="text-[10px] text-gray-400 font-bold truncate">
+                                                • No LOs
+                                            </span>
+                                        );
+                                    })()}
                                 </div>
                             </div>
                             <ChevronRight size={16} className={`shrink-0 transition-transform duration-300 ${activeUnitId === u.id ? 'translate-x-1 opacity-100' : 'opacity-40 lg:opacity-0'}`} />
@@ -348,7 +547,7 @@ const AdminCurriculumManager = () => {
                             </h3>
                         </div>
                         <div className="relative group">
-                            <textarea 
+                            <textarea
                                 className="w-full text-sm sm:text-base border-2 border-gray-100 rounded-[1.5rem] p-4 sm:p-5 bg-gray-50/30 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-50 outline-none resize-none min-h-[120px] transition-all font-medium text-gray-700 leading-relaxed tamil-font"
                                 value={activeUnit.learningOutcomes || ''}
                                 onChange={(e) => updateUnit(activeUnit.id, 'learningOutcomes', e.target.value)}
@@ -358,63 +557,238 @@ const AdminCurriculumManager = () => {
                         </div>
                     </section>
 
-                    {/* Chapters / Subunits */}
+                    {/* Sub Units, Lessons & LOs */}
                     <section className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-3">
                                 <div className="w-1.5 h-5 bg-purple-500 rounded-full"></div>
                                 <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
-                                    <Layers size={12} /> Chapters & Detailed LOs
+                                    <Layers size={12} /> Sub Units, Lessons &amp; LOs
                                 </h3>
                             </div>
-                            <button 
+                            <button
+                                type="button"
                                 onClick={() => addSubUnit(activeUnit.id)}
-                                className="flex items-center gap-1.5 px-3 py-2 bg-purple-50 hover:bg-purple-100 active:scale-95 text-purple-600 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                className="flex items-center gap-1.5 px-3 py-2 min-h-[38px] lg:min-h-0 bg-purple-50 hover:bg-purple-100 active:scale-95 text-purple-600 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer"
                             >
-                                <Plus size={13} /> Add Chapter
+                                <Plus size={13} /> Add Sub Unit
                             </button>
                         </div>
 
                         <div className="grid grid-cols-1 gap-3">
-                            {activeUnit.subUnits.map((sub, sIdx) => (
-                                <div key={sub.id} className="bg-white rounded-[1.5rem] border-2 border-gray-100 p-3.5 sm:p-4 hover:border-purple-200 hover:shadow-lg hover:shadow-purple-500/5 transition-all group/item flex flex-col gap-3">
-                                    <div className="flex items-center gap-2.5 sm:gap-3">
-                                        <span className="flex-shrink-0 w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center font-black text-[10px]">
-                                            {(sIdx + 1).toString().padStart(2, '0')}
-                                        </span>
-                                        <input 
-                                            type="text"
-                                            value={sub.name}
-                                            onChange={(e) => updateSubUnit(activeUnit.id, sub.id, 'name', e.target.value)}
-                                            className="flex-1 min-w-0 text-sm sm:text-base font-bold text-gray-900 bg-transparent border-none focus:ring-0 p-0 tamil-font"
-                                            placeholder="Chapter Title..."
-                                        />
-                                        <button 
-                                            onClick={() => deleteSubUnit(activeUnit.id, sub.id)}
-                                            className="p-2 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors opacity-100 lg:opacity-0 lg:group-hover/item:opacity-100 shrink-0"
-                                            title="Remove Chapter"
-                                        >
-                                            <X size={16} />
-                                        </button>
+                            {activeUnit.subUnits.map((sub, sIdx) => {
+                                const expanded = isSubUnitExpanded(sub.id);
+                                const loList = getSubUnitLoList(sub);
+                                const directFilledCount = loList.filter(item => item.trim().length > 0).length;
+                                const lessons = sub.lessons || [];
+                                const totalSubLoCount = getSubUnitLoCount(sub);
+                                return (
+                                    <div key={sub.id} className="bg-white rounded-[1.5rem] border-2 border-gray-100 p-3.5 sm:p-4 hover:border-purple-200 hover:shadow-lg hover:shadow-purple-500/5 transition-all group/item flex flex-col gap-3">
+                                        <div className="flex items-center gap-2 sm:gap-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleSubUnitExpanded(sub.id)}
+                                                className="flex-shrink-0 w-8 h-8 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-600 flex items-center justify-center font-black text-[10px] transition-colors cursor-pointer"
+                                                title={expanded ? 'Collapse Sub Unit' : 'Expand Sub Unit'}
+                                                aria-label={expanded ? 'Collapse Sub Unit' : 'Expand Sub Unit'}
+                                            >
+                                                {(sIdx + 1).toString().padStart(2, '0')}
+                                            </button>
+                                            <input
+                                                type="text"
+                                                value={sub.name}
+                                                onChange={(e) => updateSubUnit(activeUnit.id, sub.id, 'name', e.target.value)}
+                                                className="flex-1 min-w-0 text-sm sm:text-base font-bold text-gray-900 bg-transparent border-none focus:ring-0 p-0 tamil-font"
+                                                placeholder="Sub Unit Title..."
+                                            />
+                                            <span className={`hidden sm:inline-flex shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${totalSubLoCount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
+                                                {totalSubLoCount} LOs{lessons.length > 0 ? ` · ${lessons.length} Lessons` : ''}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleSubUnitExpanded(sub.id)}
+                                                className="p-2 text-gray-400 hover:text-purple-600 hover:bg-purple-50 rounded-xl transition-colors shrink-0 cursor-pointer"
+                                                aria-label="Toggle Sub Unit"
+                                            >
+                                                {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => deleteSubUnit(activeUnit.id, sub.id)}
+                                                className="p-2 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors opacity-100 lg:opacity-0 lg:group-hover/item:opacity-100 shrink-0 cursor-pointer"
+                                                title="Remove Sub Unit"
+                                            >
+                                                <X size={16} />
+                                            </button>
+                                        </div>
+
+                                        {sub.loSource && (
+                                            <div className="text-[10px] text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100 inline-flex items-center gap-1.5 w-fit max-w-full">
+                                                <FileText size={11} className="shrink-0 text-slate-400" />
+                                                <span className="truncate">Source: {sub.loSource}</span>
+                                            </div>
+                                        )}
+
+                                        {expanded && (
+                                            <div className="space-y-4 pt-1 border-t border-gray-50">
+                                                {/* Sub Unit Direct LOs */}
+                                                <div className="space-y-2">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[10px] font-black uppercase tracking-widest text-purple-600/80">
+                                                            Sub Unit LOs ({directFilledCount})
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => addSubUnitLo(activeUnit.id, sub.id)}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] lg:min-h-0 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                                                        >
+                                                            <Plus size={12} /> Add LO
+                                                        </button>
+                                                    </div>
+                                                    {loList.length === 0 ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => addSubUnitLo(activeUnit.id, sub.id)}
+                                                            className="w-full py-2.5 px-3 rounded-xl border border-dashed border-gray-200 hover:border-purple-300 hover:bg-purple-50/40 text-left text-xs text-gray-400 font-medium transition-colors cursor-pointer"
+                                                        >
+                                                            No sub unit LOs added yet. Click &ldquo;+ Add LO&rdquo; to add from the teacher handbook.
+                                                        </button>
+                                                    ) : (
+                                                        <div className="space-y-1">
+                                                            {loList.map((loText, loIdx) => (
+                                                                <div key={`${sub.id}-lo-${loIdx}`} className="flex items-center gap-1.5">
+                                                                    <span className="shrink-0 w-4 text-right text-[10px] font-bold text-purple-500">
+                                                                        {loIdx + 1}.
+                                                                    </span>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={loText}
+                                                                        onChange={(e) => {
+                                                                            const next = loList.map((entry, idx) => idx === loIdx ? e.target.value : entry);
+                                                                            updateSubUnitLoList(activeUnit.id, sub.id, next, false);
+                                                                        }}
+                                                                        className="flex-1 min-w-0 text-[11px] sm:text-xs text-gray-800 bg-gray-50/70 rounded-lg px-2.5 py-1.5 border border-gray-100 focus:border-purple-300 focus:bg-white focus:ring-2 focus:ring-purple-100 outline-none transition-all tamil-font leading-snug"
+                                                                        placeholder={`LO ${loIdx + 1} (சுருக்கமாக)...`}
+                                                                    />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => removeSubUnitLo(activeUnit.id, sub.id, loIdx)}
+                                                                        className="p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors shrink-0 cursor-pointer"
+                                                                        title="Remove LO"
+                                                                        aria-label={`Remove LO ${loIdx + 1}`}
+                                                                    >
+                                                                        <X size={13} />
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {/* Lessons under Sub Unit */}
+                                                <div className="space-y-2.5 pl-2 sm:pl-3 border-l-2 border-indigo-100">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600/80 flex items-center gap-1.5">
+                                                            <BookOpen size={11} /> Lessons ({lessons.length})
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => addLesson(activeUnit.id, sub.id)}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] lg:min-h-0 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                                                        >
+                                                            <Plus size={12} /> Add Lesson
+                                                        </button>
+                                                    </div>
+
+                                                    {lessons.length === 0 ? (
+                                                        <p className="text-[11px] text-gray-400 italic px-1">
+                                                            No lessons added under this sub unit yet.
+                                                        </p>
+                                                    ) : (
+                                                        <div className="space-y-2.5">
+                                                            {lessons.map((lesson, lIdx) => {
+                                                                const lessonLos = getLessonLoList(lesson);
+                                                                const lessonFilled = lessonLos.filter(x => x.trim().length > 0).length;
+                                                                return (
+                                                                    <div key={lesson.id} className="rounded-xl border border-indigo-100/80 bg-indigo-50/30 p-3 space-y-2">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-black text-[10px]">
+                                                                                L{lIdx + 1}
+                                                                            </span>
+                                                                            <input
+                                                                                type="text"
+                                                                                value={lesson.name}
+                                                                                onChange={(e) => updateLesson(activeUnit.id, sub.id, lesson.id, 'name', e.target.value)}
+                                                                                className="flex-1 min-w-0 text-xs sm:text-sm font-bold text-slate-800 bg-transparent border-none focus:ring-0 p-0 tamil-font"
+                                                                                placeholder="Lesson Title..."
+                                                                            />
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => addLessonLo(activeUnit.id, sub.id, lesson.id)}
+                                                                                className="inline-flex items-center gap-1 px-2 py-1 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer"
+                                                                                title="Add LO to Lesson"
+                                                                            >
+                                                                                <Plus size={11} /> LO ({lessonFilled})
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => deleteLesson(activeUnit.id, sub.id, lesson.id)}
+                                                                                className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg shrink-0 cursor-pointer"
+                                                                                title="Remove Lesson"
+                                                                            >
+                                                                                <X size={14} />
+                                                                            </button>
+                                                                        </div>
+                                                                        {lessonLos.length > 0 && (
+                                                                            <div className="space-y-1">
+                                                                                {lessonLos.map((loText, loIdx) => (
+                                                                                    <div key={`${lesson.id}-lo-${loIdx}`} className="flex items-center gap-1.5">
+                                                                                        <span className="shrink-0 w-4 text-right text-[10px] font-bold text-indigo-500">
+                                                                                            {loIdx + 1}.
+                                                                                        </span>
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={loText}
+                                                                                            onChange={(e) => {
+                                                                                                const next = lessonLos.map((entry, idx) => idx === loIdx ? e.target.value : entry);
+                                                                                                updateLessonLoList(activeUnit.id, sub.id, lesson.id, next, false);
+                                                                                            }}
+                                                                                            className="flex-1 min-w-0 text-[11px] sm:text-xs text-gray-800 bg-white rounded-md px-2 py-1 border border-indigo-100 focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100 outline-none tamil-font leading-snug"
+                                                                                            placeholder={`Lesson LO ${loIdx + 1}...`}
+                                                                                        />
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() => removeLessonLo(activeUnit.id, sub.id, lesson.id, loIdx)}
+                                                                                            className="p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md shrink-0 cursor-pointer"
+                                                                                            title="Remove Lesson LO"
+                                                                                        >
+                                                                                            <X size={12} />
+                                                                                        </button>
+                                                                                    </div>
+                                                                                ))}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
-                                    <textarea 
-                                        value={sub.learningOutcomes || ''}
-                                        onChange={(e) => updateSubUnit(activeUnit.id, sub.id, 'learningOutcomes', e.target.value)}
-                                        className="w-full text-xs sm:text-sm text-gray-600 bg-gray-50/60 rounded-xl p-3 border border-transparent focus:border-purple-200 focus:bg-white focus:ring-2 focus:ring-purple-100 outline-none transition-all tamil-font resize-none min-h-[68px]"
-                                        placeholder="Learning outcomes specific to this chapter..."
-                                    />
-                                </div>
-                            ))}
-                            
+                                );
+                            })}
+
                             {activeUnit.subUnits.length === 0 && (
-                                <div 
+                                <div
                                     onClick={() => addSubUnit(activeUnit.id)}
                                     className="py-10 border-2 border-dashed border-gray-200 rounded-[1.5rem] flex flex-col items-center justify-center gap-2 cursor-pointer hover:bg-gray-50 hover:border-purple-200 transition-all group"
                                 >
                                     <div className="w-9 h-9 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-400 group-hover:text-purple-500 transition-colors">
                                         <Plus size={18} />
                                     </div>
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">No chapters yet. Tap to add.</p>
+                                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">No sub units yet. Tap to add.</p>
                                 </div>
                             )}
                         </div>
@@ -441,12 +815,12 @@ const AdminCurriculumManager = () => {
                 {/* Class & Subject Selectors */}
                 <div className="grid grid-cols-2 lg:flex items-center gap-2 lg:gap-3 bg-white p-1.5 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-center px-3 py-2 lg:py-1.5 bg-gray-50 rounded-xl">
-                        <select 
-                            value={selectedClass} 
+                        <select
+                            value={selectedClass}
                             onChange={(e) => {
                                 const val = e.target.value;
                                 setSelectedClass(isNaN(parseInt(val)) ? val as ClassLevel : parseInt(val) as ClassLevel);
-                            }} 
+                            }}
                             className="w-full bg-transparent border-none focus:ring-0 text-xs font-black text-gray-700 cursor-pointer uppercase tracking-wider"
                         >
                             {Object.values(ClassLevel)
@@ -457,9 +831,9 @@ const AdminCurriculumManager = () => {
                     </div>
                     <div className="hidden lg:block w-px h-6 bg-gray-100"></div>
                     <div className="flex items-center justify-center px-3 py-2 lg:py-1.5 bg-gray-50 rounded-xl">
-                        <select 
-                            value={selectedSubject} 
-                            onChange={(e) => setSelectedSubject(e.target.value as SubjectType)} 
+                        <select
+                            value={selectedSubject}
+                            onChange={(e) => setSelectedSubject(e.target.value as SubjectType)}
                             className="w-full bg-transparent border-none focus:ring-0 text-xs font-black text-gray-700 cursor-pointer uppercase tracking-wider"
                         >
                             {Object.values(SubjectType).map(v => <option key={v} value={v}>{v}</option>)}
@@ -515,7 +889,7 @@ const AdminCurriculumManager = () => {
                                         {activeUnit.unitNumber}
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <input 
+                                        <input
                                             type="text"
                                             value={activeUnit.name}
                                             onChange={(e) => updateUnit(activeUnit.id, 'name', e.target.value)}
@@ -537,7 +911,7 @@ const AdminCurriculumManager = () => {
                                     >
                                         <Save size={15} /> Save
                                     </button>
-                                    <button 
+                                    <button
                                         onClick={() => deleteUnit(activeUnit.id)}
                                         className="p-3 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"
                                         title="Delete Unit"
@@ -557,11 +931,11 @@ const AdminCurriculumManager = () => {
 
             {/* Mobile Full-Height Native Bottom Sheet Editor + Inner Slide-over Unit Drawer */}
             {isMobileSheetOpen && (
-                <div 
+                <div
                     className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/45 backdrop-blur-[2px] animate-in fade-in duration-200"
                     onClick={handleCloseMobileSheet}
                 >
-                    <div 
+                    <div
                         className="relative w-full h-[94dvh] bg-white rounded-t-[2rem] shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300"
                         onClick={(e) => e.stopPropagation()}
                     >
@@ -642,11 +1016,11 @@ const AdminCurriculumManager = () => {
 
                         {/* Inner Slide-over Unit Sidebar Drawer (opens inside the sheet) */}
                         {isMobileDrawerOpen && (
-                            <div 
+                            <div
                                 className="absolute inset-0 z-20 bg-slate-900/35 backdrop-blur-[1px] flex animate-in fade-in duration-200"
                                 onClick={() => setIsMobileDrawerOpen(false)}
                             >
-                                <aside 
+                                <aside
                                     className="w-[82%] max-w-xs h-full bg-white shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-left duration-200"
                                     onClick={(e) => e.stopPropagation()}
                                 >
@@ -678,7 +1052,7 @@ const AdminCurriculumManager = () => {
                 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
                 .custom-scrollbar::-webkit-scrollbar-thumb { background: #f1f5f9; border-radius: 20px; }
                 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #e2e8f0; }
-                
+
                 .tamil-font {
                     font-family: 'TAU-Paalai', 'Noto Serif Tamil', serif;
                     line-height: 1.5;

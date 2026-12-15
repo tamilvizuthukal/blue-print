@@ -12,11 +12,13 @@ import GrammarHighlightEditor from './GrammarHighlightEditor';
 
 export interface AnswerBlock {
     id: string;
-    type: 'heading' | 'paragraph' | 'bullet' | 'numbered' | 'split-row' | 'split-list' | 'multi-column' | 'table' | 'image' | 'formula' | 'quote';
+    type: 'heading' | 'paragraph' | 'bullet' | 'numbered' | 'list' | 'split-row' | 'split-list' | 'multi-column' | 'table' | 'image' | 'formula' | 'quote';
     content?: string;
     textAlign?: 'left' | 'center' | 'right' | 'justify';
     level?: 1 | 2 | 3;
     bulletSymbol?: string;
+    listStyle?: string;
+    items?: { id?: string; text?: string; left?: string; right?: string; marks?: number | string }[];
     // Split Row
     splitColumns?: string[];
     splitSymbol?: string;
@@ -1113,6 +1115,32 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
                     </div>
                 `;
                 break;
+
+            case 'list': {
+                const listEntries = block.items || [];
+                const style = block.listStyle || '1';
+                const taMarkers = ['அ', 'ஆ', 'இ', 'ஈ', 'உ', 'ஊ', 'எ', 'ஏ', 'ஐ', 'ஒ', 'ஓ', 'ஔ'];
+                blockHtml = listEntries.map((entry, idx) => {
+                    const marker = style === 'bullet'
+                        ? '▪'
+                        : style === 'ta'
+                            ? `${taMarkers[idx] || idx + 1})`
+                            : `${idx + 1}.`;
+                    const entryMark = entry.marks !== undefined && entry.marks !== '' && String(entry.marks) !== '0'
+                        ? `<div class="english-font rubric-mark" style="font-weight: bold; flex-shrink: 0; text-align: right; min-width: 32px; font-family: 'Times New Roman', serif !important; padding-right: 4px; line-height: 1.6;">${typeof entry.marks === 'number' ? fmtMarksStr(entry.marks) : entry.marks}</div>`
+                        : '';
+                    return `
+                        <div class="answer-number-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-left: 8px; margin-top: 3px; margin-bottom: 3px; line-height: 1.6; width: 100%;">
+                            <div style="display: flex; align-items: flex-start; gap: 4px; flex: 1; min-width: 0;">
+                                <span class="answer-number-symbol english-font" style="min-width: 18px; flex-shrink: 0; text-align: left; font-family: 'Times New Roman', serif !important;">${marker}</span>
+                                <div class="answer-number-content tamil-font" style="flex-grow: 1; padding-left: 0px;">${entry.text || ''}</div>
+                            </div>
+                            ${entryMark}
+                        </div>
+                    `;
+                }).join('');
+                break;
+            }
 
             case 'split-row':
                 const cols = block.splitColumns || [];

@@ -21,7 +21,7 @@ import AdminDictionaryManager from './AdminDictionaryManager';
 import { AdminGrammarRulesManager } from './AdminGrammarRulesManager';
 import AdminManageExams from './AdminManageExams';
 import TextbookViewer from './TextbookViewer';
-import { getCurriculum, getQuestionPaperTypes, saveBlueprint, getDB, initDB, filterCurriculumByTerm, getDiscourses, getBlueprintById, generateBlueprintTemplate } from '../services/db';
+import { getCurriculum, getQuestionPaperTypes, saveBlueprint, getDB, initDB, filterCurriculumByTerm, getDiscourses, getBlueprintById, generateBlueprintTemplate, getUsers } from '../services/db';
 import UniversalBlueprintView from './UniversalBlueprintView';
 import { useExport } from '@/hooks/useExport';
 import { ensureBlueprintItemsHaveQNo } from '../utils/reportCalculations';
@@ -57,6 +57,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
     const [curriculum, setCurriculum] = useState<Curriculum | null>(null);
     const [paperTypes, setPaperTypes] = useState<QuestionPaperType[]>([]);
     const [discourses, setDiscourses] = useState<Discourse[]>([]);
+    const [users, setUsers] = useState<User[]>([]);
     const [isSaving, setIsSaving] = useState(false);
     const [isUserMenuOpen, setUserMenuOpen] = useState(false);
     const blueprintRef = useRef<Blueprint | null>(null);
@@ -90,12 +91,14 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
 
     useEffect(() => {
         const load = async () => {
-            const [types, disc] = await Promise.all([
+            const [types, disc, allUsers] = await Promise.all([
                 getQuestionPaperTypes(),
-                getDiscourses()
+                getDiscourses(),
+                getUsers().catch(() => [] as User[])
             ]);
             setPaperTypes(types);
             setDiscourses(disc);
+            setUsers(allUsers);
         };
         load();
     }, []);
@@ -311,6 +314,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
 
     const renderContent = () => {
         if (viewingBlueprint && curriculum) {
+            const ownerUser = users.find(u => u.id === viewingBlueprint.ownerId);
             return (
                 <UniversalBlueprintView
                     blueprint={viewingBlueprint}
@@ -319,6 +323,10 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                     discourses={discourses}
                     isAdmin={true}
                     isWebmaster={user.role === 'WEBMASTER'}
+                    teacherName={ownerUser?.name || viewingBlueprint.ownerName}
+                    teacherPen={ownerUser?.pen}
+                    teacherSchool={ownerUser?.schoolName}
+                    teacherMobile={ownerUser?.phoneNumber || ownerUser?.mobile}
                     onBack={() => setViewingBlueprint(null)}
                     onUpdateItemField={updateItemField}
                     onMoveItem={handleMoveItem} 
@@ -468,9 +476,11 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
                                 </p>
                             </div>
                             <button 
+                                type="button"
                                 onClick={onLogout}
-                                className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all shrink-0"
+                                className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all shrink-0 cursor-pointer"
                                 title="Logout"
+                                aria-label="Logout"
                             >
                                 <LogOut size={18} />
                             </button>
@@ -482,7 +492,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
             {/* Right Column: Fixed Header + Scrollable Content */}
             <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-white">
                 {/* Fixed Native Header (Mobile & Desktop) */}
-                <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 pt-[env(safe-area-inset-top)] no-print">
+                <header className={`${viewingBlueprint ? 'hidden md:block' : ''} shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 pt-[env(safe-area-inset-top)] no-print`}>
                     <div className="h-14 sm:h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                             <button 

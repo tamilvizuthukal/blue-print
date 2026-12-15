@@ -115,7 +115,7 @@ interface TooltipState {
   loadingSuggestions?: boolean;
 }
 
-export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighlightEditorProps & React.HTMLAttributes<HTMLDivElement>>(({
+export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighlightEditorProps & Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'>>(({
   value,
   onChange,
   placeholder = "உள்ளிடவும் (Type here)...",
@@ -1179,7 +1179,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       if (result.success) {
         if (editorRef.current) {
           const text = getRawTextFromElement(editorRef.current);
-          const { misspelled: updatedMisspelled } = await checkTamilSpelling(text);
+          const updatedMisspelled = await checkTamilSpelling(text);
           setMisspelled(updatedMisspelled);
           triggerHighlight(text, updatedMisspelled, true);
         }
