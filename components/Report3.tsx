@@ -124,12 +124,12 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
         wordBreak: 'break-word',
         overflowWrap: 'break-word',
         verticalAlign: 'top',
-        padding: '3px 4px',
-        fontSize: '12px',
-        fontFamily: '"Anek Tamil", sans-serif',
-        fontOpticalSizing: 'auto',
+        padding: '2px 4px',
+        lineHeight: 1.2,
+        fontSize: '11px',
+        fontFamily: "'TAU-Paalai', 'Times New Roman', serif",
         fontStyle: 'normal',
-        fontVariationSettings: '"wdth" 100',
+        fontWeight: 'normal',
     };
 
     return (
@@ -210,14 +210,28 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                             return unit.subUnits.map((sub: any, subIdx: number) => {
                                 const isInternal = sub.isInternalChoiceRow;
                                 return (
-                                    <tr key={`unit-${unitIdx}-sub-${subIdx}`} 
-                                        style={isInternal ? { backgroundColor: '#e5e7eb' } : { backgroundColor: 'transparent' }}>
+                                    <tr key={`unit-${unitIdx}-sub-${subIdx}`}
+                                        className="report3-data-row"
+                                        style={{
+                                            height: '22px',
+                                            backgroundColor: isInternal ? '#e5e7eb' : 'transparent'
+                                        }}>
                                         
                                         {subIdx === 0 && (
                                             <>
-                                                <td rowSpan={rowCount} className="border border-black p-1 text-center tamil-font" style={{ ...contentCellStyle, verticalAlign: 'middle', textAlign: 'center', padding: '4px 2px' }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%' }}>
-                                                        <span style={{ display: 'inline-block', writingMode: 'vertical-rl', transform: 'rotate(180deg)', textAlign: 'center', lineHeight: 1.2 }}>
+                                                <td rowSpan={rowCount} className="border border-black text-center tamil-font" style={{ ...contentCellStyle, verticalAlign: 'middle', textAlign: 'center', padding: '2px 1px' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
+                                                        <span style={{
+                                                            display: 'inline-block',
+                                                            writingMode: 'vertical-rl',
+                                                            transform: 'rotate(180deg)',
+                                                            textAlign: 'center',
+                                                            lineHeight: 1.15,
+                                                            whiteSpace: 'normal',
+                                                            wordBreak: 'keep-all',
+                                                            overflowWrap: 'normal',
+                                                            maxHeight: `${Math.max(72, rowCount * 28)}px`
+                                                        }}>
                                                             {unit.unitNumber}. {unit.unitName}
                                                         </span>
                                                     </div>
@@ -228,7 +242,7 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                                             </>
                                         )}
 
-                                        <td className="border border-black p-1 text-left italic tamil-font" style={{ fontSize: `${settings.fontSizeTamil || 7}pt`, wordBreak: 'break-word' }}>
+                                        <td className="border border-black text-left tamil-font" style={{ padding: '2px 4px', verticalAlign: 'middle', lineHeight: 1.2, wordBreak: 'break-word' }}>
                                             {sub.subTopicName}
                                         </td>
 
@@ -364,11 +378,10 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                     font-family: '${settings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
                 }
                 .tamil-font {
-                    font-family: "Anek Tamil", sans-serif !important;
-                    font-optical-sizing: auto;
-                    font-style: normal;
-                    font-variation-settings: "wdth" 100;
-                    font-size: 12px !important;
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-style: normal !important;
+                    font-weight: normal !important;
+                    font-size: 11px !important;
                     line-height: 1.3 !important;
                 }
                 .english-font {
@@ -408,13 +421,15 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                 .report3-container td {
                     font-size: 7.5pt;
                 }
+                .report3-container tbody tr.report3-data-row {
+                    height: 22px;
+                }
                 .report3-container td.tamil-font {
-                    font-family: "Anek Tamil", sans-serif !important;
-                    font-optical-sizing: auto;
-                    font-style: normal;
-                    font-variation-settings: "wdth" 100;
-                    font-size: 12px !important;
-                    line-height: 1.3 !important;
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-style: normal !important;
+                    font-weight: normal !important;
+                    font-size: 11px !important;
+                    line-height: 1.2 !important;
                 }
 
                 @media print {
@@ -441,11 +456,10 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                         page-break-inside: auto !important;
                     }
                     .tamil-font {
-                        font-family: "Anek Tamil", sans-serif !important;
-                        font-optical-sizing: auto;
-                        font-style: normal;
-                        font-variation-settings: "wdth" 100;
-                        font-size: 12px !important;
+                        font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                        font-style: normal !important;
+                        font-weight: normal !important;
+                        font-size: 11px !important;
                         line-height: 1.3 !important;
                     }
                 }

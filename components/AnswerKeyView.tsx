@@ -87,6 +87,118 @@ const extractGrammarAlertsFromHtml = (html?: string): string[] => {
     return found;
 };
 
+const formatAnswerKeyTablesAndLists = (html: string): string => {
+    if (!html || typeof DOMParser === 'undefined' || !/<table\b/i.test(html)) {
+        return html;
+    }
+    try {
+        const doc = new DOMParser().parseFromString(`<div id="__ak_root__">${html}</div>`, 'text/html');
+        const root = doc.getElementById('__ak_root__');
+        if (!root) return html;
+
+        const isMarkText = (txt: string) => {
+            const t = txt.trim().replace(/[()]/g, '').trim();
+            return /^(\d+(?:\.\d+)?|\d+\s*1\/2|1\/2|½|\d+½)$/.test(t);
+        };
+
+        const stripParens = (txt: string) => txt.trim().replace(/^\((.+)\)$/, '$1').trim();
+
+        const tables = Array.from(root.querySelectorAll('table'));
+        for (const table of tables) {
+            if (table.classList.contains('discourse-indicators-table')) continue;
+
+            const rows = Array.from(table.querySelectorAll('tr'));
+            if (rows.length === 0) continue;
+
+            // Check if any row has an explicit mark cell or numeric mark in the last cell
+            const parsedRows = rows.map((tr) => {
+                const cells = Array.from(tr.querySelectorAll('td, th'));
+                let markHtml = '';
+                let contentCells = cells;
+
+                if (cells.length >= 2) {
+                    const last = cells[cells.length - 1];
+                    const lastText = (last.textContent || '').trim();
+                    const hasMarkClass =
+                        last.classList.contains('answer-table-row-mark') ||
+                        last.classList.contains('answer-split-list-mark') ||
+                        last.classList.contains('rubric-mark');
+                    if (hasMarkClass || isMarkText(lastText)) {
+                        markHtml = lastText ? stripParens(lastText) : '';
+                        contentCells = cells.slice(0, -1);
+                    }
+                }
+
+                // Trim trailing completely empty content cells
+                while (contentCells.length > 1 && !(contentCells[contentCells.length - 1].textContent || '').trim() && !contentCells[contentCells.length - 1].querySelector('img')) {
+                    contentCells = contentCells.slice(0, -1);
+                }
+
+                return { contentCells, markHtml };
+            });
+
+            const newTable = doc.createElement('table');
+            newTable.className = 'answer-key-pair-table';
+            newTable.setAttribute('style', 'width: 100%; border-collapse: collapse; border: none; margin: 2px 0; line-height: 1.5;');
+            const tbody = doc.createElement('tbody');
+
+            for (const { contentCells, markHtml } of parsedRows) {
+                const newTr = doc.createElement('tr');
+                newTr.setAttribute('style', 'border: none;');
+
+                const texts = contentCells.map((c) => (c.textContent || '').trim());
+                const htmls = contentCells.map((c) => c.innerHTML.trim());
+
+                const addCell = (inner: string, style: string, className = 'tamil-font') => {
+                    const td = doc.createElement('td');
+                    if (className) td.className = className;
+                    td.setAttribute('style', style);
+                    td.innerHTML = inner;
+                    newTr.appendChild(td);
+                };
+
+                if (contentCells.length === 3 && /^(\(?[அ-ஔ]\)|[0-9]+\.|[a-zA-Z]\)|▪|•|-)$/.test(texts[0])) {
+                    // [prefix, left, right] -> அ) | பசு | - | கன்று | ½
+                    addCell(htmls[0], 'border: none; padding: 2px 6px 2px 0; width: 1%; white-space: nowrap; vertical-align: top;');
+                    addCell(htmls[1], 'border: none; padding: 2px 0; width: 1%; white-space: nowrap; vertical-align: top;');
+                    addCell('-', 'border: none; padding: 2px 6px; width: 1%; white-space: nowrap; text-align: center; vertical-align: top;', 'english-font');
+                    addCell(htmls[2], 'border: none; padding: 2px 8px 2px 0; vertical-align: top;');
+                } else if (contentCells.length === 3 && /^[-–—:→=]$/.test(texts[1])) {
+                    // [left, sep, right]
+                    addCell(htmls[0], 'border: none; padding: 2px 0; width: 1%; white-space: nowrap; vertical-align: top;');
+                    addCell(htmls[1] || '-', 'border: none; padding: 2px 6px; width: 1%; white-space: nowrap; text-align: center; vertical-align: top;', 'english-font');
+                    addCell(htmls[2], 'border: none; padding: 2px 8px 2px 0; vertical-align: top;');
+                } else if (contentCells.length === 2) {
+                    // [left, right] -> பசு | - | கன்று | ½
+                    addCell(htmls[0], 'border: none; padding: 2px 0; width: 1%; white-space: nowrap; vertical-align: top;');
+                    addCell('-', 'border: none; padding: 2px 6px; width: 1%; white-space: nowrap; text-align: center; vertical-align: top;', 'english-font');
+                    addCell(htmls[1], 'border: none; padding: 2px 8px 2px 0; vertical-align: top;');
+                } else {
+                    htmls.forEach((h, idx) => {
+                        const isLast = idx === htmls.length - 1;
+                        addCell(h, `border: none; padding: 2px ${isLast ? '8px' : '6px'} 2px 0; vertical-align: top;`);
+                    });
+                }
+
+                addCell(
+                    markHtml,
+                    'border: none; padding: 2px 8px 2px 0; width: 1%; white-space: nowrap; text-align: right; font-weight: bold; vertical-align: top;',
+                    'english-font rubric-mark'
+                );
+
+                tbody.appendChild(newTr);
+            }
+
+            newTable.appendChild(tbody);
+            table.replaceWith(newTable);
+        }
+
+        return root.innerHTML;
+    } catch {
+        return html;
+    }
+};
+
 const normalizeAnswerHtml = (html?: string) => {
     if (!html) return '';
     
@@ -95,6 +207,9 @@ const normalizeAnswerHtml = (html?: string) => {
 
     // Never render any prompt heading inside Answer Key output
     cleaned = cleaned.replace(/<div\b[^>]*class=["'][^"']*answer-prompt-heading[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, '');
+
+    // Normalize tables, split-lists, and right-side marks cleanly without borders
+    cleaned = formatAnswerKeyTablesAndLists(cleaned);
 
     // Convert legacy inline float:right mark spans like (2) or (½) into right-aligned rubric-mark spans
     cleaned = cleaned.replace(
@@ -411,11 +526,15 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
 .answer-key-content .tamil-font,
 .answer-key-content .tamil-heading-font,
 .answer-key-content .answer-prompt-heading,
-.answer-key-content .discourse-title,
 .answer-key-content .rubric-point,
 .answer-key-content .answer-bullet-content,
 .answer-key-content .answer-number-content {
     font-family: 'Times New Roman', '${fontFamily}', serif !important;
+    font-size: 12px !important;
+}
+.answer-key-content .discourse-title {
+    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+    font-weight: bold !important;
     font-size: 12px !important;
 }
 .answer-key-content ol li::marker {
@@ -525,19 +644,19 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
 .answer-key-content .answer-split-list,
 .answer-key-content .answer-split-list td,
 .answer-key-content .answer-split-list th,
-.answer-key-content .answer-split-list tr {
+.answer-key-content .answer-split-list tr,
+.answer-key-content .answer-key-pair-table,
+.answer-key-content .answer-key-pair-table td,
+.answer-key-content .answer-key-pair-table th,
+.answer-key-content .answer-key-pair-table tr,
+.answer-key-content table,
+.answer-key-content table td,
+.answer-key-content table th,
+.answer-key-content table tr {
     border: none !important;
 }
-.answer-key-content table:not(.discourse-indicators-table):not(.answer-split-list) {
-    width: 100% !important;
-    border-collapse: collapse !important;
-    border: 1px solid #000 !important;
-    margin: 4px 0 !important;
-}
-.answer-key-content table:not(.discourse-indicators-table):not(.answer-split-list) th,
-.answer-key-content table:not(.discourse-indicators-table):not(.answer-split-list) td {
-    border: 1px solid #000 !important;
-    padding: 4px 6px !important;
+.answer-key-content .answer-key-pair-table td {
+    padding: 2px 6px 2px 0 !important;
     vertical-align: top !important;
 }
 .answer-key-content .answer-split-row {
@@ -1111,6 +1230,8 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                     font-size: 12px !important;
                 }
                 .ak-view-root .discourse-title {
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-weight: bold !important;
                     font-size: 12px !important;
                     line-height: 1.35 !important;
                 }
@@ -1133,10 +1254,14 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                 }
                 .ak-view-root .answer-key-content .tamil-font,
                 .ak-view-root .answer-key-content .tamil-heading-font,
-                .ak-view-root .answer-key-content .discourse-title,
                 .ak-view-root .answer-key-content .answer-prompt-heading,
                 .ak-view-root .answer-key-content .rubric-point {
                     font-family: 'Times New Roman', '${activeSettings.fontFamily || 'TAU-Paalai'}', serif !important;
+                    font-size: 12px !important;
+                }
+                .ak-view-root .answer-key-content .discourse-title {
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-weight: bold !important;
                     font-size: 12px !important;
                 }
                 .ak-view-root .answer-key-content .english-font,
@@ -1488,6 +1613,8 @@ export const generateAnswerKeyPdfHtml = (
         font-size: 12px !important;
     }
     .pdf-page .discourse-title {
+        font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+        font-weight: bold !important;
         font-size: 12px !important;
         line-height: 1.35 !important;
     }
@@ -1508,10 +1635,14 @@ export const generateAnswerKeyPdfHtml = (
     }
     .pdf-page .answer-key-content .tamil-font,
     .pdf-page .answer-key-content .tamil-heading-font,
-    .pdf-page .answer-key-content .discourse-title,
     .pdf-page .answer-key-content .answer-prompt-heading,
     .pdf-page .answer-key-content .rubric-point {
         font-family: 'Times New Roman', '${s.fontFamily || 'TAU-Paalai'}', serif !important;
+        font-size: 12px !important;
+    }
+    .pdf-page .answer-key-content .discourse-title {
+        font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+        font-weight: bold !important;
         font-size: 12px !important;
     }
     .pdf-page .answer-key-content .english-font,

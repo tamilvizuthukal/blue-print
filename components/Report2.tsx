@@ -61,7 +61,7 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                 <div style={{ lineHeight: '1.05' }}>
                     {num}
                     <br />
-                    <span style={{ fontFamily: '"Anek Tamil", sans-serif', fontOpticalSizing: 'auto', fontStyle: 'normal', fontVariationSettings: '"wdth" 100', fontSize: '9px', fontWeight: 500 }}>
+                    <span style={{ fontFamily: "'TAU-Paalai', 'Times New Roman', serif", fontStyle: 'normal', fontWeight: 'normal', fontSize: '11px' }}>
                         (அ)
                     </span>
                 </div>
@@ -73,7 +73,7 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                 <div style={{ lineHeight: '1.05' }}>
                     {num}
                     <br />
-                    <span style={{ fontFamily: '"Anek Tamil", sans-serif', fontOpticalSizing: 'auto', fontStyle: 'normal', fontVariationSettings: '"wdth" 100', fontSize: '9px', fontWeight: 500 }}>
+                    <span style={{ fontFamily: "'TAU-Paalai', 'Times New Roman', serif", fontStyle: 'normal', fontWeight: 'normal', fontSize: '11px' }}>
                         (ஆ)
                     </span>
                 </div>
@@ -337,11 +337,10 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                     font-family: '${settings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
                 }
                 .tamil-font {
-                    font-family: "Anek Tamil", sans-serif !important;
-                    font-optical-sizing: auto;
-                    font-style: normal;
-                    font-variation-settings: "wdth" 100;
-                    font-size: 12px !important;
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-style: normal !important;
+                    font-weight: normal !important;
+                    font-size: 11px !important;
                     line-height: 1.3 !important;
                 }
                 .english-font {
@@ -382,11 +381,10 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                     font-size: 8pt;
                 }
                 .report2-container td.tamil-font {
-                    font-family: "Anek Tamil", sans-serif !important;
-                    font-optical-sizing: auto;
-                    font-style: normal;
-                    font-variation-settings: "wdth" 100;
-                    font-size: 12px !important;
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-style: normal !important;
+                    font-weight: normal !important;
+                    font-size: 11px !important;
                     line-height: 1.3 !important;
                 }
 
@@ -415,11 +413,10 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                         page-break-inside: auto !important;
                     }
                     .tamil-font {
-                        font-family: "Anek Tamil", sans-serif !important;
-                        font-optical-sizing: auto;
-                        font-style: normal;
-                        font-variation-settings: "wdth" 100;
-                        font-size: 12px !important;
+                        font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                        font-style: normal !important;
+                        font-weight: normal !important;
+                        font-size: 11px !important;
                         line-height: 1.3 !important;
                     }
                 }

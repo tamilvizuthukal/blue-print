@@ -1127,10 +1127,10 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
                             ? `${taMarkers[idx] || idx + 1})`
                             : `${idx + 1}.`;
                     const entryMark = entry.marks !== undefined && entry.marks !== '' && String(entry.marks) !== '0'
-                        ? `<div class="english-font rubric-mark" style="font-weight: bold; flex-shrink: 0; text-align: right; min-width: 32px; font-family: 'Times New Roman', serif !important; padding-right: 4px; line-height: 1.6;">${typeof entry.marks === 'number' ? fmtMarksStr(entry.marks) : entry.marks}</div>`
+                        ? `<div class="english-font rubric-mark" style="font-weight: bold; flex-shrink: 0; text-align: right; min-width: 32px; font-family: 'Times New Roman', serif !important; padding-right: 8px; line-height: 1.6;">${typeof entry.marks === 'number' ? fmtMarksStr(entry.marks) : entry.marks}</div>`
                         : '';
                     return `
-                        <div class="answer-number-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-left: 8px; margin-top: 3px; margin-bottom: 3px; line-height: 1.6; width: 100%;">
+                        <div class="answer-number-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-left: 0px; margin-top: 3px; margin-bottom: 3px; line-height: 1.6; width: 100%;">
                             <div style="display: flex; align-items: flex-start; gap: 4px; flex: 1; min-width: 0;">
                                 <span class="answer-number-symbol english-font" style="min-width: 18px; flex-shrink: 0; text-align: left; font-family: 'Times New Roman', serif !important;">${marker}</span>
                                 <div class="answer-number-content tamil-font" style="flex-grow: 1; padding-left: 0px;">${entry.text || ''}</div>
@@ -1158,15 +1158,15 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
 
             case 'split-list':
                 const splitRows = block.splitItems || [];
-                const splitSepHtml = String((block as any).splitSeparator || '');
+                const splitSepHtml = String((block as any).splitSeparator || '-');
                 blockHtml = `
-                    <table class="answer-split-list" style="width:100%; border-collapse:collapse; margin:4px 0; line-height:1.6;">
-                        <tbody>${splitRows.map((item, index) => `
-                            <tr>
-                                <td style="padding:3px 5px; width:${splitSepHtml ? '42%' : '44%'}; vertical-align:top;">${item.left || ''}</td>
-                                ${splitSepHtml ? `<td style="padding:3px 4px; text-align:center; white-space:nowrap; font-weight:bold; vertical-align:top;">${splitSepHtml}</td>` : ''}
-                                <td style="padding:3px 5px; width:${splitSepHtml ? '42%' : '44%'}; vertical-align:top;">${item.right || ''}</td>
-                                <td class="answer-split-list-mark" style="padding:3px 5px; width:12%; text-align:right; white-space:nowrap; vertical-align:top;">${item.marks !== undefined ? `(${fmtMarksStr(item.marks)})` : ''}</td>
+                    <table class="answer-split-list" style="width:100%; border-collapse:collapse; border:none; margin:4px 0; line-height:1.6;">
+                        <tbody>${splitRows.map((item) => `
+                            <tr style="border:none;">
+                                <td class="tamil-font" style="border:none; padding:2px 0; width:1%; white-space:nowrap; vertical-align:top;">${item.left || ''}</td>
+                                <td class="english-font" style="border:none; padding:2px 6px; width:1%; white-space:nowrap; text-align:center; vertical-align:top;">${splitSepHtml}</td>
+                                <td class="tamil-font" style="border:none; padding:2px 8px 2px 0; vertical-align:top;">${item.right || ''}</td>
+                                <td class="answer-split-list-mark english-font rubric-mark" style="border:none; padding:2px 8px 2px 0; width:1%; text-align:right; font-weight:bold; white-space:nowrap; vertical-align:top;">${item.marks !== undefined ? `${fmtMarksStr(item.marks)}` : ''}</td>
                             </tr>`).join('')}
                         </tbody>
                     </table>`;
@@ -1186,16 +1186,32 @@ export const convertAnswerBlocksToHtml = (blocks: AnswerBlock[]): string => {
             case 'table':
                 const rows = block.tableRows || [];
                 blockHtml = `
-                    <table class="answer-table-with-marks" style="width: 100%; border-collapse: collapse; border: 1px solid black; margin-top: 6px; margin-bottom: 6px; margin-left: 8px; line-height: 1.6;">
+                    <table class="answer-table-with-marks" style="width: 100%; border-collapse: collapse; border: none; margin: 4px 0; line-height: 1.6;">
                         <tbody>
-                            ${rows.map((row, rowIndex) => `
-                                <tr>
-                                    ${row.map(cell => `
-                                        <td class="tamil-font" style="border: 1px solid black; padding: 6px; vertical-align: top;">${cell}</td>
-                                    `).join('')}
-                                    <td class="answer-table-row-mark" style="border: 1px solid black; padding: 6px; text-align: right; white-space: nowrap; vertical-align: top;">${block.rowMarks?.[rowIndex] !== undefined && block.rowMarks?.[rowIndex] !== '' ? `(${fmtMarksStr(Number(block.rowMarks[rowIndex]))})` : ''}</td>
-                                </tr>
-                            `).join('')}
+                            ${rows.map((row, rowIndex) => {
+                                const markCell = `<td class="answer-table-row-mark english-font rubric-mark" style="border: none; padding: 2px 8px 2px 0; width: 1%; text-align: right; font-weight: bold; white-space: nowrap; vertical-align: top;">${block.rowMarks?.[rowIndex] !== undefined && block.rowMarks?.[rowIndex] !== '' ? `${fmtMarksStr(Number(block.rowMarks[rowIndex]))}` : ''}</td>`;
+                                if (row.length === 3 && /^(\(?[அ-ஔ]\)|[0-9]+\.|[a-zA-Z]\)|▪|•|-)$/.test(String(row[0] || '').trim())) {
+                                    return `<tr style="border: none;">
+                                        <td class="tamil-font" style="border: none; padding: 2px 6px 2px 0; width: 1%; white-space: nowrap; vertical-align: top;">${row[0]}</td>
+                                        <td class="tamil-font" style="border: none; padding: 2px 0; width: 1%; white-space: nowrap; vertical-align: top;">${row[1]}</td>
+                                        <td class="english-font" style="border: none; padding: 2px 6px; width: 1%; white-space: nowrap; text-align: center; vertical-align: top;">-</td>
+                                        <td class="tamil-font" style="border: none; padding: 2px 8px 2px 0; vertical-align: top;">${row[2]}</td>
+                                        ${markCell}
+                                    </tr>`;
+                                }
+                                if (row.length === 2) {
+                                    return `<tr style="border: none;">
+                                        <td class="tamil-font" style="border: none; padding: 2px 0; width: 1%; white-space: nowrap; vertical-align: top;">${row[0]}</td>
+                                        <td class="english-font" style="border: none; padding: 2px 6px; width: 1%; white-space: nowrap; text-align: center; vertical-align: top;">-</td>
+                                        <td class="tamil-font" style="border: none; padding: 2px 8px 2px 0; vertical-align: top;">${row[1]}</td>
+                                        ${markCell}
+                                    </tr>`;
+                                }
+                                return `<tr style="border: none;">
+                                    ${row.map(cell => `<td class="tamil-font" style="border: none; padding: 2px 6px 2px 0; vertical-align: top;">${cell}</td>`).join('')}
+                                    ${markCell}
+                                </tr>`;
+                            }).join('')}
                         </tbody>
                     </table>
                 `;

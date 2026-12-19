@@ -118,6 +118,12 @@ const SUBJECTS: Array<{ value: TextbookSubject; label: string }> = [
   { value: 'Teacher Handbook', label: 'Teacher Handbook' },
 ];
 
+const TEACHER_HANDBOOK_PDFS: Record<string, { path: string; label: string }> = {
+  '8': { path: '/textbooks/teacher hb/TeacherText_Tamil_Std_8.pdf', label: 'TeacherText_Tamil_Std_8.pdf' },
+  '9': { path: '/textbooks/teacher hb/Std_9 Final_older version.pdf', label: 'Std_9 Final_older version.pdf' },
+  '10': { path: '/textbooks/teacher hb/Std_10 P 41-Full.pdf', label: 'Std_10 P 41-Full.pdf' },
+};
+
 const BLOCK_TYPE_LABELS: Record<string, string> = {
   intro: 'நுழையும் முன்',
   teacherNote: 'ஆசிரியர் குறிப்பு',
@@ -256,7 +262,7 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
 
   const [selectedUnitNum, setSelectedUnitNum] = useState<number>(1);
   const [selectedLessonId, setSelectedLessonId] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'lesson' | 'glossary'>('lesson');
+  const [activeTab, setActiveTab] = useState<'lesson' | 'glossary' | 'pdf'>('lesson');
 
   // Right bar state: open on desktop by default, closed on compact mobile
   const [rightBarOpen, setRightBarOpen] = useState<boolean>(() =>
@@ -558,6 +564,29 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
     }
   };
 
+  const renderRichText = (text: string, q: string, textClass: string, subheadingClass: string) => {
+    const paras = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    return (
+      <div className="space-y-2">
+        {paras.map((para, pIdx) => {
+          const isSubTitle = /^[^:\n]{2,60}:\s*$/.test(para);
+          if (isSubTitle) {
+            return (
+              <div key={pIdx} className={`font-bold pt-1 ${subheadingClass}`}>
+                {highlightMatch(para.replace(/:\s*$/, ''), q)}
+              </div>
+            );
+          }
+          return (
+            <p key={pIdx} className={`${textClass} leading-[1.85] text-justify indent-8 whitespace-pre-line`}>
+              {highlightMatch(para, q)}
+            </p>
+          );
+        })}
+      </div>
+    );
+  };
+
   const renderBlock = (block: TextbookBlock, idx: number) => {
     const q = searchQuery.trim();
     switch (block.type) {
@@ -571,11 +600,7 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
               <Sparkles size={16} className="text-emerald-600 shrink-0" />
               <span>{block.title || 'நுழையும் முன்'}</span>
             </div>
-            {block.text && (
-              <p className="text-emerald-950 leading-relaxed whitespace-pre-line">
-                {highlightMatch(block.text, q)}
-              </p>
-            )}
+            {block.text && renderRichText(block.text, q, 'text-emerald-950', 'text-emerald-900')}
           </div>
         );
 
@@ -589,15 +614,14 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
               <Info size={16} className="text-amber-600 shrink-0" />
               <span>{block.title || 'பெட்டிச் செய்தி'}</span>
             </div>
-            {block.text && (
-              <p className="text-amber-950 leading-relaxed whitespace-pre-line">
-                {highlightMatch(block.text, q)}
-              </p>
-            )}
+            {block.text && renderRichText(block.text, q, 'text-amber-950', 'text-amber-900')}
             {block.items && block.items.length > 0 && (
-              <ul className="mt-2 space-y-1.5 list-disc list-inside text-amber-950">
+              <ul className="mt-2 pl-3 sm:pl-4 space-y-2 text-amber-950">
                 {block.items.map((it, i) => (
-                  <li key={i} className="leading-relaxed">{highlightMatch(it, q)}</li>
+                  <li key={i} className="flex items-start gap-2.5 leading-[1.8]">
+                    <span className="mt-2.5 w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
+                    <span className="whitespace-pre-line text-justify">{highlightMatch(it, q)}</span>
+                  </li>
                 ))}
               </ul>
             )}
@@ -610,19 +634,18 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
             key={idx}
             className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/90 via-violet-50/40 to-white p-4 shadow-xs"
           >
-            <div className="flex items-center gap-2 text-indigo-900 font-bold mb-1.5" style={{ fontFamily: "'TAU-Urai', serif", fontSize: `${Math.max(14, textSize + 1)}px` }}>
+            <div className="flex items-center gap-2 text-indigo-900 font-bold mb-2 pb-1.5 border-b border-indigo-200/60" style={{ fontFamily: "'TAU-Urai', serif", fontSize: `${Math.max(14, textSize + 1)}px` }}>
               <GraduationCap size={17} className="text-indigo-600 shrink-0" />
               <span>{block.title || 'ஆசிரியர் குறிப்பு'}</span>
             </div>
-            {block.text && (
-              <p className="text-indigo-950 leading-relaxed whitespace-pre-line">
-                {highlightMatch(block.text, q)}
-              </p>
-            )}
+            {block.text && renderRichText(block.text, q, 'text-indigo-950', 'text-indigo-900')}
             {block.items && block.items.length > 0 && (
-              <ul className="mt-2 space-y-1.5 list-disc list-inside text-indigo-950">
+              <ul className="mt-2 pl-3 sm:pl-4 space-y-2 text-indigo-950">
                 {block.items.map((it, i) => (
-                  <li key={i} className="leading-relaxed">{highlightMatch(it, q)}</li>
+                  <li key={i} className="flex items-start gap-2.5 leading-[1.8]">
+                    <span className="mt-2.5 w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
+                    <span className="whitespace-pre-line text-justify">{highlightMatch(it, q)}</span>
+                  </li>
                 ))}
               </ul>
             )}
@@ -640,16 +663,18 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
               <span>{block.title || 'செயல்பாடுகள்'}</span>
             </div>
             {block.text && (
-              <p className="text-sky-950 leading-relaxed mb-2 whitespace-pre-line">
-                {highlightMatch(block.text, q)}
-              </p>
+              <div className="mb-2.5">
+                {renderRichText(block.text, q, 'text-sky-950', 'text-sky-900')}
+              </div>
             )}
             {block.items && block.items.length > 0 && (
-              <ul className="space-y-2 text-sky-950">
+              <ul className="pl-3 sm:pl-4 space-y-2.5 text-sky-950">
                 {block.items.map((it, i) => (
-                  <li key={i} className="flex items-start gap-2 leading-relaxed">
-                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
-                    <span>{highlightMatch(it, q)}</span>
+                  <li key={i} className="flex items-start gap-2.5 leading-[1.8]">
+                    <span className="mt-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-sky-100 text-sky-800 font-bold text-xs shrink-0">
+                      {i + 1}
+                    </span>
+                    <span className="whitespace-pre-line text-justify">{highlightMatch(it, q)}</span>
                   </li>
                 ))}
               </ul>
@@ -661,7 +686,7 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
         return (
           <div
             key={idx}
-            className="rounded-2xl border-l-4 border-rose-400 bg-rose-50/35 px-5 py-4 my-1"
+            className="rounded-2xl border-l-4 border-rose-400 bg-rose-50/35 pl-6 sm:pl-8 pr-5 py-4 my-1"
           >
             <div className="space-y-1 text-slate-900 font-medium leading-loose">
               {(block.lines || []).map((line, i) => (
@@ -693,11 +718,11 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
 
       case 'list':
         return (
-          <ul key={idx} className="space-y-1.5 pl-4 text-slate-800">
+          <ul key={idx} className="space-y-1.5 pl-4 sm:pl-6 text-slate-800">
             {(block.items || []).map((it, i) => (
-              <li key={i} className="flex items-start gap-2 leading-relaxed">
-                <span className="mt-2 w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
-                <span>{highlightMatch(it, q)}</span>
+              <li key={i} className="flex items-start gap-2.5 leading-[1.8]">
+                <span className="mt-2.5 w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                <span className="whitespace-pre-line">{highlightMatch(it, q)}</span>
               </li>
             ))}
           </ul>
@@ -715,7 +740,7 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
 
       default:
         return (
-          <p key={idx} className="text-slate-800 leading-[1.85] text-justify">
+          <p key={idx} className="text-slate-800 leading-[1.85] text-justify indent-8">
             {highlightMatch(block.text || '', q)}
           </p>
         );
@@ -806,6 +831,22 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
                 </button>
               )}
             </div>
+
+            {selectedSubject === 'Teacher Handbook' && TEACHER_HANDBOOK_PDFS[selectedClass] && (
+              <button
+                type="button"
+                onClick={() => setActiveTab((t) => (t === 'pdf' ? 'lesson' : 'pdf'))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  activeTab === 'pdf'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+                title="அசல் ஆசிரியர் கையேடு PDF"
+              >
+                <FileText size={14} />
+                <span>கையேடு PDF</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -959,6 +1000,41 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
           ) : error ? (
             <div className="max-w-3xl mx-auto bg-rose-50 rounded-2xl border border-rose-200 p-6 text-center text-sm text-rose-700 font-semibold">
               {error}
+            </div>
+          ) : activeTab === 'pdf' && selectedSubject === 'Teacher Handbook' && TEACHER_HANDBOOK_PDFS[selectedClass] ? (
+            <div className="max-w-5xl mx-auto h-full min-h-[72vh] flex flex-col gap-3">
+              <div className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold truncate" style={{ fontFamily: "'TAU-Urai', serif" }}>
+                    வகுப்பு {selectedClass} — ஆசிரியர் கையேடு (அசல் PDF)
+                  </h3>
+                  <p className="text-xs text-indigo-100 truncate">
+                    {TEACHER_HANDBOOK_PDFS[selectedClass].label}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={encodeURI(TEACHER_HANDBOOK_PDFS[selectedClass].path)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-white text-indigo-700 text-xs font-bold hover:bg-indigo-50 transition-colors"
+                  >
+                    புதிய தாவலில் திற
+                  </a>
+                  <a
+                    href={encodeURI(TEACHER_HANDBOOK_PDFS[selectedClass].path)}
+                    download={TEACHER_HANDBOOK_PDFS[selectedClass].label}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-500/80 hover:bg-indigo-500 text-white border border-white/25 text-xs font-bold transition-colors"
+                  >
+                    பதிவிறக்கு
+                  </a>
+                </div>
+              </div>
+              <iframe
+                src={encodeURI(TEACHER_HANDBOOK_PDFS[selectedClass].path)}
+                title={`Teacher Handbook Class ${selectedClass}`}
+                className="w-full flex-1 min-h-[65vh] rounded-2xl border border-slate-200 bg-white shadow-xs"
+              />
             </div>
           ) : activeTab === 'glossary' && book ? (
             <div className="max-w-3xl mx-auto space-y-4">
@@ -1231,6 +1307,32 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
                   </div>
                 </div>
               ))}
+
+              {/* Teacher Handbook Original PDF Quick Button */}
+              {selectedSubject === 'Teacher Handbook' && TEACHER_HANDBOOK_PDFS[selectedClass] && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('pdf');
+                    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                      setRightBarOpen(false);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-colors cursor-pointer ${
+                    activeTab === 'pdf'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      : 'bg-indigo-50/80 text-indigo-900 border-indigo-200 hover:bg-indigo-100/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText size={15} />
+                    <span>அசல் கையேடு PDF</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/80 text-indigo-900 text-[10px]">
+                    PDF
+                  </span>
+                </button>
+              )}
 
               {/* Merged Glossary Quick Button */}
               {book && (

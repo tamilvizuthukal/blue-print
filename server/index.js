@@ -3332,28 +3332,41 @@ app.post('/export/pdf', auth, async (req, res, next) => {
 
 app.post('/export/save-merged-pdf', auth, async (req, res, next) => {
   try {
-    const { pdfBase64, folderName, fileName } = req.body;
+    const { pdfBase64, folderName, subFolder, fileName } = req.body;
     if (!pdfBase64 || !folderName || !fileName) {
       return res.status(400).json({ error: 'Missing pdfBase64, folderName, or fileName' });
+    }
+
+    const sanitizeSeg = (seg) => String(seg || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.\./g, '').trim();
+    const safeExamFolder = sanitizeSeg(folderName);
+    const safeSubSegments = String(subFolder || '')
+      .split(/[\\/]+/)
+      .map(sanitizeSeg)
+      .filter(Boolean);
+    const safeFileName = path.basename(String(fileName)).replace(/[\\/:*?"<>|]+/g, '-').trim();
+
+    if (!safeExamFolder || !safeFileName) {
+      return res.status(400).json({ error: 'Invalid folderName or fileName' });
     }
 
     if (process.env.VERCEL) {
       // On Vercel serverless environment, local filesystem writing is restricted and temporary.
       // The browser client will trigger the download directly anyway, so we skip local filesystem writes.
-      console.log(`Vercel deployment: Skipped local file write for merged PDF [${fileName}]`);
-      return res.json({ success: true, path: '[Saved via Browser Download]' });
+      console.log(`Vercel deployment: Skipped local file write for merged PDF [${safeFileName}]`);
+      const rel = [safeExamFolder, ...safeSubSegments, safeFileName].join('/');
+      return res.json({ success: true, path: `Downloads/${rel} (Browser Download)` });
     }
 
     const os = require('os');
-    const homeDocs = path.join(os.homedir(), 'Documents');
-    const examDir = path.join(homeDocs, folderName);
+    const homeDownloads = path.join(os.homedir(), 'Downloads');
+    const targetDir = path.join(homeDownloads, safeExamFolder, ...safeSubSegments);
 
     // Create directory if not exists
-    if (!fs.existsSync(examDir)) {
-      fs.mkdirSync(examDir, { recursive: true });
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    const targetPath = path.join(examDir, fileName);
+    const targetPath = path.join(targetDir, safeFileName);
     const pdfBuffer = Buffer.from(pdfBase64, 'base64');
 
     fs.writeFileSync(targetPath, pdfBuffer);

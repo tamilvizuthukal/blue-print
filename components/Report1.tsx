@@ -85,7 +85,7 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                                                 </td>
                                             </>
                                         )}
-                                        <td className="border border-black p-1 text-left italic anek-tamil-cell leading-tight">
+                                        <td className="border border-black p-1 text-left anek-tamil-cell leading-tight">
                                             {su.name}
                                         </td>
                                         <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">
@@ -404,11 +404,10 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                     font-size: ${settings.fontSizeTamil || 10.5}pt !important;
                 }
                 .report1-container .anek-tamil-cell {
-                    font-family: "Anek Tamil", sans-serif !important;
-                    font-optical-sizing: auto;
-                    font-style: normal;
-                    font-variation-settings: "wdth" 100;
-                    font-size: 12px !important;
+                    font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                    font-style: normal !important;
+                    font-weight: normal !important;
+                    font-size: 11px !important;
                     line-height: 1.35 !important;
                 }
 
@@ -440,11 +439,10 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                         line-height: 1.1 !important;
                     }
                     .report1-container .anek-tamil-cell {
-                        font-family: "Anek Tamil", sans-serif !important;
-                        font-optical-sizing: auto;
-                        font-style: normal;
-                        font-variation-settings: "wdth" 100;
-                        font-size: 12px !important;
+                        font-family: 'TAU-Paalai', 'Times New Roman', serif !important;
+                        font-style: normal !important;
+                        font-weight: normal !important;
+                        font-size: 11px !important;
                         line-height: 1.35 !important;
                     }
                     /* Intelligent compression for Report 1 to prevent 2-line spillover to page 3 */

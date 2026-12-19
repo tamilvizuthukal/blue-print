@@ -129,21 +129,49 @@ function parseLessonBlocks(rawLines) {
         }
         const items = [];
         const paras = [];
+        let currentPara = [];
+
+        const flushPara = () => {
+          if (currentPara.length > 0) {
+            paras.push(currentPara.join(' '));
+            currentPara = [];
+          }
+        };
+
         for (const sl of sectionLines) {
           const t = sl.trim();
-          if (!t) continue;
+          if (!t) {
+            flushPara();
+            continue;
+          }
           if (/^[*•\-]\s+/.test(t)) {
+            flushPara();
             items.push(t.replace(/^[*•\-]\s+/, '').trim());
+          } else if (/^\d+\.\s+/.test(t) && kind === 'activity') {
+            flushPara();
+            items.push(t.replace(/^\d+\.\s+/, '').trim());
           } else if (items.length > 0 && /^\s{2,}/.test(sl)) {
-            items[items.length - 1] += ' ' + t;
-          } else {
+            // Preserve line breaks for quoted poem lines inside activity items, otherwise join
+            const prev = items[items.length - 1];
+            if (kind === 'activity' && (t.startsWith('"') || prev.includes('\n') || t.length < 45)) {
+              items[items.length - 1] = `${prev}\n${t}`;
+            } else {
+              items[items.length - 1] = `${prev} ${t}`;
+            }
+          } else if (/^[^:\n]{2,60}:\s*$/.test(t)) {
+            // Sub-title inside box / teacherNote / activity (keep on its own paragraph)
+            flushPara();
             paras.push(t);
+          } else {
+            currentPara.push(t);
           }
         }
+        flushPara();
+
         blocks.push({
           type: kind,
           title: label,
-          text: paras.join('\n'),
+          text: paras.join('\n\n'),
           items,
         });
         currentContext = 'body';

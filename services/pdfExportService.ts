@@ -4,7 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 import Swal from 'sweetalert2';
 import { exportPDF, saveMergedPDF, getFilteredCurriculum, getUsers } from './db';
 import { Blueprint, Curriculum, User } from '../types';
-import { formatStandardClassFolder, formatStandardSetFolder, formatStandardSubjectFolder, sanitizeFolderSegment, buildTeacherDetailsText } from '../utils/folderFormat';
+import { formatStandardClassFolder, formatStandardExamPaths, formatStandardSetFolder, formatStandardSubjectFolder, sanitizeFolderSegment, buildTeacherDetailsText } from '../utils/folderFormat';
 
 /**
  * Configuration option for bulk export mode.
@@ -260,6 +260,47 @@ export const validateBlueprintForExport = (blueprint: Blueprint | null): { valid
 };
 
 /**
+ * Global helper to save a consolidated PDF blob to Downloads/<Exam Name>/<Set>/<Class>/<Subject>/<fileName>
+ * (or Downloads/<Exam Name>/<fileName> when no blueprint is specified) and return the actual saved path.
+ */
+export const saveConsolidatedPdfToDownloads = async (
+    mergedBlob: Blob,
+    options: {
+        blueprint?: Blueprint;
+        examName?: string;
+        fileName?: string;
+    }
+): Promise<{ savedPath: string; fileName: string; examFolder: string; subFolder: string }> => {
+    let examFolder = sanitizeFolderSegment(options.examName || 'Exam Reports');
+    let subFolder = '';
+    let fileName = options.fileName || '';
+
+    if (options.blueprint) {
+        const paths = formatStandardExamPaths(options.blueprint, options.examName);
+        examFolder = paths.examFolder;
+        subFolder = paths.relativePath; // Set / Class / Subject
+        if (!fileName) {
+            const setPart = sanitize(paths.setFolder);
+            const classPart = sanitize(paths.classFolder);
+            const subjectPart = sanitize(paths.subjectFolder);
+            fileName = `${setPart}-${classPart}-${subjectPart}.pdf`;
+        }
+    } else if (!fileName) {
+        fileName = `${sanitize(examFolder) || 'Consolidated'}-Merged.pdf`;
+    }
+
+    const base64Data = await blobToBase64(mergedBlob);
+    const saveRes = await saveMergedPDF(base64Data, examFolder, fileName, subFolder);
+    const fallbackPath = ['Downloads', examFolder, subFolder, fileName].filter(Boolean).join('/');
+    return {
+        savedPath: saveRes?.path || fallbackPath,
+        fileName,
+        examFolder,
+        subFolder
+    };
+};
+
+/**
  * Generates all report PDFs sequentially, triggering downloads, ZIP packaging, or merging.
  */
 export const generateAllPDFs = async (
@@ -268,7 +309,7 @@ export const generateAllPDFs = async (
     isAdmin: boolean,
     onProgress: (pct: number, text: string) => void,
     openInNewTab: boolean = false
-): Promise<{ results: { type: string; success: boolean; filename?: string; error?: string; blob?: Blob }[] }> => {
+): Promise<{ results: { type: string; success: boolean; filename?: string; error?: string; blob?: Blob }[]; savedPath?: string }> => {
     const tasks = [
         { type: 'report1', label: 'Report 1', fn: () => generateReport1PDF(blueprint, curriculum, isAdmin) },
         { type: 'report2', label: 'Report 2', fn: () => generateReport2PDF(blueprint, curriculum, isAdmin) },
@@ -305,31 +346,21 @@ export const generateAllPDFs = async (
     onProgress(100, 'Processing complete!');
 
     const successfulFiles = results.filter(r => r.success && r.blob && r.filename) as { filename: string; blob: Blob }[];
+    let savedPath: string | undefined;
 
     if (successfulFiles.length > 0) {
-        const classVal = sanitize(String(blueprint.classLevel));
-        const subjectVal = sanitize(blueprint.subject);
-        
-        let cleanSet = (blueprint.setId || 'A').trim();
-        if (/^set\s+/i.test(cleanSet)) {
-            cleanSet = `Set ${cleanSet.slice(4).trim()}`;
-        } else if (!/^set/i.test(cleanSet)) {
-            cleanSet = `Set ${cleanSet}`;
-        }
-        const setVal = sanitize(cleanSet);
-        
-        const examName = `${blueprint.examTerm} ${blueprint.academicYear || '2026-27'}`;
-        const baseName = `${classVal}-${subjectVal}-${setVal}`;
+        const paths = formatStandardExamPaths(blueprint);
+        const baseName = `${sanitize(paths.setFolder)}-${sanitize(paths.classFolder)}-${sanitize(paths.subjectFolder)}`;
 
         if (BULK_EXPORT_MODE === 'MERGED') {
             onProgress(100, 'Merging PDFs...');
             try {
                 const mergedBlob = await mergePdfBlobs(successfulFiles.map(f => f.blob), baseName);
-                const mergedFileName = `${baseName}.pdf`;
 
-                onProgress(100, 'Saving to Documents folder...');
-                const base64Data = await blobToBase64(mergedBlob);
-                await saveMergedPDF(base64Data, examName, mergedFileName);
+                onProgress(100, 'Saving to Downloads folder...');
+                const saved = await saveConsolidatedPdfToDownloads(mergedBlob, { blueprint });
+                savedPath = saved.savedPath;
+                const mergedFileName = saved.fileName;
 
                 // Also trigger browser download or new tab
                 const url = URL.createObjectURL(mergedBlob);
@@ -379,7 +410,7 @@ export const generateAllPDFs = async (
         }
     }
 
-    return { results };
+    return { results, savedPath };
 };
 
 /**
@@ -442,7 +473,7 @@ export const runBulkExportAndMerge = async (
     };
 
     try {
-        const { results } = await generateAllPDFs(blueprint, curriculum, isAdmin, updateBulkProgress, openInNewTab);
+        const { results, savedPath } = await generateAllPDFs(blueprint, curriculum, isAdmin, updateBulkProgress, openInNewTab);
 
         const logs = document.getElementById('bulk-pdf-logs');
         if (logs) {
@@ -463,7 +494,7 @@ export const runBulkExportAndMerge = async (
             if (failed.length === 0) {
                 const mergeItem = document.createElement('div');
                 mergeItem.className = 'text-green-600 font-bold flex items-center gap-1.5';
-                mergeItem.innerHTML = `<span>✓</span><span>Merged & Saved to Documents successfully</span>`;
+                mergeItem.innerHTML = `<span>✓</span><span>Merged & Saved to Downloads successfully</span>`;
                 logs.appendChild(mergeItem);
             }
         }
@@ -473,16 +504,9 @@ export const runBulkExportAndMerge = async (
 
             const failed = results.filter(r => !r.success);
             const succeeded = results.filter(r => r.success);
-            const classVal = String(blueprint.classLevel);
-            const subjectVal = blueprint.subject;
-            let cleanSet = (blueprint.setId || 'A').trim();
-            if (/^set\s+/i.test(cleanSet)) {
-                cleanSet = `Set ${cleanSet.slice(4).trim()}`;
-            } else if (!/^set/i.test(cleanSet)) {
-                cleanSet = `Set ${cleanSet}`;
-            }
-            const folderName = `${blueprint.examTerm} ${blueprint.academicYear || '2026-27'}`;
-            const fileName = `${classVal}-${subjectVal}-${cleanSet}.pdf`.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9.-]/g, '').replace(/-+/g, '-');
+            const paths = formatStandardExamPaths(blueprint);
+            const fallbackFileName = `${sanitize(paths.setFolder)}-${sanitize(paths.classFolder)}-${sanitize(paths.subjectFolder)}.pdf`;
+            const displayPath = savedPath || `Downloads/${paths.examFolder}/${paths.relativePath}/${fallbackFileName}`;
 
             if (failed.length === 0) {
                 Swal.fire({
@@ -491,7 +515,7 @@ export const runBulkExportAndMerge = async (
                         <div class="text-left space-y-2 py-2">
                             <div class="text-green-600 font-bold flex items-center gap-2">✓ <span>All reports merged & saved successfully!</span></div>
                             <div class="text-xs text-gray-500 mt-2 bg-gray-50 p-2 rounded border font-mono break-all">
-                                Saved to: Documents/${folderName}/${fileName}
+                                Saved to: ${displayPath}
                             </div>
                         </div>
                     `,
@@ -848,8 +872,8 @@ export const runBulkExamExportAndMerge = async (
         return;
     }
 
-    // Sort by Class, then by Set, then AT before BT, then Subject
-    const sortedEligible = [...eligibleBlueprints].sort(compareMergeOrder);
+    // Sort by Set, then by Class, then AT before BT, then Subject
+    const sortedEligible = [...eligibleBlueprints].sort(compareZipOrder);
 
     Swal.fire({
         title: 'Initializing Bulk Print Merge…',
@@ -1017,8 +1041,10 @@ export const runBulkExamExportAndMerge = async (
             }
         });
 
-        const base64Data = await blobToBase64(mergedBlob);
-        await saveMergedPDF(base64Data, examName, mergedFileName);
+        const saved = await saveConsolidatedPdfToDownloads(mergedBlob, {
+            examName,
+            fileName: mergedFileName
+        });
 
         // Also trigger browser download
         const url = URL.createObjectURL(mergedBlob);
@@ -1034,7 +1060,14 @@ export const runBulkExamExportAndMerge = async (
 
         Swal.fire({
             title: 'Bulk Print Merge Completed!',
-            text: `Successfully generated and merged ${pdfBlobs.length} PDFs into ${mergedFileName}.`,
+            html: `
+                <div class="text-left space-y-2 py-2">
+                    <div class="text-green-600 font-bold">Successfully generated and merged ${pdfBlobs.length} PDFs into ${mergedFileName}.</div>
+                    <div class="text-xs text-gray-500 mt-2 bg-gray-50 p-2 rounded border font-mono break-all">
+                        Saved to: ${saved.savedPath}
+                    </div>
+                </div>
+            `,
             icon: 'success',
             confirmButtonColor: '#2563eb'
         });

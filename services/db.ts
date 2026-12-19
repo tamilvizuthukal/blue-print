@@ -1474,11 +1474,11 @@ export const generateBlueprintTemplate = (
   }));
 };
 
-export const saveMergedPDF = async (pdfBase64: string, folderName: string, fileName: string): Promise<{ success: boolean; path: string }> => {
+export const saveMergedPDF = async (pdfBase64: string, folderName: string, fileName: string, subFolder?: string): Promise<{ success: boolean; path: string }> => {
   const res = await fetch(`${API_URL}/export/save-merged-pdf`, {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({ pdfBase64, folderName, fileName })
+    body: JSON.stringify({ pdfBase64, folderName, subFolder, fileName })
   });
   
   if (!res.ok) {
