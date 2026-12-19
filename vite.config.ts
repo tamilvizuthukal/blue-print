@@ -9,10 +9,15 @@ export default defineConfig(({ mode }) => {
       server: {
         port: 3000,
         host: '0.0.0.0',
+        watch: {
+          ignored: ['**/DesignCraft-QP/**', '**/server/**', '**/scratch/**', '**/dist/**'],
+        },
         proxy: {
           '/api': {
             target: 'http://localhost:5001',
             changeOrigin: true,
+            timeout: 180000,
+            proxyTimeout: 180000,
             rewrite: (path) => path.replace(/^\/api/, ''),
           },
         },

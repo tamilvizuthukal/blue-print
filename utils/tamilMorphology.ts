@@ -370,6 +370,42 @@ export function isOrezhuthuOruMozhi(word: string): boolean {
   return OREZHUTHU_ORU_MOZHI_SET.has(getCleanTamilWord(word));
 }
 
+/**
+ * Nominative nouns ending in 'ரை' that are NOT 2nd-case (ஐ) forms.
+ * Without this guard, adding 'ரை' to the case-2 suffix list would misclassify
+ * words such as சித்திரை, சாரை and குதிரை as objects.
+ */
+const CASE2_RAI_NOMINATIVE_EXCEPTIONS = new Set([
+  'அரை', 'உரை', 'கரை', 'குதிரை', 'சாரை', 'சித்திரை',
+  'தரை', 'திரை', 'நிரை', 'வரை',
+]);
+
+/** Suffix -> nominal ending used to recover the stem before an explicit 'ஐ'. */
+const CASE2_AI_SUFFIX_STEMS: Array<[string, string]> = [
+  ['ங்களை', 'ங்கள்'],
+  ['த்தை', 'ம்'],
+  ['ட்டை', 'டு'],
+  ['களை', 'கள்'],
+  ['ழை', 'ழ்'],
+  ['றை', 'று'],
+  ['ரை', 'ர்'],
+  ['ளை', 'ள்'],
+  ['னை', 'ன்'],
+  ['வை', 'வு'],
+  ['தை', 'து'],
+  ['யை', ''],
+];
+
+/** Recover the morphological stem of a 2nd-case word, e.g. மண்ணுயிரை -> மண்ணுயிர். */
+export function getCase2AiStem(word: string): string {
+  for (const [suffix, stemEnding] of CASE2_AI_SUFFIX_STEMS) {
+    if (word.endsWith(suffix)) {
+      return word.slice(0, -suffix.length) + stemEnding;
+    }
+  }
+  return word;
+}
+
 // ============================================================================
 // 3. POS Tagging & Morphological Types
 // ============================================================================
@@ -411,6 +447,8 @@ export interface MorphAnalysis {
   subTypeTamil?: string;
   caseNumber?: 2 | 3 | 4 | 5 | 6 | 7;
   caseMarker?: string;
+  /** Morphological stem before an explicitly written case suffix (e.g. மண்ணுயிர் + ஐ). */
+  caseStem?: string;
   ugaram?: UgaramClassification;
   isSubjectCandidate?: boolean;
   isVocativeCandidate?: boolean;
@@ -1070,20 +1108,28 @@ export function analyzeWordMorphology(
     }
   }
 
-  // Check 2nd case: ஐ (especially pronouns & -த்தை, -ட்டை, -களை, -னை, -வை, -தை, -யை)
+  // Check 2nd case: ஐ (மண்ணுயிர் + ஐ = மண்ணுயிரை போன்ற ரை-ஈறுகளும் அடங்கும்)
+  const isBareNominativeAiWord =
+    /(?:கலை|மலை|தலை|வலை|சிலை|நிலை|விலை|காலை|மாலை|வேலை|சாலை|தோலை|இலை|நெலை|குலை|புலை)$/.test(baseWord) ||
+    (baseWord.endsWith('ரை') && CASE2_RAI_NOMINATIVE_EXCEPTIONS.has(baseWord));
   if (
     /^(?:என்னை|நம்மை|எம்மை|உன்னை|நின்னை|உம்மை|உங்களை|எங்களை|தன்னை|தம்மை|தங்களை|அவளை|அவனை|அவரை|இவளை|இவனை|இவரை|அதனை|இதனை|எதனை|அவற்றை|இவற்றை|எவற்றை|அதை|இதை|எதை|என்பதை|தமிழை)$/.test(
       baseWord
     ) ||
-    (baseWord.length > 3 && /(?:த்தை|ட்டை|களை|ங்களை|னை|வை|தை|யை|ழை|ளை|றை)$/.test(baseWord) && !/(?:கலை|மலை|தலை|வலை|சிலை|நிலை|விலை|காலை|மாலை|வேலை|சாலை|தோலை|இலை|நெலை|குலை|புலை)$/.test(baseWord))
+    (baseWord.length > 3 &&
+      /(?:த்தை|ட்டை|களை|ங்களை|னை|வை|தை|யை|ழை|ளை|றை|ரை)$/.test(baseWord) &&
+      !isBareNominativeAiWord)
   ) {
+    const caseStem = getCase2AiStem(baseWord);
     return makeBaseResult(index, original, cleaned, baseWord, hasAttachedSandhi, attachedSandhiChar, 'case_inflected', 'இரண்டாம் வேற்றுமை உருபு (ஐ)', {
       subType: 'case_2_ai',
       subTypeTamil: 'இரண்டாம் வேற்றுமை உருபு (ஐ)',
       caseNumber: 2,
       caseMarker: 'ஐ',
+      caseStem,
       ugaram,
-      confidence: 0.88,
+      confidence: 0.9,
+      morphReason: `இரண்டாம் வேற்றுமை உருபு 'ஐ' வெளிப்படையாக உள்ளது (${caseStem} + ஐ = ${baseWord})`,
     });
   }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { Blueprint } from '../../types';
 import { formatMark } from '../../services/reportUtils';
 import { ReportData } from '../../hooks/useReportData';
+import { ReportHeader } from '../reports/ReportHeader';
 
 interface Report3Props {
     blueprint: Blueprint;
@@ -127,11 +128,13 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
 
     return (
         <div className="report3-container w-full">
-            <div className="report-page bg-white p-[15mm] print:p-0 text-black shadow-lg mx-auto relative landscape" 
+            <div className="report-page bg-white p-[15mm] print:p-0 text-black shadow-lg mx-auto relative landscape"
                  style={{ width: '297mm', minHeight: '210mm', boxSizing: 'border-box' }}>
-                
-                <table className="w-full border-collapse border-2 border-black" 
-                       style={{ tableLayout: 'fixed', width: '100%', fontSize: `${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt` }}>
+                <div style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}>
+                    <ReportHeader blueprint={blueprint} sectionTitle="PART – II : UNIT WISE ANALYSIS" orientation="landscape" />
+                </div>
+                <table className="w-full border-collapse border-2 border-black mt-2"
+                       style={{ tableLayout: 'fixed', width: '100%', fontSize: `${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt`, pageBreakBefore: 'avoid', breakBefore: 'avoid' }}>
                     <colgroup>
                         <col style={{ width: '75px' }} />
                         <col style={{ width: '150px' }} />

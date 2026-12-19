@@ -77,7 +77,7 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                                         {suIdx === 0 && (
                                             <>
                                                 <td className="border border-black p-1 text-center font-english text-[10pt]" rowSpan={row.subunits.length}>{idx + 1}</td>
-                                                <td className="text-[10.5pt] border border-black p-1 text-left tamil-font leading-tight" rowSpan={row.subunits.length}>
+                                                <td className="text-[10.5pt] border border-black p-1 text-left tamil-font leading-tight whitespace-pre-line" rowSpan={row.subunits.length}>
                                                     {row.learningObjective}
                                                 </td>
                                                 <td className="text-[10.5pt] border border-black p-1 text-left font-bold tamil-font leading-tight" rowSpan={row.subunits.length}>

@@ -1685,8 +1685,43 @@ const ItemCard: React.FC<ItemCardProps> = ({
   const allowedCPs = isLanguageSubject(curriculum.subject) ? getAllowedCPs() : Object.values(CognitiveProcess);
   const currentUnit = curriculum.units.find(u => u.id === item.unitId) || curriculum.units[0];
   const optionSubUnits = currentUnit?.subUnits || [];
+  const currentSubUnit = optionSubUnits.find(su => su.id === item.subUnitId) || optionSubUnits[0];
   const optionBUnit = curriculum.units.find(u => u.id === (item.unitIdB || item.unitId)) || currentUnit;
   const optionBSubUnits = optionBUnit?.subUnits || [];
+  const optionBSubUnit = optionBSubUnits.find(su => su.id === (item.subUnitIdB || item.subUnitId)) || optionBSubUnits[0];
+
+  const getSubUnitLOOptions = (subUnit?: any, unit?: any, savedValue?: string): string[] => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const push = (val?: string) => {
+      const trimmed = String(val || '').trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        list.push(trimmed);
+      }
+    };
+    if (savedValue) push(savedValue);
+    subUnit?.learningOutcomeList?.forEach((lo: string) => push(lo));
+    subUnit?.lessons?.forEach((lesson: any) => {
+      lesson?.learningOutcomeList?.forEach((lo: string) => push(lo));
+      String(lesson?.learningOutcomes || '').split(/\r?\n/).forEach(push);
+    });
+    String(subUnit?.learningOutcomes || '').split(/\r?\n/).forEach(push);
+    if (list.length === 0 || (list.length === 1 && savedValue?.trim() === list[0])) {
+      String(unit?.learningOutcomes || '').split(/\r?\n/).forEach(push);
+    }
+    return list;
+  };
+
+  const loOptionsA = useMemo(
+    () => getSubUnitLOOptions(currentSubUnit, currentUnit, item.learningOutcome),
+    [currentSubUnit, currentUnit, item.learningOutcome]
+  );
+
+  const loOptionsB = useMemo(
+    () => getSubUnitLOOptions(optionBSubUnit, optionBUnit, item.learningOutcomeB),
+    [optionBSubUnit, optionBUnit, item.learningOutcomeB]
+  );
 
   // Lock background page scrolling while Edit Modal is open
   useEffect(() => {
@@ -1715,24 +1750,39 @@ const ItemCard: React.FC<ItemCardProps> = ({
 
   const handleUnitChangeInModal = (newUnitId: string) => {
     const targetUnit = curriculum.units.find(u => u.id === newUnitId);
-    const firstSubUnitId = targetUnit?.subUnits?.[0]?.id || '';
+    const firstSubUnit = targetUnit?.subUnits?.[0];
+    const firstSubUnitId = firstSubUnit?.id || '';
     if (!firstSubUnitId) return;
+    const firstLO = getSubUnitLOOptions(firstSubUnit, targetUnit)[0] || '';
 
     if (onMoveItem) {
       onMoveItem(item.id, newUnitId, item.sectionId, firstSubUnitId);
+      onUpdate(item.id, { learningOutcome: firstLO });
     } else if (item.hasInternalChoice) {
-      const altSubUnit = targetUnit?.subUnits?.[1]?.id || firstSubUnitId;
-      onUpdate(item.id, { unitId: newUnitId, subUnitId: firstSubUnitId, unitIdB: newUnitId, subUnitIdB: altSubUnit });
+      const altSubUnit = targetUnit?.subUnits?.[1];
+      const altSubUnitId = altSubUnit?.id || firstSubUnitId;
+      const altLO = getSubUnitLOOptions(altSubUnit || firstSubUnit, targetUnit)[0] || '';
+      onUpdate(item.id, {
+        unitId: newUnitId,
+        subUnitId: firstSubUnitId,
+        unitIdB: newUnitId,
+        subUnitIdB: altSubUnitId,
+        learningOutcome: firstLO,
+        learningOutcomeB: altLO,
+      });
     } else {
-      onUpdate(item.id, { unitId: newUnitId, subUnitId: firstSubUnitId });
+      onUpdate(item.id, { unitId: newUnitId, subUnitId: firstSubUnitId, learningOutcome: firstLO });
     }
   };
 
   const handleSubUnitChangeInModal = (newSubUnitId: string) => {
+    const targetSubUnit = optionSubUnits.find(su => su.id === newSubUnitId);
+    const nextLO = getSubUnitLOOptions(targetSubUnit, currentUnit)[0] || '';
     if (onMoveItem) {
       onMoveItem(item.id, item.unitId, item.sectionId, newSubUnitId);
+      onUpdate(item.id, { learningOutcome: nextLO });
     } else {
-      onUpdate(item.id, 'subUnitId', newSubUnitId);
+      onUpdate(item.id, { subUnitId: newSubUnitId, learningOutcome: nextLO });
     }
   };
 
@@ -2055,14 +2105,65 @@ const ItemCard: React.FC<ItemCardProps> = ({
                       <RelativeSelect
                         value={item.subUnitIdB || item.subUnitId}
                         onChange={val => {
+                          const targetSubUnitB = optionSubUnits.find(su => su.id === val);
+                          const nextLOB = getSubUnitLOOptions(targetSubUnitB, currentUnit)[0] || '';
                           onUpdate(item.id, {
                             unitIdB: item.unitId,
                             subUnitIdB: val,
+                            learningOutcomeB: nextLOB,
                           });
                         }}
                         options={optionSubUnits.map(su => ({ value: su.id, label: su.name }))}
                         themeColor="purple"
                       />
+                    </div>
+                  )}
+                  {!item.hasInternalChoice ? (
+                    <div className="col-span-2">
+                      <label className="block text-[10px] text-slate-600 font-semibold uppercase mb-1">
+                        LOs (கற்றல் விளைவு - Learning Objective)
+                      </label>
+                      <RelativeSelect
+                        value={item.learningOutcome || loOptionsA[0] || ''}
+                        onChange={val => onUpdate(item.id, 'learningOutcome', val)}
+                        options={
+                          loOptionsA.length > 0
+                            ? loOptionsA.map(lo => ({ value: lo, label: lo }))
+                            : [{ value: '', label: '— LO இல்லை (No LO available) —' }]
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <div className="col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-600 font-semibold uppercase mb-1">
+                          அ - LOs (Option A Learning Objective)
+                        </label>
+                        <RelativeSelect
+                          value={item.learningOutcome || loOptionsA[0] || ''}
+                          onChange={val => onUpdate(item.id, 'learningOutcome', val)}
+                          options={
+                            loOptionsA.length > 0
+                              ? loOptionsA.map(lo => ({ value: lo, label: lo }))
+                              : [{ value: '', label: '— LO இல்லை —' }]
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-purple-700 font-semibold uppercase mb-1">
+                          ஆ - LOs (Option B Learning Objective)
+                        </label>
+                        <RelativeSelect
+                          value={item.learningOutcomeB || loOptionsB[0] || ''}
+                          onChange={val => onUpdate(item.id, 'learningOutcomeB', val)}
+                          options={
+                            loOptionsB.length > 0
+                              ? loOptionsB.map(lo => ({ value: lo, label: lo }))
+                              : [{ value: '', label: '— LO இல்லை —' }]
+                          }
+                          themeColor="purple"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>

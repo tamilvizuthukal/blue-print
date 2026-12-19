@@ -51,6 +51,47 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
     const paperType = db?.questionPaperTypes.find(pt => pt.id === blueprint.questionPaperTypeId);
     const orderedItems = sortBlueprintItems(blueprint.items, curriculum, paperType);
 
+    const resolveUnitLO = (unit: any, unitItems: BlueprintItem[]): string => {
+        const direct = unit?.learningOutcomes?.trim();
+        if (direct) return direct;
+
+        const seen = new Set<string>();
+        const collected: string[] = [];
+        const push = (val?: string) => {
+            const trimmed = String(val || '').trim();
+            if (trimmed && !seen.has(trimmed)) {
+                seen.add(trimmed);
+                collected.push(trimmed);
+            }
+        };
+
+        // Prefer LOs from the unit's blueprint items, then fall back to subunit/lesson LOs
+        unitItems.forEach(item => {
+            const su = unit?.subUnits?.find((s: any) => s.id === item.subUnitId);
+            const lesson = item.lessonId ? su?.lessons?.find((l: any) => l.id === item.lessonId) : undefined;
+            const itemLO =
+                item.learningOutcome?.trim() ||
+                lesson?.learningOutcomeList?.find((x: string) => x.trim())?.trim() ||
+                lesson?.learningOutcomes?.trim() ||
+                su?.learningOutcomeList?.find((x: string) => x.trim())?.trim() ||
+                su?.learningOutcomes?.trim();
+            if (itemLO) push(itemLO);
+        });
+
+        if (collected.length === 0) {
+            unit?.subUnits?.forEach((su: any) => {
+                su?.learningOutcomeList?.forEach((lo: string) => push(lo));
+                su?.lessons?.forEach((lesson: any) => {
+                    lesson?.learningOutcomeList?.forEach((lo: string) => push(lo));
+                    if (lesson?.learningOutcomes) push(lesson.learningOutcomes);
+                });
+                if (su?.learningOutcomes) push(su.learningOutcomes);
+            });
+        }
+
+        return collected.length > 0 ? collected.join('\n') : '-';
+    };
+
     // Section I: Content Area weightage
     const units = curriculum ? curriculum.units : [];
     const contentAreaRows = units.map(unit => {
@@ -72,7 +113,7 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
         return {
             unit: unit.name,
             unitNumber: unit.unitNumber,
-            learningObjective: unit.learningOutcomes || '-',
+            learningObjective: resolveUnitLO(unit, unitItems),
             score: totalScore,
             pct: ((totalScore / blueprint.totalMarks) * 100).toFixed(1) + '%',
             subunits: subunits
@@ -190,6 +231,7 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
             selectedLesson?.learningOutcomes?.trim() ||
             subUnit?.learningOutcomeList?.find(x => x.trim())?.trim() ||
             subUnit?.learningOutcomes?.trim() ||
+            unit?.learningOutcomes?.trim() ||
             'Add Learning Objective';
 
         const baseRow = {
@@ -240,6 +282,7 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
             selectedLessonB?.learningOutcomes?.trim() ||
             subUnitB?.learningOutcomeList?.find(x => x.trim())?.trim() ||
             subUnitB?.learningOutcomes?.trim() ||
+            unitB?.learningOutcomes?.trim() ||
             'Add Learning Objective';
 
         return [
@@ -356,7 +399,7 @@ export function computeReportData(blueprint: Blueprint | null, curriculum: Curri
                 unitId: unit.id,
                 unitNumber: unit.unitNumber,
                 unitName: unit.name,
-                learningObjective: unit.learningOutcomes || '-',
+                learningObjective: resolveUnitLO(unit, unitItemsA),
                 subUnits: subUnitsData,
                 unitTotalItems,
                 unitTotalScore

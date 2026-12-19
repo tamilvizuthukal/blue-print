@@ -784,18 +784,21 @@ function evaluateSandhiPair(
     };
   }
 
-  // 4b. இரண்டாம் வேற்றுமை விரி ('ஐ')
+  // 4b. இரண்டாம் வேற்றுமை விரி ('ஐ') — மண்ணுயிர் + ஐ = மண்ணுயிரைக் காப்போம்
   if (curr.pos === 'case_inflected' && curr.caseNumber === 2) {
+    const stemLine = curr.caseStem
+      ? `• சொல் பிரிப்பு: ${curr.caseStem} + ஐ = ${prevBase}.\n`
+      : '';
     return {
       decision: 'migum',
       explanation: makeExplanation(
         'case_2_migum',
         'இரண்டாம் வேற்றுமை விரி (வல்லினம் மிகும்)',
         'மிகும்',
-        `இரண்டாம் வேற்றுமை உருபு ('ஐ') வெளிப்படையாக வரும்போது ('${prevBase}') அடுத்து வல்லினம் (${sandhiConsonant}) மிகும்.`,
+        `${stemLine}• இலக்கண விதி: '${prevBase}' என்பது இரண்டாம் வேற்றுமை உருபான 'ஐ' வெளிப்படையாக வரும் சொல். எனவே அதனைத் தொடர்ந்து வரும் வல்லின மெய் (க், ச், த், ப் — இங்கு ${sandhiConsonant}்) கட்டாயம் மிகும்.\n• சரியான வடிவம்: ${prevBase}${sandhiConsonant}் ${nextBase}`,
         curr,
         next,
-        'புத்தகத்தைப் படித்தான், கதையைக் கேட்டான்'
+        'மண்ணுயிரைக் காப்போம், புத்தகத்தைப் படித்தான், கதையைக் கேட்டான்'
       ),
     };
   }

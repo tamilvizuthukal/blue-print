@@ -62,7 +62,7 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
     }
 
     const getSettingsForTab = (tab: string) => {
-        const isLandscapeDefault = (tab === 'report2' || tab === 'report3');
+        const isLandscapeDefault = false;
         const tabDefaults = {
             fontFamily: 'TAU-Paalai',
             fontFamilyEnglish: 'Georgia',
@@ -93,7 +93,7 @@ const PrintView: React.FC<{ id: string }> = ({ id }) => {
 
     const settings = getSettingsForTab(currentTab);
     const paperSize = settings.paperSize || 'A4';
-    const orientation = settings.orientation || (currentTab === 'report2' || currentTab === 'report3' ? 'l' : 'p');
+    const orientation = settings.orientation || 'p';
 
     return (
         <div className="bg-white min-h-screen print-root">

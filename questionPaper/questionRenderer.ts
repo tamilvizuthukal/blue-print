@@ -513,7 +513,16 @@ export function renderStructuredQuestion(content: any, optionsPerLineOverride?: 
     const connectors=positioned.map(node=>{const a=edge(cx,cy,center.w,center.h,node.x-cx,node.y-cy),b=edge(node.x,node.y,node.w,node.h,cx-node.x,cy-node.y);return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;}).join('');
     const nodeSvg=positioned.map(node=>`<g><rect x="${node.x-node.w/2}" y="${node.y-node.h/2}" width="${node.w}" height="${node.h}"${node.isBlank ? ' stroke-dasharray="5 4"' : ''}/><text x="${node.x}" y="${node.y-(node.wrapped.length-1)*9}" text-anchor="middle" dominant-baseline="middle">${(node.isBlank ? [''] : node.wrapped).map((line:string,i:number)=>`<tspan x="${node.x}" dy="${i?18:0}">${escapeHtml(line)}</tspan>`).join('')}</text></g>`).join('');
     const centerSvg=`<g class="qp-structured-sun__center"><rect x="${cx-center.w/2}" y="${cy-center.h/2}" width="${center.w}" height="${center.h}"/><text x="${cx}" y="${cy-(center.wrapped.length-1)*9}" text-anchor="middle" dominant-baseline="middle">${center.wrapped.map((line,i)=>`<tspan x="${cx}" dy="${i?18:0}">${escapeHtml(line)}</tspan>`).join('')}</text></g>`;
-    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<svg class="qp-structured-sun" viewBox="0 0 ${width} ${height}" role="img" aria-label="சொற்சூரியனைப் பூர்த்தி செய்க."><g class="qp-structured-sun__lines">${connectors}</g>${nodeSvg}${centerSvg}</svg>`;
+    const wordSunMeta = escapeHtml(JSON.stringify({
+      prompt,
+      center: centerText,
+      nodes: nodes.map((node: any, idx: number) => ({
+        text: String(node.text || ''),
+        isBlank: Boolean(node.isBlank),
+        position: typeof node.position === 'number' ? node.position : idx,
+      })),
+    }));
+    return `${prompt ? `<div class="qp-structured-prompt"><span>${escapeHtml(prompt)}</span></div>` : ''}<svg class="qp-structured-sun" data-wordsun="${wordSunMeta}" viewBox="0 0 ${width} ${height}" role="img" aria-label="சொற்சூரியனைப் பூர்த்தி செய்க."><g class="qp-structured-sun__lines">${connectors}</g>${nodeSvg}${centerSvg}</svg>`;
   }
   return '';
 }

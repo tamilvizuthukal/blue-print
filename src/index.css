@@ -8,6 +8,20 @@ body,
   overflow-x: hidden;
 }
 
+html,
+body {
+  font-family: "Anek Tamil", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-optical-sizing: auto;
+  font-variation-settings: "wdth" 100;
+}
+
+.anek-tamil {
+  font-family: "Anek Tamil", sans-serif;
+  font-optical-sizing: auto;
+  font-style: normal;
+  font-variation-settings: "wdth" 100;
+}
+
 /* Font settings for Reports */
 .reports-container,
 .print-only-container {
@@ -515,15 +529,21 @@ body {
   font-size: 14pt !important;
 }
 
-/* Global Swal font defaults for Tamil content */
+/* Global Swal font defaults for Tamil UI alerts */
+.swal2-popup {
+  font-family: "Anek Tamil", sans-serif !important;
+  font-optical-sizing: auto;
+  font-variation-settings: "wdth" 100;
+}
+
 .swal2-popup .swal2-title {
-  font-family: 'TAU-Urai', serif !important;
-  font-weight: bold !important;
+  font-family: "Anek Tamil", sans-serif !important;
+  font-weight: 700 !important;
 }
 
 .swal2-popup .swal2-html-container,
 .swal2-popup .swal2-content {
-  font-family: 'TAU-Paalai', serif !important;
+  font-family: "Anek Tamil", sans-serif !important;
 }
 
 /* Mixed Language Font Rules - Times New Roman for English, TAU-Paalai for Tamil */

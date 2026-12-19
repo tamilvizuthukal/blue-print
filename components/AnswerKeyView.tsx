@@ -3,6 +3,7 @@ import { FileText, CheckCircle2, AlertTriangle } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { Blueprint, BlueprintItem, Curriculum, Unit, Discourse, ReportSettings, ExamTerm } from '../types';
 import { getTermTamilMap, sortBlueprintItems } from '../utils/reportCalculations';
+import { convertAnswerBlocksToHtml } from './UniversalAnswerBuilder';
 
 interface AnswerKeyViewProps {
     blueprint: Blueprint;
@@ -126,7 +127,7 @@ const getAcademicYear = () => {
     return month <= 4 ? `${year - 1}-${year}` : `${year}-${year + 1}`;
 };
 
-const getPaperCode = (blueprint: Blueprint, isAnswerKey = true): string => {
+const getPaperCode = (blueprint: Blueprint, isAnswerKey = true, includeSet = true): string => {
     const subject = blueprint.subject.includes('BT') ? 'BT' : 'AT';
     const prefix = isAnswerKey ? 'GI' : 'T';
     const codeMap: Record<string, string> = {
@@ -135,7 +136,11 @@ const getPaperCode = (blueprint: Blueprint, isAnswerKey = true): string => {
         '10-AT': '1002', '10-BT': '1012'
     };
     const base = codeMap[`${blueprint.classLevel}-${subject}`] || `${blueprint.classLevel}${subject === 'AT' ? '02' : '12'}`;
-    return `${prefix}-${base}`;
+    if (!includeSet) {
+        return `${prefix}-${base}`;
+    }
+    const setInitial = (blueprint.setId || 'A').replace(/^SET\s+/i, '').trim().charAt(0).toUpperCase() || 'A';
+    return `${setInitial} ${prefix}-${base}`;
 };
 
 const getSubjectTitle = (blueprint: Blueprint) => {
@@ -192,6 +197,59 @@ const wrapTimesNewRomanNumbers = (text: string) =>
 const escapeAnswerTitleHtml = (text: string): string =>
     text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+const buildMultipleChoiceAnswerHtml = (item: BlueprintItem, isOptionB: boolean): string => {
+    const qc = isOptionB ? item.questionContentB : item.questionContent;
+    if (qc?.type !== 'multiple_choice' || !qc.multipleChoice) return '';
+    const mc = qc.multipleChoice;
+    const mode = isOptionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
+    const isMultiple = mc.selectionMode === 'multiple' || mode === 'choose_statements';
+    const rawIds = isMultiple
+        ? (mc.correctOptionIds?.length ? mc.correctOptionIds : (mc.correctOptionId ? [mc.correctOptionId] : []))
+        : (mc.correctOptionId ? [mc.correctOptionId] : (mc.correctOptionIds || []).slice(0, 1));
+    const selectedOptions = (mc.options || []).filter(opt => rawIds.includes(opt.id));
+    if (selectedOptions.length === 0) return '';
+
+    const labels = ['அ', 'ஆ', 'இ', 'ஈ', 'உ', 'ஊ', 'எ', 'ஏ', 'ஐ', 'ஒ', 'ஓ', 'ஔ'];
+    const totalMarks = Number(isOptionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 1;
+    const perMark = totalMarks / selectedOptions.length;
+    const formatSplit = (val: number) => fmtMarksStr(Number.isInteger(val) ? val : Number(val.toFixed(2)));
+    const answerPrompt = isOptionB ? item.answerPromptB : item.answerPrompt;
+    const fmt = String(isOptionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat || '').toUpperCase();
+    const isSR1 = fmt.includes('SR1') || fmt.includes('MCI');
+
+    if (isMultiple) {
+        const titleText = (answerPrompt || '').trim() || (isSR1 ? '' : 'சரியான கூற்று');
+        const titleHtml = titleText
+            ? `<div class="answer-title" style="font-weight:bold;margin-bottom:4px;">${escapeAnswerTitleHtml(titleText)}</div>`
+            : '';
+        const markStr = formatSplit(perMark);
+        const rowsHtml = selectedOptions.map((opt, idx) => {
+            const optIndex = (mc.options || []).findIndex(candidate => candidate.id === opt.id);
+            const label = labels[optIndex] || String(optIndex + 1);
+            const line = `${label}) ${opt.text || ''}`;
+            return `
+                <div class="answer-number-row" style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-left:8px;margin-top:3px;margin-bottom:3px;line-height:1.6;width:100%;">
+                    <div style="display:flex;align-items:flex-start;gap:4px;flex:1;min-width:0;">
+                        <span class="answer-number-symbol english-font" style="min-width:18px;flex-shrink:0;text-align:left;font-family:'Times New Roman',serif !important;">${idx + 1}.</span>
+                        <div class="answer-number-content tamil-font" style="flex-grow:1;padding-left:0px;">${escapeAnswerTitleHtml(line)}</div>
+                    </div>
+                    <div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;font-family:'Times New Roman',serif !important;padding-right:4px;line-height:1.6;">${markStr}</div>
+                </div>
+            `;
+        }).join('');
+        return `<div class="write-content-section">${titleHtml}${rowsHtml}</div>`;
+    }
+
+    const opt = selectedOptions[0];
+    const optIndex = (mc.options || []).findIndex(candidate => candidate.id === opt.id);
+    const label = labels[optIndex] || String(optIndex + 1);
+    const line = `${label}) ${opt.text || ''}`;
+    const titleHtml = answerPrompt && answerPrompt.trim()
+        ? `<div class="answer-title" style="font-weight:bold;margin-bottom:4px;">${escapeAnswerTitleHtml(answerPrompt.trim())}</div>`
+        : '';
+    return `<div class="write-content-section">${titleHtml}<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;"><div style="flex-grow:1;text-align:left;min-width:0;">${escapeAnswerTitleHtml(line)}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;padding-right:4px;white-space:nowrap;">${formatSplit(totalMarks)}</div></div></div>`;
+};
+
 const buildItemAnswerHtml = (
     item: BlueprintItem,
     discourses: Discourse[],
@@ -217,15 +275,27 @@ const buildItemAnswerHtml = (
         const titleHtml = answerPrompt && answerPrompt.trim()
             ? `<div class="answer-title" style="font-weight:bold;margin-bottom:4px;">${escapeAnswerTitleHtml(answerPrompt.trim())}</div>`
             : '';
-        if (writeContent && writeContent.trim() && writeContent !== generatedRubricText) {
-            const blocks = (isOptionB ? item.answerBlocksB : item.answerBlocks) || [];
-            const hasInlineMark = /class=["'][^"']*(?:rubric-mark|mark-indicator)[^"']*["']/.test(writeContent);
+        const blocks = (isOptionB ? item.answerBlocksB : item.answerBlocks) || [];
+        const hasBlocks = blocks.some((b: any) =>
+            !!b?.imageUrl ||
+            !!b?.tableRows?.some((r: unknown[]) => r.some(c => String(c ?? '').trim())) ||
+            !!b?.splitItems?.some((s: any) => String(s?.left ?? '').trim() || String(s?.right ?? '').trim()) ||
+            !!b?.splitColumns?.some((c: string) => String(c ?? '').trim()) ||
+            !!b?.content?.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim() ||
+            !!b?.items?.some((entry: any) => String(entry?.text ?? '').trim())
+        );
+        const effectiveWriteContent = (writeContent && writeContent.trim() && writeContent !== generatedRubricText)
+            ? writeContent
+            : (hasBlocks ? convertAnswerBlocksToHtml(blocks as any) : '');
+
+        if (effectiveWriteContent) {
+            const hasInlineMark = /class=["'][^"']*(?:rubric-mark|mark-indicator|answer-split-list-mark|answer-table-row-mark)[^"']*["']/.test(effectiveWriteContent);
             const singleBlockMark = !hasInlineMark && blocks.length === 1 && blocks[0]?.marks !== undefined && String(blocks[0].marks).trim() !== ''
                 ? String(blocks[0].marks).trim()
                 : '';
             const contentHtml = singleBlockMark
-                ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;gap:8px;"><div style="flex:1;min-width:0;">${writeContent}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:28px;padding-right:4px;white-space:nowrap;">${escapeAnswerTitleHtml(singleBlockMark)}</div></div>`
-                : writeContent;
+                ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;gap:8px;"><div style="flex:1;min-width:0;">${effectiveWriteContent}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;padding-right:8px;white-space:nowrap;">${escapeAnswerTitleHtml(singleBlockMark)}</div></div>`
+                : effectiveWriteContent;
             parts.push(`<div class="write-content-section">${titleHtml}${contentHtml}</div>`);
         } else {
             // Fallback for old blueprints that only had structuredAnswers
@@ -245,6 +315,14 @@ const buildItemAnswerHtml = (
             } else if (titleHtml) {
                 parts.push(`<div class="write-content-section">${titleHtml}</div>`);
             }
+        }
+    }
+
+    // Fallback for multiple-choice questions (single or multi-select) when answerText was not synced or enableWriteContent was unset
+    if (parts.length === 0) {
+        const mcFallbackHtml = buildMultipleChoiceAnswerHtml(item, isOptionB);
+        if (mcFallbackHtml) {
+            parts.push(mcFallbackHtml);
         }
     }
 
@@ -440,11 +518,42 @@ const sharedStyles = (FST: string, FSE: string, fontFamily = 'TAU-Paalai', fontF
     font-size: 1em !important;
     line-height: 1.45 !important;
 }
-.answer-key-content table, 
-.answer-key-content td, 
-.answer-key-content th,
-.answer-key-content tr {
+.answer-key-content .discourse-indicators-table,
+.answer-key-content .discourse-indicators-table td,
+.answer-key-content .discourse-indicators-table th,
+.answer-key-content .discourse-indicators-table tr,
+.answer-key-content .answer-split-list,
+.answer-key-content .answer-split-list td,
+.answer-key-content .answer-split-list th,
+.answer-key-content .answer-split-list tr {
     border: none !important;
+}
+.answer-key-content table:not(.discourse-indicators-table):not(.answer-split-list) {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    border: 1px solid #000 !important;
+    margin: 4px 0 !important;
+}
+.answer-key-content table:not(.discourse-indicators-table):not(.answer-split-list) th,
+.answer-key-content table:not(.discourse-indicators-table):not(.answer-split-list) td {
+    border: 1px solid #000 !important;
+    padding: 4px 6px !important;
+    vertical-align: top !important;
+}
+.answer-key-content .answer-split-row {
+    display: flex !important;
+    align-items: baseline !important;
+    width: 100% !important;
+    gap: 6px !important;
+}
+.answer-key-content .answer-split-list-mark,
+.answer-key-content .answer-table-row-mark,
+.answer-key-content .rubric-mark {
+    text-align: right !important;
+    font-weight: bold !important;
+    font-family: 'Times New Roman', serif !important;
+    white-space: nowrap !important;
+    padding-right: 8px !important;
 }
 
 /* Standard lists inside user answers (SimpleRichTextEditor output) */
@@ -588,13 +697,21 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
         const hasAnswerBlocks = !!blocks?.some(block =>
             !!block?.imageUrl ||
             !!block?.tableRows?.some((row: unknown[]) => row.some(cell => String(cell ?? '').trim())) ||
-            !!block?.content?.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim()
+            !!block?.content?.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim() ||
+            !!block?.items?.some((entry: any) => String(entry?.text ?? '').trim())
+        );
+        const qc = isB ? item.questionContentB : item.questionContent;
+        const mc = qc?.type === 'multiple_choice' ? qc.multipleChoice : undefined;
+        const hasMcqAnswer = !!mc && (
+            mc.selectionMode === 'multiple'
+                ? (mc.correctOptionIds || []).some(id => mc.options?.some(o => o.id === id))
+                : (!!mc.correctOptionId || (mc.correctOptionIds || []).some(id => mc.options?.some(o => o.id === id)))
         );
 
         if (isThreeToSix) {
-            return hasText || hasStructuredAnswers || hasAnswerBlocks;
+            return hasText || hasStructuredAnswers || hasAnswerBlocks || hasMcqAnswer;
         }
-        return hasText || !!discId?.trim() || hasStructuredAnswers || hasAnswerBlocks;
+        return hasText || !!discId?.trim() || hasStructuredAnswers || hasAnswerBlocks || hasMcqAnswer;
     };
 
     const answerValidationErrors = React.useMemo(() => {
@@ -680,8 +797,9 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
 
     // ── Derived values ──────────────────────────────────────────────────────
     const academicYear = blueprint.academicYear || getAcademicYear();
-    const paperCodeGI = getPaperCode(blueprint, true);
-    const paperCodeT = getPaperCode(blueprint, false);
+    const paperCodeGI = getPaperCode(blueprint, true, true);
+    const topRightCodeGI = getPaperCode(blueprint, true, false);
+    const paperCodeT = getPaperCode(blueprint, false, true);
     const subjectTitle = getSubjectTitle(blueprint);
     const termHeading = getTermHeading(blueprint, academicYear);
     const setLetter = (blueprint.setId || 'A').replace(/SET\s+/i, '').trim().charAt(0).toUpperCase();
@@ -755,7 +873,7 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
                         alignSelf: 'flex-start',
                         marginTop: '2px',
                     }}>
-                        {paperCodeGI}
+                        {topRightCodeGI}
                     </div>
                 </div>
 
@@ -1140,8 +1258,9 @@ export const generateAnswerKeyPdfHtml = (
 
     // ── derived values ───────────────────────────────────────────────────────
     const academicYear = blueprint.academicYear || getAcademicYear();
-    const paperCodeGI = getPaperCode(blueprint, true);
-    const paperCodeT = getPaperCode(blueprint, false);
+    const paperCodeGI = getPaperCode(blueprint, true, true);
+    const topRightCodeGI = getPaperCode(blueprint, true, false);
+    const paperCodeT = getPaperCode(blueprint, false, true);
     const subjectTitle = getSubjectTitle(blueprint);
     const termHeading = getTermHeading(blueprint, academicYear);
     const setLetter = (blueprint.setId || 'A').replace(/SET\s+/i, '').trim().charAt(0).toUpperCase();
@@ -1189,7 +1308,7 @@ export const generateAnswerKeyPdfHtml = (
     <div style="background:#000000;color:#ffffff;border-radius:2px;padding:7px 13px;
                 font-size:13pt;font-weight:bold;font-family:'Times New Roman',serif;
                 flex-shrink:0;text-align:center;white-space:nowrap;display:inline-block;align-self:flex-start;margin-top:2px;">
-      ${paperCodeGI}
+      ${topRightCodeGI}
     </div>
   </div>
 

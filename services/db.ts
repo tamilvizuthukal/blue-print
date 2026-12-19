@@ -162,18 +162,39 @@ export const getCurrentAcademicYear = () => {
 };
 
 export const exportPDF = async (id: string, baseUrl: string, tab: string, mode: string, settings?: any, title?: string): Promise<Blob> => {
-  const res = await fetch(`${API_URL}/export/pdf`, {
-    method: 'POST',
-    headers: getAuthHeaders(),
-    body: JSON.stringify({ id, baseUrl, tab, mode, settings, title })
-  });
-  
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(`Failed to export PDF: ${res.status} ${errorText}`);
+  const maxAttempts = 3;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(`${API_URL}/export/pdf`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ id, baseUrl, tab, mode, settings, title })
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        if (attempt < maxAttempts && [502, 503, 504].includes(res.status)) {
+          await new Promise(r => setTimeout(r, attempt * 1200));
+          continue;
+        }
+        throw new Error(`Failed to export PDF: ${res.status} ${errorText}`);
+      }
+
+      return await res.blob();
+    } catch (err) {
+      lastError = err;
+      const isNetworkReset = err instanceof TypeError;
+      if (attempt < maxAttempts && isNetworkReset) {
+        await new Promise(r => setTimeout(r, attempt * 1200));
+        continue;
+      }
+      throw err;
+    }
   }
-  
-  return await res.blob();
+
+  throw lastError instanceof Error ? lastError : new Error('Failed to export PDF');
 };
 
 export const login = async (username: string, password: string): Promise<{ success: boolean, user?: User, error?: string }> => {
@@ -807,23 +828,35 @@ export const deleteBlueprint = async (id: string): Promise<void> => {
 };
 
 export const toggleBlueprintLock = async (id: string): Promise<void> => {
-  const res = await fetch(`${API_URL}/blueprints/all`, { headers: getAuthHeaders() });
-  const all: Blueprint[] = await handleResponse(res);
-  const bp = all.find(b => b.id === id);
-  if (bp) {
-    bp.isLocked = !bp.isLocked;
-    await saveBlueprint(bp);
-  }
+  await fetch(`${API_URL}/blueprints/${encodeURIComponent(id)}/toggle-lock`, {
+    method: 'PATCH',
+    headers: getAuthHeaders()
+  }).then(handleResponse);
 };
 
 export const toggleBlueprintHidden = async (id: string): Promise<void> => {
-  const res = await fetch(`${API_URL}/blueprints/all`, { headers: getAuthHeaders() });
-  const all: Blueprint[] = await handleResponse(res);
-  const bp = all.find(b => b.id === id);
-  if (bp) {
-    bp.isHidden = !bp.isHidden;
-    await saveBlueprint(bp);
-  }
+  await fetch(`${API_URL}/blueprints/${encodeURIComponent(id)}/toggle-hidden`, {
+    method: 'PATCH',
+    headers: getAuthHeaders()
+  }).then(handleResponse);
+};
+
+export const bulkSetBlueprintsHidden = async (ids: string[], isHidden: boolean): Promise<void> => {
+  if (ids.length === 0) return;
+  await fetch(`${API_URL}/blueprints/bulk-hidden`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ ids, isHidden })
+  }).then(handleResponse);
+};
+
+export const bulkConfirmBlueprints = async (ids: string[]): Promise<void> => {
+  if (ids.length === 0) return;
+  await fetch(`${API_URL}/blueprints/bulk-confirm`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ ids })
+  }).then(handleResponse);
 };
 
 export const resetBlueprintConfirmation = async (id: string): Promise<void> => {

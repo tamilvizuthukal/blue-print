@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 
 // Load environment variables at the very top of the server entry file
 const serverEnvPath = path.join(__dirname, '.env');
@@ -1467,7 +1468,7 @@ const seedGrammarRules = async () => {
 
       // 6. வேற்றுமை உருபுகள் (case_suffixes)
       { id: 'rule_26', category: 'case_suffixes', ruleCode: 'case_1', ruleName: 'முதல் வேற்றுமை (எழுவாய்த் தொடர்) — மிகாது', description: 'எழுவாய்த் தொடரில் (முதல் வேற்றுமை) வல்லினம் மிகாது. எ.கா: பறவை பறந்தது, குமரன் சென்றான்.', isEnabled: true, priority: 35 },
-      { id: 'rule_27', category: 'case_suffixes', ruleCode: 'case_2', ruleName: 'இரண்டாம் வேற்றுமை விரி (ஐ) — மிகும்', description: 'இரண்டாம் வேற்றுமை உருபு "ஐ" வெளிப்படையாக வரும்போது வல்லினம் மிகும். எ.கா: நூலைப் படி, கதவைத் திற.', isEnabled: true, priority: 36 },
+      { id: 'rule_27', category: 'case_suffixes', ruleCode: 'case_2', ruleName: 'இரண்டாம் வேற்றுமை விரி (ஐ) — மிகும்', description: 'இரண்டாம் வேற்றுமை உருபு "ஐ" வெளிப்படையாக வரும்போது அதனைத் தொடர்ந்து வல்லின மெய் (க், ச், த், ப்) கட்டாயம் மிகும். எ.கா: மண்ணுயிர் + ஐ = மண்ணுயிரைக் காப்போம், நூலைப் படி, கதவைத் திற.', isEnabled: true, priority: 36 },
       { id: 'rule_28', category: 'case_suffixes', ruleCode: 'case_3', ruleName: 'மூன்றாம் வேற்றுமை (ஆல், ஒடு, ஓடு, உடன்) — மிகாது', description: 'மூன்றாம் வேற்றுமை விரி உருபுகளான ஆல், ஆன், ஒடு, ஓடு, உடன் பின் வல்லினம் மிகாது (உருபும் பயனும் உடன்தொக்க தொகையில் மட்டுமே மிகும்). எ.கா: வாளால் வெட்டினான், தம்பியோடு சென்றான்.', isEnabled: true, priority: 37 },
       { id: 'rule_29', category: 'case_suffixes', ruleCode: 'case_4', ruleName: 'நான்காம் வேற்றுமை விரி (கு) — மிகும்', description: 'நான்காம் வேற்றுமை உருபு "கு" (அஃறிணை/இடப் பெயர்களில்) வரும்போது வல்லினம் மிகும். எ.கா: பள்ளிக்குச் சென்றான், ஊருக்குப் போனான்.', isEnabled: true, priority: 38 },
       { id: 'rule_30', category: 'case_suffixes', ruleCode: 'case_5', ruleName: 'ஐந்தாம் வேற்றுமை (இல், இன், நின்று) — மிகாது', description: 'ஐந்தாம் வேற்றுமை விரி உருபுகளான இல், இன், நின்று பின் வல்லினம் மிகாது. எ.கா: ஊரின் கண், மலையின் பெரியது.', isEnabled: true, priority: 39 },
@@ -1876,10 +1877,17 @@ app.get('/paper-types', auth, async (req, res, next) => {
 
 app.post('/paper-types', auth, adminAuth, async (req, res, next) => {
   try {
-    const { types } = req.body;
-    for (const t of types) {
-      await PaperType.findOneAndUpdate({ id: t.id }, t, { upsert: true });
-    }
+    const types = Array.isArray(req.body?.types) ? req.body.types : [];
+    const ops = types
+      .filter(t => t && t.id)
+      .map(t => ({
+        updateOne: {
+          filter: { id: t.id },
+          update: { $set: t },
+          upsert: true
+        }
+      }));
+    if (ops.length > 0) await PaperType.bulkWrite(ops, { ordered: false });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -1893,10 +1901,17 @@ app.get('/exam-configs', auth, async (req, res, next) => {
 
 app.post('/exam-configs', auth, adminAuth, async (req, res, next) => {
   try {
-    const { configs } = req.body;
-    for (const c of configs) {
-      await ExamConfig.findOneAndUpdate({ id: c.id }, c, { upsert: true });
-    }
+    const configs = Array.isArray(req.body?.configs) ? req.body.configs : [];
+    const ops = configs
+      .filter(c => c && c.id)
+      .map(c => ({
+        updateOne: {
+          filter: { id: c.id },
+          update: { $set: c },
+          upsert: true
+        }
+      }));
+    if (ops.length > 0) await ExamConfig.bulkWrite(ops, { ordered: false });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -1914,9 +1929,16 @@ app.post('/discourses', auth, adminAuth, async (req, res, next) => {
     const list = Array.isArray(discourses) ? discourses : [];
     const ids = list.map(d => d.id).filter(Boolean);
     await Discourse.deleteMany({ id: { $nin: ids } });
-    for (const d of list) {
-      await Discourse.findOneAndUpdate({ id: d.id }, d, { upsert: true });
-    }
+    const ops = list
+      .filter(d => d && d.id)
+      .map(d => ({
+        updateOne: {
+          filter: { id: d.id },
+          update: { $set: d },
+          upsert: true
+        }
+      }));
+    if (ops.length > 0) await Discourse.bulkWrite(ops, { ordered: false });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -2203,20 +2225,29 @@ app.patch(['/grammar-rules/:id', '/api/grammar-rules/:id'], auth, adminAuth, asy
 // 3. User Management
 app.get('/users', auth, adminAuth, async (req, res, next) => {
   try {
-    const users = await User.find().lean();
+    const users = await User.find().select('-password').lean();
     res.json(users);
   } catch (err) { next(err); }
 });
 
 app.post('/users', auth, adminAuth, async (req, res, next) => {
   try {
-    const { users } = req.body;
+    const users = Array.isArray(req.body?.users) ? req.body.users : [];
+    const ops = [];
     for (const u of users) {
+      if (!u || !u.id) continue;
       if (u.password && !u.password.startsWith('$2')) {
         u.password = await bcrypt.hash(u.password, 10);
       }
-      await User.findOneAndUpdate({ id: u.id }, u, { upsert: true });
+      ops.push({
+        updateOne: {
+          filter: { id: u.id },
+          update: { $set: u },
+          upsert: true
+        }
+      });
     }
+    if (ops.length > 0) await User.bulkWrite(ops, { ordered: false });
     res.json({ success: true });
   } catch (err) { next(err); }
 });
@@ -2286,7 +2317,7 @@ app.post('/admin/import-db', auth, adminAuth, async (req, res, next) => {
     const importUsers = async (usersList) => {
       if (!usersList) return 0;
       const list = Array.isArray(usersList) ? usersList : [usersList];
-      let count = 0;
+      const ops = [];
       for (const u of list) {
         if (!u.id) continue;
         if (u.password && !u.password.startsWith('$2')) {
@@ -2294,38 +2325,38 @@ app.post('/admin/import-db', auth, adminAuth, async (req, res, next) => {
         }
         const updateData = { ...u };
         delete updateData._id;
-        await User.findOneAndUpdate({ id: u.id }, updateData, { upsert: true });
-        count++;
+        ops.push({ updateOne: { filter: { id: u.id }, update: { $set: updateData }, upsert: true } });
       }
-      return count;
+      if (ops.length > 0) await User.bulkWrite(ops, { ordered: false });
+      return ops.length;
     };
 
     const importBlueprints = async (bpsList) => {
       if (!bpsList) return 0;
       const list = Array.isArray(bpsList) ? bpsList : [bpsList];
-      let count = 0;
+      const ops = [];
       for (const bp of list) {
         if (!bp.id) continue;
         const updateData = { ...bp };
         delete updateData._id;
-        await Blueprint.findOneAndUpdate({ id: bp.id }, updateData, { upsert: true });
-        count++;
+        ops.push({ updateOne: { filter: { id: bp.id }, update: { $set: updateData }, upsert: true } });
       }
-      return count;
+      if (ops.length > 0) await Blueprint.bulkWrite(ops, { ordered: false });
+      return ops.length;
     };
 
     const importSharedBlueprints = async (sharesList) => {
       if (!sharesList) return 0;
       const list = Array.isArray(sharesList) ? sharesList : [sharesList];
-      let count = 0;
+      const ops = [];
       for (const sb of list) {
         if (!sb.id) continue;
         const updateData = { ...sb };
         delete updateData._id;
-        await SharedBlueprint.findOneAndUpdate({ id: sb.id }, updateData, { upsert: true });
-        count++;
+        ops.push({ updateOne: { filter: { id: sb.id }, update: { $set: updateData }, upsert: true } });
       }
-      return count;
+      if (ops.length > 0) await SharedBlueprint.bulkWrite(ops, { ordered: false });
+      return ops.length;
     };
 
     if (type === 'users') {
@@ -2342,51 +2373,60 @@ app.post('/admin/import-db', auth, adminAuth, async (req, res, next) => {
 
       if (data.curriculums) {
         const list = Array.isArray(data.curriculums) ? data.curriculums : [data.curriculums];
-        summary.curriculums = 0;
-        for (const c of list) {
-          const updateData = { ...c };
-          delete updateData._id;
-          if (c.classLevel && c.subject) {
-            await Curriculum.findOneAndUpdate({ classLevel: c.classLevel, subject: c.subject }, updateData, { upsert: true });
-            summary.curriculums++;
-          }
-        }
+        const ops = list
+          .filter(c => c && c.classLevel && c.subject)
+          .map(c => {
+            const updateData = { ...c };
+            delete updateData._id;
+            return {
+              updateOne: {
+                filter: { classLevel: c.classLevel, subject: c.subject },
+                update: { $set: updateData },
+                upsert: true
+              }
+            };
+          });
+        if (ops.length > 0) await Curriculum.bulkWrite(ops, { ordered: false });
+        summary.curriculums = ops.length;
       }
 
       if (data.examConfigs) {
         const list = Array.isArray(data.examConfigs) ? data.examConfigs : [data.examConfigs];
-        summary.examConfigs = 0;
-        for (const ec of list) {
-          if (!ec.id) continue;
-          const updateData = { ...ec };
-          delete updateData._id;
-          await ExamConfig.findOneAndUpdate({ id: ec.id }, updateData, { upsert: true });
-          summary.examConfigs++;
-        }
+        const ops = list
+          .filter(ec => ec && ec.id)
+          .map(ec => {
+            const updateData = { ...ec };
+            delete updateData._id;
+            return { updateOne: { filter: { id: ec.id }, update: { $set: updateData }, upsert: true } };
+          });
+        if (ops.length > 0) await ExamConfig.bulkWrite(ops, { ordered: false });
+        summary.examConfigs = ops.length;
       }
 
       if (data.paperTypes) {
         const list = Array.isArray(data.paperTypes) ? data.paperTypes : [data.paperTypes];
-        summary.paperTypes = 0;
-        for (const pt of list) {
-          if (!pt.id) continue;
-          const updateData = { ...pt };
-          delete updateData._id;
-          await PaperType.findOneAndUpdate({ id: pt.id }, updateData, { upsert: true });
-          summary.paperTypes++;
-        }
+        const ops = list
+          .filter(pt => pt && pt.id)
+          .map(pt => {
+            const updateData = { ...pt };
+            delete updateData._id;
+            return { updateOne: { filter: { id: pt.id }, update: { $set: updateData }, upsert: true } };
+          });
+        if (ops.length > 0) await PaperType.bulkWrite(ops, { ordered: false });
+        summary.paperTypes = ops.length;
       }
 
       if (data.discourses) {
         const list = Array.isArray(data.discourses) ? data.discourses : [data.discourses];
-        summary.discourses = 0;
-        for (const d of list) {
-          if (!d.id) continue;
-          const updateData = { ...d };
-          delete updateData._id;
-          await Discourse.findOneAndUpdate({ id: d.id }, updateData, { upsert: true });
-          summary.discourses++;
-        }
+        const ops = list
+          .filter(d => d && d.id)
+          .map(d => {
+            const updateData = { ...d };
+            delete updateData._id;
+            return { updateOne: { filter: { id: d.id }, update: { $set: updateData }, upsert: true } };
+          });
+        if (ops.length > 0) await Discourse.bulkWrite(ops, { ordered: false });
+        summary.discourses = ops.length;
       }
 
       const importSingleDoc = async (model, docOrArray) => {
@@ -2565,6 +2605,66 @@ app.post('/blueprints/:id/reset-confirmation', auth, adminAuth, async (req, res,
   } catch (err) { next(err); }
 });
 
+
+app.patch('/blueprints/bulk-hidden', auth, adminAuth, async (req, res, next) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+    const isHidden = Boolean(req.body?.isHidden);
+    if (ids.length === 0) return res.json({ success: true, modifiedCount: 0 });
+    const result = await Blueprint.updateMany(
+      { id: { $in: ids } },
+      { $set: { isHidden, updatedAt: new Date().toISOString() } }
+    );
+    res.json({ success: true, modifiedCount: result.modifiedCount ?? result.nModified ?? ids.length });
+  } catch (err) { next(err); }
+});
+
+app.patch('/blueprints/bulk-confirm', auth, adminAuth, async (req, res, next) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter(Boolean) : [];
+    if (ids.length === 0) return res.json({ success: true, modifiedCount: 0 });
+    const result = await Blueprint.updateMany(
+      { id: { $in: ids } },
+      {
+        $set: {
+          isConfirmed: true,
+          isQuestionConfirmed: true,
+          isAnswerKeyConfirmed: true,
+          isQuestionsSaved: true,
+          isBlueprintSaved: true,
+          updatedAt: new Date().toISOString()
+        }
+      }
+    );
+    res.json({ success: true, modifiedCount: result.modifiedCount ?? result.nModified ?? ids.length });
+  } catch (err) { next(err); }
+});
+
+app.patch('/blueprints/:id/toggle-lock', auth, adminAuth, async (req, res, next) => {
+  try {
+    const existing = await Blueprint.findOne({ id: req.params.id }, { isLocked: 1, _id: 0 }).lean();
+    if (!existing) return res.status(404).json({ error: 'Blueprint not found' });
+    const updated = await Blueprint.findOneAndUpdate(
+      { id: req.params.id },
+      { $set: { isLocked: !existing.isLocked, updatedAt: new Date().toISOString() } },
+      { new: true }
+    ).lean();
+    res.json(normalizeBlueprint(updated));
+  } catch (err) { next(err); }
+});
+
+app.patch('/blueprints/:id/toggle-hidden', auth, adminAuth, async (req, res, next) => {
+  try {
+    const existing = await Blueprint.findOne({ id: req.params.id }, { isHidden: 1, _id: 0 }).lean();
+    if (!existing) return res.status(404).json({ error: 'Blueprint not found' });
+    const updated = await Blueprint.findOneAndUpdate(
+      { id: req.params.id },
+      { $set: { isHidden: !existing.isHidden, updatedAt: new Date().toISOString() } },
+      { new: true }
+    ).lean();
+    res.json(normalizeBlueprint(updated));
+  } catch (err) { next(err); }
+});
 
 app.delete('/blueprints/:id', auth, async (req, res, next) => {
   try {
@@ -3061,11 +3161,13 @@ app.post('/export/pdf', auth, async (req, res, next) => {
     const isLandscape = orientation === 'l';
     const paperSize = tabSettings.paperSize || globalSettings.paperSize || 'A4';
 
-    // Extract paper code for footer - GI prefix for Answer Key, T prefix for others
+    // Extract paper code for footer - GI prefix for Answer Key, T prefix for others, prefixed with Set initial (e.g. A T-802)
     const subject = bp.subject.includes('BT') ? 'BT' : 'AT';
     const codeMap = { '8-AT': '802', '8-BT': '812', '9-AT': '902', '9-BT': '912', '10-AT': '1002', '10-BT': '1012' };
     const baseCode = codeMap[`${bp.classLevel}-${subject}`] || `${bp.classLevel}${subject === 'AT' ? '02' : '12'}`;
-    const paperCode = targetTab === 'answerkey' ? `GI-${baseCode}` : `T-${baseCode}`;
+    const setInitial = (bp.setId || 'A').replace(/^SET\s+/i, '').trim().charAt(0).toUpperCase() || 'A';
+    const rawCode = targetTab === 'answerkey' ? `GI-${baseCode}` : `T-${baseCode}`;
+    const paperCode = `${setInitial} ${rawCode}`;
 
     const query = new URLSearchParams({ tab: targetTab, mode: mode || 'admin', exportMode: 'true' });
     const printUrl = `${origin}/print-view/${id}?${query.toString()}`;
@@ -3079,16 +3181,18 @@ app.post('/export/pdf', auth, async (req, res, next) => {
     });
 
     // Navigate to actual print page
-    await page.goto(printUrl, { waitUntil: 'networkidle2', timeout: 90000 });
+    const gotoTimeout = process.env.VERCEL ? 45000 : 90000;
+    const selectorTimeout = process.env.VERCEL ? 30000 : 45000;
+    await page.goto(printUrl, { waitUntil: 'networkidle2', timeout: gotoTimeout });
     
     // Wait for actual content to render
     try {
       console.log(`[Individual PDF] Waiting for '.print-content' for ${id}...`);
-      await page.waitForSelector('.print-content', { timeout: 45000 });
-      // Wait for fonts (Tamil + English) to fully load
-      await page.evaluateHandle('document.fonts.ready');
+      await page.waitForSelector('.print-content', { timeout: selectorTimeout });
+      // Wait for fonts (Tamil + English) to fully load, bounded so a slow font CDN cannot hang indefinitely
+      await page.evaluate(() => Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 5000))]));
       // Extra delay for React hydration, font rendering, and layout shifts
-      await new Promise(r => setTimeout(r, 3500));
+      await new Promise(r => setTimeout(r, 1200));
 
       // Run layout engine validation: hide divider if it falls onto a new page alone
       await page.evaluate(() => {
@@ -3103,10 +3207,18 @@ app.post('/export/pdf', auth, async (req, res, next) => {
         }
       });
     } catch (e) {
-      const screenshotPath = path.join(process.cwd(), `error_pdf_${id}.png`);
-      await page.screenshot({ path: screenshotPath, fullPage: true });
-      const content = await page.content();
-      throw new Error(`Timeout waiting for '.print-root'. URL: ${printUrl}. Screenshot: ${screenshotPath}. HTML Start: ${content.substring(0, 1000)}`);
+      let screenshotInfo = 'skipped';
+      if (!process.env.VERCEL) {
+        try {
+          const screenshotPath = path.join(process.cwd(), `error_pdf_${id}.png`);
+          await page.screenshot({ path: screenshotPath, fullPage: true });
+          screenshotInfo = screenshotPath;
+        } catch (ssErr) {
+          screenshotInfo = `failed (${ssErr.message})`;
+        }
+      }
+      const content = await page.content().catch(() => '');
+      throw new Error(`Timeout waiting for '.print-content'. URL: ${printUrl}. Screenshot: ${screenshotInfo}. HTML Start: ${content.substring(0, 1000)}`);
     }
 
     // Inject print-critical CSS including Font Fallback and spacing
@@ -3205,8 +3317,12 @@ app.post('/export/pdf', auth, async (req, res, next) => {
     
     res.contentType('application/pdf');
     res.send(Buffer.from(pdfBuffer));
-  } catch (err) { 
-    next(err); 
+  } catch (err) {
+    const errMsg = String(err?.message || '');
+    if (/Target closed|Session closed|Protocol error|Connection closed/i.test(errMsg)) {
+      await closeManagedBrowser();
+    }
+    next(err);
   } finally {
     if (page) await page.close().catch(() => {});
     if (context) await context.close().catch(() => {});
@@ -3284,62 +3400,326 @@ app.post(['/designcraft-qp/save-question-txt', '/api/designcraft-qp/save-questio
   }
 });
 
-app.post(['/designcraft-qp/save-answer-key', '/api/designcraft-qp/save-answer-key'], auth, adminAuth, async (req, res, next) => {
+const sanitizeDesignCraftSegment = (val) =>
+  String(val || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.\./g, '').replace(/\s+/g, ' ').trim();
+
+const resolveDesignCraftExamFolder = (designCraftRoot, examFolder, examTerm, academicYear) => {
+  let resolvedExam = sanitizeDesignCraftSegment(examFolder);
+  if (!fs.existsSync(path.join(designCraftRoot, resolvedExam)) && fs.existsSync(designCraftRoot)) {
+    const existingDirs = fs.readdirSync(designCraftRoot, { withFileTypes: true })
+      .filter(d => d.isDirectory() && !['assets', 'config', 'question txt', 'references', 'scripts', 'skills', 'templates', 'workspace', '.tmp'].includes(d.name))
+      .map(d => d.name);
+    const exactMatch = existingDirs.find(d => d.toLowerCase() === resolvedExam.toLowerCase());
+    if (exactMatch) {
+      resolvedExam = exactMatch;
+    } else {
+      const yearPart = String(academicYear || '').trim() || (resolvedExam.match(/\(([^)]+)\)/)?.[1] || '');
+      const termText = `${examTerm || ''} ${resolvedExam}`;
+      let termMatcher = null;
+      if (/third\s*term|annual\s*summative\s*-?\s*iii|\biii\b/i.test(termText)) {
+        termMatcher = /annual\s*summative\s*-?\s*iii|summative\s*-?\s*iii|third\s*term/i;
+      } else if (/second\s*term|summative\s*-?\s*ii|\bii\b/i.test(termText)) {
+        termMatcher = /summative\s*-?\s*ii|second\s*term/i;
+      } else if (/first\s*term|summative\s*-?\s*i\b/i.test(termText)) {
+        termMatcher = /summative\s*-?\s*i\b|first\s*term/i;
+      }
+      const matchedDir = termMatcher
+        ? existingDirs.find(d => termMatcher.test(d) && (!yearPart || d.includes(yearPart)))
+        : null;
+      if (matchedDir) resolvedExam = matchedDir;
+    }
+  }
+  return resolvedExam;
+};
+
+const formatStandardSetName = (val) => {
+  const s = String(val || '').trim();
+  if (/type\s*1\b/i.test(s)) return 'Set A';
+  if (/type\s*2\b/i.test(s)) return 'Set B';
+  if (/type\s*3\b/i.test(s)) return 'Set C';
+  const m = s.match(/^(?:set\s*[-_ ]*)?([A-Za-z0-9]+)$/i);
+  if (m) return `Set ${m[1].toUpperCase()}`;
+  return sanitizeDesignCraftSegment(s) || 'Set A';
+};
+
+const formatStandardClassName = (val) => {
+  const s = String(val || '').trim();
+  const m = s.match(/(\d{1,2})/);
+  if (m) return `Class ${Number(m[1])}`;
+  return sanitizeDesignCraftSegment(s) || 'Class 9';
+};
+
+const formatStandardSubjectName = (subj, classVal) => {
+  const raw = String(subj || '').trim();
+  const clsMatch = String(classVal || '').match(/(\d{1,2})/);
+  const clsNum = clsMatch ? String(Number(clsMatch[1])) : '';
+  let base = sanitizeDesignCraftSegment(raw);
+  if (/\bAT\b/i.test(raw) || /tamil[-_ ]*at/i.test(raw) || raw.includes('முதல்')) {
+    base = 'Tamil AT';
+  } else if (/\bBT\b/i.test(raw) || /tamil[-_ ]*bt/i.test(raw) || raw.includes('இரண்டாம்')) {
+    base = 'Tamil BT';
+  }
+  if (clsNum && base) {
+    const startsWithCls = new RegExp(`^${clsNum}\\b`).test(base);
+    return startsWithCls ? base : `${clsNum} ${base}`;
+  }
+  return base || 'General';
+};
+
+const resolveStandardExamTarget = ({ examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder }) => {
+  const designCraftRoot = path.join(__dirname, '..', 'DesignCraft-QP');
+  const resolvedExam = resolveDesignCraftExamFolder(designCraftRoot, examFolder, examTerm, academicYear);
+  const safeSet = formatStandardSetName(setFolder);
+  const safeClass = formatStandardClassName(classFolder);
+  const safeSubject = formatStandardSubjectName(subjectFolder, safeClass);
+  const targetDir = path.join(designCraftRoot, resolvedExam, safeSet, safeClass, safeSubject);
+  const relDir = [resolvedExam, safeSet, safeClass, safeSubject].join('/');
+  return { designCraftRoot, resolvedExam, safeSet, safeClass, safeSubject, targetDir, relDir };
+};
+
+const writeTeacherDetailsTxt = (targetDir, teacherDetailsText) => {
+  if (typeof teacherDetailsText !== 'string' || !teacherDetailsText.trim()) return;
+  const detailsPath = path.join(targetDir, 'Teacher_Details.txt');
+  fs.writeFileSync(detailsPath, teacherDetailsText, 'utf8');
+};
+
+const savePdfIntoStandardFolder = (req, res, next) => {
   try {
     if (isCloudReadOnlyFs()) {
       return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is unavailable on Vercel' });
     }
-    const { examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder, filename, pdfBase64 } = req.body || {};
+    const { examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder, filename, pdfBase64, teacherDetailsText } = req.body || {};
     if (!examFolder || !setFolder || !classFolder || !subjectFolder || !filename || !pdfBase64) {
-      return res.status(400).json({ error: 'Missing required fields for saving Answer Key PDF' });
+      return res.status(400).json({ error: 'Missing required fields for saving PDF' });
     }
-    const sanitizeSegment = (val) => String(val || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.\./g, '').trim();
-    const designCraftRoot = path.join(__dirname, '..', 'DesignCraft-QP');
-
-    let resolvedExam = sanitizeSegment(examFolder);
-    if (!fs.existsSync(path.join(designCraftRoot, resolvedExam)) && fs.existsSync(designCraftRoot)) {
-      const existingDirs = fs.readdirSync(designCraftRoot, { withFileTypes: true })
-        .filter(d => d.isDirectory() && !['assets', 'config', 'question txt', 'references', 'scripts', 'skills', 'templates', 'workspace', '.tmp'].includes(d.name))
-        .map(d => d.name);
-      const exactMatch = existingDirs.find(d => d.toLowerCase() === resolvedExam.toLowerCase());
-      if (exactMatch) {
-        resolvedExam = exactMatch;
-      } else {
-        const yearPart = String(academicYear || '').trim() || (resolvedExam.match(/\(([^)]+)\)/)?.[1] || '');
-        const termText = `${examTerm || ''} ${resolvedExam}`;
-        let termMatcher = null;
-        if (/third\s*term|annual\s*summative\s*-?\s*iii|\biii\b/i.test(termText)) {
-          termMatcher = /annual\s*summative\s*-?\s*iii|summative\s*-?\s*iii|third\s*term/i;
-        } else if (/second\s*term|summative\s*-?\s*ii|\bii\b/i.test(termText)) {
-          termMatcher = /summative\s*-?\s*ii|second\s*term/i;
-        } else if (/first\s*term|summative\s*-?\s*i\b/i.test(termText)) {
-          termMatcher = /summative\s*-?\s*i\b|first\s*term/i;
-        }
-        const matchedDir = termMatcher
-          ? existingDirs.find(d => termMatcher.test(d) && (!yearPart || d.includes(yearPart)))
-          : null;
-        if (matchedDir) resolvedExam = matchedDir;
-      }
-    }
-
-    const safeSet = sanitizeSegment(setFolder);
-    const safeClass = sanitizeSegment(classFolder);
-    const safeSubject = sanitizeSegment(subjectFolder);
+    const { resolvedExam, safeSet, safeClass, safeSubject, targetDir, relDir } = resolveStandardExamTarget({
+      examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder,
+    });
     const safeFilename = path.basename(String(filename)).replace(/[\\/:*?"<>|]+/g, '').trim();
     if (!resolvedExam || !safeSet || !safeClass || !safeSubject || !safeFilename) {
       return res.status(400).json({ error: 'Invalid folder or filename' });
     }
-
-    const targetDir = path.join(designCraftRoot, resolvedExam, safeSet, safeClass, safeSubject);
     if (!fs.existsSync(targetDir)) {
       fs.mkdirSync(targetDir, { recursive: true });
     }
     const targetPath = path.join(targetDir, safeFilename);
     fs.writeFileSync(targetPath, Buffer.from(pdfBase64, 'base64'));
-    res.json({ success: true, path: targetPath });
+    writeTeacherDetailsTxt(targetDir, teacherDetailsText);
+    res.json({ success: true, path: targetPath, relPath: `${relDir}/${safeFilename}` });
   } catch (error) {
     handleDesignCraftFsError(res, error, next);
   }
+};
+
+app.post(['/designcraft-qp/save-answer-key', '/api/designcraft-qp/save-answer-key'], auth, adminAuth, savePdfIntoStandardFolder);
+app.post(['/designcraft-qp/save-report-pdf', '/api/designcraft-qp/save-report-pdf'], auth, adminAuth, savePdfIntoStandardFolder);
+
+app.post(['/designcraft-qp/folder-status', '/api/designcraft-qp/folder-status'], auth, adminAuth, async (req, res, next) => {
+  try {
+    if (isCloudReadOnlyFs()) {
+      return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is unavailable on Vercel' });
+    }
+    const { examFolder, examTerm, academicYear, items } = req.body || {};
+    if (!examFolder || !Array.isArray(items)) {
+      return res.status(400).json({ error: 'Missing examFolder or items array' });
+    }
+    const designCraftRoot = path.join(__dirname, '..', 'DesignCraft-QP');
+    const resolvedExam = resolveDesignCraftExamFolder(designCraftRoot, examFolder, examTerm, academicYear);
+    const txtDir = path.join(designCraftRoot, 'question txt');
+    const statuses = {};
+
+    for (const item of items) {
+      const id = String(item.id || '');
+      if (!id) continue;
+      const { safeSet, safeClass, safeSubject, targetDir, relDir } = resolveStandardExamTarget({
+        examFolder: resolvedExam,
+        examTerm,
+        academicYear,
+        setFolder: item.setFolder,
+        classFolder: item.classFolder,
+        subjectFolder: item.subjectFolder,
+      });
+      const baseName = path.basename(String(item.baseFilename || '')).replace(/[\\/:*?"<>|]+/g, '').trim();
+      const txtExists = Boolean(baseName && fs.existsSync(path.join(txtDir, `${baseName}.txt`)));
+
+      let dcExists = false;
+      let qpPdfExists = false;
+      let qpPdfName = null;
+      let answerKeyPdfExists = false;
+      let answerKeyPdfName = null;
+      let report1Exists = false;
+      let report1Name = null;
+      let report2Exists = false;
+      let report2Name = null;
+      let report3Exists = false;
+      let report3Name = null;
+
+      if (fs.existsSync(targetDir)) {
+        const entries = fs.readdirSync(targetDir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
+        const dcFiles = entries.filter(n => n.toLowerCase().endsWith('.designcraft'));
+        dcExists = baseName
+          ? dcFiles.some(n => n.toLowerCase() === `${baseName.toLowerCase()}.designcraft`) || dcFiles.length > 0
+          : dcFiles.length > 0;
+
+        const pdfFiles = entries.filter(n => n.toLowerCase().endsWith('.pdf'));
+        const akFile = pdfFiles.find(n => /answer[_ -]?key/i.test(n));
+        if (akFile) {
+          answerKeyPdfExists = true;
+          answerKeyPdfName = akFile;
+        }
+        const r1File = pdfFiles.find(n => /(?:^|[_ -])report\s*1(?:\b|_|\.)/i.test(n));
+        if (r1File) { report1Exists = true; report1Name = r1File; }
+        const r2File = pdfFiles.find(n => /(?:^|[_ -])report\s*2(?:\b|_|\.)/i.test(n));
+        if (r2File) { report2Exists = true; report2Name = r2File; }
+        const r3File = pdfFiles.find(n => /(?:^|[_ -])report\s*3(?:\b|_|\.)/i.test(n));
+        if (r3File) { report3Exists = true; report3Name = r3File; }
+
+        const qpFile = pdfFiles.find(n =>
+          !/answer[_ -]?key/i.test(n) &&
+          !/(?:^|[_ -])report\s*[123](?:\b|_|\.)/i.test(n) &&
+          !/_merged/i.test(n)
+        );
+        if (qpFile) {
+          qpPdfExists = true;
+          qpPdfName = qpFile;
+        }
+      }
+
+      statuses[id] = {
+        folderPath: `${safeSet}/${safeClass}/${safeSubject}`,
+        relDir,
+        txtExists,
+        dcExists,
+        qpPdfExists,
+        qpPdfName,
+        qpPdfRelPath: qpPdfName ? `${relDir}/${qpPdfName}` : null,
+        answerKeyPdfExists,
+        answerKeyPdfName,
+        answerKeyPdfRelPath: answerKeyPdfName ? `${relDir}/${answerKeyPdfName}` : null,
+        report1Exists,
+        report1Name,
+        report1RelPath: report1Name ? `${relDir}/${report1Name}` : null,
+        report2Exists,
+        report2Name,
+        report2RelPath: report2Name ? `${relDir}/${report2Name}` : null,
+        report3Exists,
+        report3Name,
+        report3RelPath: report3Name ? `${relDir}/${report3Name}` : null,
+        reportsAllExist: report1Exists && report2Exists && report3Exists,
+      };
+    }
+
+    res.json({ success: true, examFolder: resolvedExam, statuses });
+  } catch (error) {
+    handleDesignCraftFsError(res, error, next);
+  }
+});
+
+app.post(['/designcraft-qp/build-paper', '/api/designcraft-qp/build-paper'], auth, adminAuth, async (req, res, next) => {
+  try {
+    if (isCloudReadOnlyFs()) {
+      return res.json({ success: false, skipped: true, reason: 'Local DesignCraft-QP folder is unavailable on Vercel' });
+    }
+    const { examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder, filename, content, teacherDetailsText } = req.body || {};
+    if (!examFolder || !setFolder || !classFolder || !subjectFolder || !filename || typeof content !== 'string') {
+      return res.status(400).json({ error: 'Missing required fields for DesignCraft build' });
+    }
+
+    const { designCraftRoot, targetDir, relDir } = resolveStandardExamTarget({
+      examFolder, examTerm, academicYear, setFolder, classFolder, subjectFolder,
+    });
+    const safeBase = path.basename(String(filename)).replace(/\.(txt|designcraft|pdf)$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim();
+    if (!safeBase) {
+      return res.status(400).json({ error: 'Invalid filename' });
+    }
+
+    const txtDir = path.join(designCraftRoot, 'question txt');
+    if (!fs.existsSync(txtDir)) fs.mkdirSync(txtDir, { recursive: true });
+    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    writeTeacherDetailsTxt(targetDir, teacherDetailsText);
+
+    const txtPath = path.join(txtDir, `${safeBase}.txt`);
+    fs.writeFileSync(txtPath, content, 'utf8');
+
+    const dcPath = path.join(targetDir, `${safeBase}.designcraft`);
+    const pdfPath = path.join(targetDir, `${safeBase}.pdf`);
+    const scriptPath = path.join(designCraftRoot, 'scripts', 'build_qp.py');
+
+    await new Promise((resolve, reject) => {
+      const py = spawn('python', [scriptPath, txtPath, '--out', dcPath, '--pdf', '--no-ui', '--no-merge-prompt'], {
+        cwd: path.join(__dirname, '..'),
+        windowsHide: true,
+      });
+      let stdout = '';
+      let stderr = '';
+      py.stdout.on('data', d => { stdout += d.toString(); });
+      py.stderr.on('data', d => { stderr += d.toString(); });
+      py.on('error', err => reject(err));
+      py.on('close', code => {
+        if (code !== 0) {
+          return reject(new Error(`DesignCraft build exited with code ${code}: ${stderr || stdout}`));
+        }
+        resolve(stdout);
+      });
+    });
+
+    const pdfExists = fs.existsSync(pdfPath);
+    res.json({
+      success: true,
+      dcPath,
+      pdfPath: pdfExists ? pdfPath : null,
+      pdfName: pdfExists ? `${safeBase}.pdf` : null,
+      relPath: pdfExists ? `${relDir}/${safeBase}.pdf` : null,
+    });
+  } catch (error) {
+    handleDesignCraftFsError(res, error, next);
+  }
+});
+
+app.get(['/designcraft-qp/cli-status', '/api/designcraft-qp/cli-status'], auth, adminAuth, (req, res) => {
+  if (isCloudReadOnlyFs()) {
+    return res.json({ available: false, reason: 'Cloud environment (read-only filesystem)' });
+  }
+  const designCraftRoot = path.join(__dirname, '..', 'DesignCraft-QP');
+  const configPath = path.join(designCraftRoot, 'references', 'qp_config.json');
+  let cliPath = 'C:\\Program Files\\ArtCraft\\DesignCraft\\designcraft-cli.exe';
+  try {
+    if (fs.existsSync(configPath)) {
+      const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      if (cfg?.designcraft_cli) cliPath = cfg.designcraft_cli;
+    }
+  } catch {
+    // ignore config parse error
+  }
+  const cliExists = fs.existsSync(cliPath);
+  const scriptExists = fs.existsSync(path.join(designCraftRoot, 'scripts', 'build_qp.py'));
+  res.json({
+    available: cliExists && scriptExists,
+    cliExists,
+    scriptExists,
+    cliPath,
+  });
+});
+
+app.get(['/designcraft-qp/view-pdf', '/api/designcraft-qp/view-pdf'], auth, adminAuth, (req, res) => {
+  if (isCloudReadOnlyFs()) {
+    return res.status(404).json({ error: 'Local DesignCraft-QP folder is unavailable on Vercel' });
+  }
+  const relPath = String(req.query.relPath || '').trim();
+  if (!relPath || relPath.includes('..')) {
+    return res.status(400).json({ error: 'Invalid relPath' });
+  }
+  const designCraftRoot = path.resolve(path.join(__dirname, '..', 'DesignCraft-QP'));
+  const resolved = path.resolve(path.join(designCraftRoot, relPath));
+  if (!resolved.startsWith(designCraftRoot + path.sep) || !resolved.toLowerCase().endsWith('.pdf')) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+  if (!fs.existsSync(resolved)) {
+    return res.status(404).json({ error: 'PDF file not found' });
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${path.basename(resolved)}"`);
+  fs.createReadStream(resolved).pipe(res);
 });
 
 app.post(['/designcraft-qp/save-exam-merged-pdf', '/api/designcraft-qp/save-exam-merged-pdf'], auth, adminAuth, async (req, res, next) => {
@@ -3406,6 +3786,7 @@ if (fs.existsSync(distPath)) {
 // Catch-all Error Handler
 app.use((err, req, res, next) => {
   console.error('Unhandled Server Error:', err);
+  if (res.headersSent) return next(err);
   res.status(500).json({ 
     error: 'Internal Server Error', 
     message: err.message,
@@ -3424,9 +3805,13 @@ app.get(/.*/, (req, res) => {
 module.exports = app;
 
 if (require.main === module) {
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on port ${PORT}`);
   });
+  // Prevent premature TCP RST / ERR_CONNECTION_RESET behind proxies and during bulk PDF exports
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 300000;
   connectDb().then(() => {
     initDb().catch(err => console.error('Initial dictionary cache loading failed:', err.message));
   }).catch(err => console.error('Initial DB connection failed:', err.message));

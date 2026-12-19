@@ -203,7 +203,7 @@ ${pageBox}}
 .qp-header__meta-block--right { text-align: right; }
 
 /* ----------------------------------------------------------------- notes */
-.qp-notes { border: 0.3mm solid #111; border-radius: 2.5mm; padding: 2mm 3.5mm; font-size: 0.95em; font-family: var(--qp-tamil); }
+.qp-notes { border: 0.3mm solid #111; border-radius: 2.5mm; padding: 2mm 3.5mm; font-size: 1em; font-family: var(--qp-tamil); }
 .qp-notes__title { font-weight: 700; margin: 0 0 1mm 0; font-size: 1em; font-family: var(--qp-tamil); }
 .qp-notes__list { list-style: none; margin: 0; padding: 0 0 0 2mm; font-family: var(--qp-tamil); }
 .qp-notes__item { position: relative; padding-left: 5mm; margin-bottom: 0.7mm; text-align: justify; font-family: var(--qp-tamil); }

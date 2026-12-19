@@ -2,6 +2,7 @@ import React from 'react';
 import { Blueprint } from '../types';
 import { formatMark } from '../services/reportUtils';
 import { ReportData } from '../hooks/useReportData';
+import { ReportHeader } from './reports/ReportHeader';
 
 interface Report3Props {
     blueprint: Blueprint;
@@ -101,9 +102,11 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
         padding: '2px 1px',
         textAlign: 'center',
         verticalAlign: 'middle',
-        fontSize: `${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt`,
+        fontSize: '6.5pt',
         whiteSpace: 'normal',
         wordBreak: 'break-word',
+        overflowWrap: 'break-word',
+        lineHeight: 1.05,
         fontFamily: `${settings.fontFamilyEnglish || 'Times New Roman'}, serif`,
     };
 
@@ -111,7 +114,8 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
         padding: '2px 1px',
         textAlign: 'center',
         verticalAlign: 'middle',
-        fontSize: `${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt`,
+        fontSize: '7.5pt',
+        lineHeight: 1.1,
         fontFamily: `${settings.fontFamilyEnglish || 'Times New Roman'}, serif`,
     };
 
@@ -121,39 +125,44 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
         overflowWrap: 'break-word',
         verticalAlign: 'top',
         padding: '3px 4px',
-        fontSize: `${settings.fontSizeTamil || 7}pt`,
-        fontFamily: `${settings.fontFamily || 'TAU-Paalai'}, 'Latha', serif`,
+        fontSize: '12px',
+        fontFamily: '"Anek Tamil", sans-serif',
+        fontOpticalSizing: 'auto',
+        fontStyle: 'normal',
+        fontVariationSettings: '"wdth" 100',
     };
 
     return (
         <div className="report3-container w-full">
-            <div className="report-page bg-white p-[15mm] print:p-0 text-black shadow-lg mx-auto relative landscape" 
-                 style={{ width: '297mm', minHeight: '210mm', boxSizing: 'border-box' }}>
-                
-                <table className="w-full border-collapse border-2 border-black" 
-                       style={{ tableLayout: 'fixed', width: '100%', fontSize: `${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt` }}>
+            <div className="report-page bg-white p-[10mm] print:p-0 text-black shadow-lg mx-auto relative portrait"
+                 style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}>
+                <div style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}>
+                    <ReportHeader blueprint={blueprint} sectionTitle="PART – II : UNIT WISE ANALYSIS" orientation="portrait" />
+                </div>
+                <table className="w-full border-collapse border-2 border-black mt-2"
+                       style={{ tableLayout: 'fixed', width: '100%', fontSize: '8pt', pageBreakBefore: 'avoid', breakBefore: 'avoid' }}>
                     <colgroup>
-                        <col style={{ width: '75px' }} />
-                        <col style={{ width: '150px' }} />
-                        <col style={{ width: '100px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '32px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
-                        <col style={{ width: '36px' }} />
+                        <col style={{ width: '7%' }} />
+                        <col style={{ width: '21%' }} />
+                        <col style={{ width: '16%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '2.9%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
+                        <col style={{ width: '3.375%' }} />
                     </colgroup>
                     <thead>
                         <tr className="bg-transparent">
@@ -161,9 +170,9 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                             <th colSpan={7} className="border border-black p-1 text-[10pt] font-bold">Cognitive Process</th>
                             <th colSpan={3} className="border border-black p-1 text-[10pt] font-bold">Knowledge Level</th>
                             <th colSpan={5} className="border border-black p-1 text-[10pt] font-bold">Item Format</th>
-                            <th rowSpan={2} className="border border-black" style={narrowThStyle}>Answering<br />Time</th>
-                            <th rowSpan={2} className="border border-black" style={narrowThStyle}>Item</th>
-                            <th rowSpan={2} className="border border-black" style={narrowThStyle}>Total<br />Score</th>
+                            <th rowSpan={2} className="border border-black" style={{ ...narrowThStyle, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>Answering Time</th>
+                            <th rowSpan={2} className="border border-black" style={{ ...narrowThStyle, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>Item</th>
+                            <th rowSpan={2} className="border border-black" style={{ ...narrowThStyle, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>Total Score</th>
                         </tr>
                         <tr className="bg-transparent">
                             <th className="border border-black p-1 text-[10pt] font-bold" style={{ whiteSpace: 'normal', overflowWrap: 'break-word' }}>Topic / Unit / Chapter</th>
@@ -206,7 +215,7 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                                         
                                         {subIdx === 0 && (
                                             <>
-                                                <td rowSpan={rowCount} className="border border-black p-1 text-center font-bold tamil-font" style={{ fontSize: `${settings.fontSizeTamil || 7}pt`, verticalAlign: 'middle', textAlign: 'center', wordBreak: 'break-word' }}>
+                                                <td rowSpan={rowCount} className="border border-black p-1 text-center tamil-font" style={{ ...contentCellStyle, verticalAlign: 'middle', textAlign: 'center', padding: '4px 2px' }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%' }}>
                                                         <span style={{ display: 'inline-block', writingMode: 'vertical-rl', transform: 'rotate(180deg)', textAlign: 'center', lineHeight: 1.2 }}>
                                                             {unit.unitNumber}. {unit.unitName}
@@ -355,13 +364,16 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                     font-family: '${settings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
                 }
                 .tamil-font {
-                    font-family: '${settings.fontFamily || 'TAU-Paalai'}', serif !important;
-                    font-size: ${settings.fontSizeTamil || 7}pt !important;
-                    line-height: 1.1 !important;
+                    font-family: "Anek Tamil", sans-serif !important;
+                    font-optical-sizing: auto;
+                    font-style: normal;
+                    font-variation-settings: "wdth" 100;
+                    font-size: 12px !important;
+                    line-height: 1.3 !important;
                 }
                 .english-font {
                     font-family: '${settings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
-                    font-size: ${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt !important;
+                    font-size: 7.5pt !important;
                 }
                 
                 /* Dynamic font size for English elements in Report 3 */
@@ -385,17 +397,29 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                 }
                 
                 /* Ensure specific elements like headers scale too */
-                .report3-container th, 
+                .report3-container th {
+                    font-size: 6.5pt !important;
+                    line-height: 1.05 !important;
+                    padding: 2px 1px !important;
+                    white-space: normal !important;
+                    overflow-wrap: break-word !important;
+                    word-break: break-word !important;
+                }
                 .report3-container td {
-                    font-size: ${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt;
+                    font-size: 7.5pt;
                 }
                 .report3-container td.tamil-font {
-                    font-size: ${settings.fontSizeTamil || 7}pt !important;
+                    font-family: "Anek Tamil", sans-serif !important;
+                    font-optical-sizing: auto;
+                    font-style: normal;
+                    font-variation-settings: "wdth" 100;
+                    font-size: 12px !important;
+                    line-height: 1.3 !important;
                 }
 
                 @media print {
                     @page {
-                        size: A4 landscape;
+                        size: A4 portrait;
                     }
                     .report-page {
                         box-shadow: none !important;
@@ -417,9 +441,12 @@ export const Report3: React.FC<Report3Props> = ({ blueprint, data }) => {
                         page-break-inside: auto !important;
                     }
                     .tamil-font {
-                        font-family: '${settings.fontFamily || 'TAU-Paalai'}', serif !important;
-                        font-size: ${settings.fontSizeTamil || 7}pt !important;
-                        line-height: 1.1 !important;
+                        font-family: "Anek Tamil", sans-serif !important;
+                        font-optical-sizing: auto;
+                        font-style: normal;
+                        font-variation-settings: "wdth" 100;
+                        font-size: 12px !important;
+                        line-height: 1.3 !important;
                     }
                 }
             ` }} />

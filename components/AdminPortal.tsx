@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Swal from 'sweetalert2';
 import {
-    LayoutDashboard, BookOpen, Settings, FileType, List, Users, Menu, X, LogOut, FileText, ChevronLeft, ChevronRight, Save, Download, ClipboardList, RefreshCw, CheckCircle, Sliders, Book, CalendarDays
+    LayoutDashboard, BookOpen, Settings, FileType, List, Users, Menu, X, LogOut, FileText, ChevronLeft, ChevronRight, Save, Download, ClipboardList, RefreshCw, CheckCircle, Sliders, Book, CalendarDays, Bot
 } from 'lucide-react';
 
 import { User, Blueprint, ClassLevel, SubjectType, ExamTerm, BlueprintItem, Curriculum, QuestionPaperType, Discourse, KnowledgeLevel } from '../types';
@@ -21,6 +21,7 @@ import AdminDictionaryManager from './AdminDictionaryManager';
 import { AdminGrammarRulesManager } from './AdminGrammarRulesManager';
 import AdminManageExams from './AdminManageExams';
 import TextbookViewer from './TextbookViewer';
+import AdminAutomationManager from './AdminAutomationManager';
 import { getCurriculum, getQuestionPaperTypes, saveBlueprint, getDB, initDB, filterCurriculumByTerm, getDiscourses, getBlueprintById, generateBlueprintTemplate, getUsers } from '../services/db';
 import UniversalBlueprintView from './UniversalBlueprintView';
 import { useExport } from '@/hooks/useExport';
@@ -32,7 +33,7 @@ const GraduationCap = ({ size, className }: { size: number, className?: string }
 
 const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) => {
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'curriculum' | 'config' | 'papertype' | 'users' | 'discourses' | 'blueprints' | 'consolidated' | 'assignment' | 'teacher_details' | 'settings' | 'dictionary' | 'grammar_rules' | 'manage_exams' | 'textbook'>(() => {
+    const [activeTab, setActiveTab] = useState<'dashboard' | 'curriculum' | 'config' | 'papertype' | 'users' | 'discourses' | 'blueprints' | 'consolidated' | 'assignment' | 'teacher_details' | 'settings' | 'dictionary' | 'grammar_rules' | 'manage_exams' | 'textbook' | 'automation'>(() => {
         const saved = localStorage.getItem('admin_active_tab');
         // Migrate old 'reports' tab to dashboard
         if (saved === 'reports') return 'dashboard';
@@ -361,6 +362,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
             case 'grammar_rules': return <AdminGrammarRulesManager onBack={() => setActiveTab('dashboard')} />;
             case 'manage_exams': return <AdminManageExams />;
             case 'textbook': return <TextbookViewer />;
+            case 'automation': return <AdminAutomationManager />;
         }
     };
 
@@ -369,6 +371,7 @@ const AdminPortal = ({ user, onLogout }: { user: User, onLogout: () => void }) =
         { id: 'manage_exams', label: 'Manage Exams', icon: CalendarDays },
         { id: 'blueprints', label: 'Blue Print Config', icon: FileText },
         ...(user.role === 'WEBMASTER' ? [{ id: 'consolidated', label: 'Consolidated QP', icon: ClipboardList }] : []),
+        ...(user.role === 'WEBMASTER' ? [{ id: 'automation', label: 'Automation', icon: Bot }] : []),
         { id: 'curriculum', label: 'Curriculum', icon: BookOpen },
         { id: 'textbook', label: 'Textbook', icon: BookOpen },
         { id: 'config', label: 'Weightage Config', icon: Sliders },

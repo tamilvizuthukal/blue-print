@@ -58,20 +58,24 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
         if (qNo.includes('(அ)')) {
             const num = qNo.replace('(அ)', '');
             return (
-                <div style={{ lineHeight: '1.1' }}>
+                <div style={{ lineHeight: '1.05' }}>
                     {num}
                     <br />
-                    (அ)
+                    <span style={{ fontFamily: '"Anek Tamil", sans-serif', fontOpticalSizing: 'auto', fontStyle: 'normal', fontVariationSettings: '"wdth" 100', fontSize: '9px', fontWeight: 500 }}>
+                        (அ)
+                    </span>
                 </div>
             );
         }
         if (qNo.includes('(ஆ)')) {
             const num = qNo.replace('(ஆ)', '');
             return (
-                <div style={{ lineHeight: '1.1' }}>
+                <div style={{ lineHeight: '1.05' }}>
                     {num}
                     <br />
-                    (ஆ)
+                    <span style={{ fontFamily: '"Anek Tamil", sans-serif', fontOpticalSizing: 'auto', fontStyle: 'normal', fontVariationSettings: '"wdth" 100', fontSize: '9px', fontWeight: 500 }}>
+                        (ஆ)
+                    </span>
                 </div>
             );
         }
@@ -157,37 +161,38 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
         return groups;
     }, [itemRows]);
 
-    // Fixed percentages add to 100% on the landscape page's printable width.
-    // The compact rubric columns retain enough room for values such as 3(12).
+    // Compact percentages summing to 100% for A4 Portrait (210mm)
     const textColWidths = {
-        qNo: '3%',
-        lo: '22%',
-        unit: '16%',
-        subTopic: '16%',
-        kl: '4%',
-        format: '4%',
-        score: '5%',
+        qNo: '4.5%',
+        lo: '24%',
+        unit: '13.5%',
+        subTopic: '13.5%',
+        kl: '3.5%',
+        format: '4.5%',
+        score: '5.5%',
         time: '6%'
     };
 
     const cellStyle = "border border-black p-0.5 text-center english-font";
     const headerStyle = "border border-black p-0.5 text-center font-bold bg-transparent";
     
-    // Fit-to-content style for columns 5 to end
-    const compactDataCellStyle: React.CSSProperties = { 
+    // Compact style for numeric/format columns in Portrait
+    const compactDataCellStyle: React.CSSProperties = {
         width: textColWidths.kl,
-        paddingLeft: '3px', 
-        paddingRight: '3px', 
-        whiteSpace: 'nowrap', 
-        textAlign: 'center' 
+        paddingLeft: '1px',
+        paddingRight: '1px',
+        whiteSpace: 'nowrap',
+        textAlign: 'center',
+        fontSize: '7.5pt',
+        lineHeight: 1.1
     };
 
     return (
         <div className="report2-container w-full">
-            <div className="report-page bg-white p-[15mm] print:p-0 text-black shadow-lg mx-auto relative landscape"
-                 style={{ width: '297mm', boxSizing: 'border-box' }}>
+            <div className="report-page bg-white p-[12mm] print:p-0 text-black shadow-lg mx-auto relative portrait"
+                 style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}>
                 <div style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}>
-                    <ReportHeader blueprint={blueprint} sectionTitle="PART – II : ITEM-WISE ANALYSIS" orientation="landscape" />
+                    <ReportHeader blueprint={blueprint} sectionTitle="PART – II : ITEM-WISE ANALYSIS" orientation="portrait" />
                 </div>
                 <table className="w-full border-collapse border-2 border-black leading-tight mt-2" 
                        style={{ tableLayout: 'fixed', width: '100%', pageBreakBefore: 'avoid', breakBefore: 'avoid' }}>
@@ -332,13 +337,16 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                     font-family: '${settings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
                 }
                 .tamil-font {
-                    font-family: '${settings.fontFamily || 'TAU-Paalai'}', serif !important;
-                    font-size: ${settings.fontSizeTamil || 7}pt !important;
-                    line-height: 1.1 !important;
+                    font-family: "Anek Tamil", sans-serif !important;
+                    font-optical-sizing: auto;
+                    font-style: normal;
+                    font-variation-settings: "wdth" 100;
+                    font-size: 12px !important;
+                    line-height: 1.3 !important;
                 }
                 .english-font {
                     font-family: '${settings.fontFamilyEnglish || 'Times New Roman'}', serif !important;
-                    font-size: ${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt !important;
+                    font-size: 8pt !important;
                 }
                 
                 /* Dynamic font size for English elements in Report 2 */
@@ -362,15 +370,30 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                 }
                 
                 /* Ensure specific elements like headers scale too */
-                .report2-container th, 
+                .report2-container th {
+                    font-size: 7.5pt !important;
+                    line-height: 1.1 !important;
+                    padding: 2px 1px !important;
+                    white-space: normal !important;
+                    overflow-wrap: break-word !important;
+                    word-break: break-word !important;
+                }
                 .report2-container td {
-                    font-size: ${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt;
+                    font-size: 8pt;
                 }
                 .report2-container td.tamil-font {
-                    font-size: ${settings.fontSizeTamil || 7}pt !important;
+                    font-family: "Anek Tamil", sans-serif !important;
+                    font-optical-sizing: auto;
+                    font-style: normal;
+                    font-variation-settings: "wdth" 100;
+                    font-size: 12px !important;
+                    line-height: 1.3 !important;
                 }
 
                 @media print {
+                    @page {
+                        size: A4 portrait;
+                    }
                     .report-page {
                         box-shadow: none !important;
                         margin: 0 !important;
@@ -392,9 +415,12 @@ export const Report2: React.FC<Report2Props> = ({ blueprint, data }) => {
                         page-break-inside: auto !important;
                     }
                     .tamil-font {
-                        font-family: '${settings.fontFamily || 'TAU-Paalai'}', serif !important;
-                        font-size: ${settings.fontSizeTamil || 7}pt !important;
-                        line-height: 1.1 !important;
+                        font-family: "Anek Tamil", sans-serif !important;
+                        font-optical-sizing: auto;
+                        font-style: normal;
+                        font-variation-settings: "wdth" 100;
+                        font-size: 12px !important;
+                        line-height: 1.3 !important;
                     }
                 }
             ` }} />

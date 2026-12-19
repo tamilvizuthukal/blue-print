@@ -162,9 +162,34 @@ test('வல்லினம் மிகும்: 2ம் & 4ம் வேற�
   assertMigum('புத்தகத்தை படி', 'புத்தகத்தைப்', 'case_2_migum');
   assertMigum('பழத்தை சாப்பிடு', 'பழத்தைச்', 'case_2_migum');
   assertMigum('கதையை கேள்', 'கதையைக்', 'case_2_migum');
+  assertMigum('மண்ணுயிரை காப்போம்', 'மண்ணுயிரைக்', 'case_2_migum');
+  assertMigum('உயிரை காப்போம்', 'உயிரைக்', 'case_2_migum');
   assertMigum('அவனுக்கு கொடு', 'அவனுக்குக்', 'case_4_migum');
   assertMigum('பள்ளிக்கு செல்', 'பள்ளிக்குச்', 'case_4_migum');
   assertMigum('தம்பிக்கு தா', 'தம்பிக்குத்', 'case_4_migum');
+});
+
+test('மண்ணுயிரைக் காப்போம்: ஐ-விரி ஒற்று விதி & விளக்கம்', () => {
+  const clean = checkFirstWord('மண்ணுயிரை காப்போம்');
+  assert.equal(clean.ruleId, 'case_2_migum');
+  assert.ok(
+    clean.detailedReasons![0].explanation.includes('மண்ணுயிர் + ஐ = மண்ணுயிரை'),
+    `Expected word-split explanation, got: ${clean.detailedReasons![0].explanation}`
+  );
+  assert.ok(clean.detailedReasons![0].explanation.includes('க்'));
+
+  const fixed = runTamilGrammarCheck('மண்ணுயிரைக் காப்போம்');
+  assert.equal(fixed[0].status, 'correct');
+  assert.equal(fixed[0].sandhiDecision, 'migum');
+  assert.equal(fixed[0].ruleId, 'case_2_migum');
+  assert.ok(
+    fixed.every(r => r.status === 'correct'),
+    `Whole phrase should be correct, got: ${JSON.stringify(fixed.map(r => ({ word: r.original, status: r.status, ruleId: r.ruleId })))}`
+  );
+
+  // Bare nominative nouns ending in 'ரை' must NOT be misread as 2nd case.
+  assert.equal(checkFirstWord('சித்திரை திருவிழா').suggestion, 'சித்திரைத்');
+  assert.equal(checkFirstWord('சாரை பாம்பு').suggestion, 'சாரைப்');
 });
 
 test('வல்லினம் மிகும்: வன்தொடர்க் குற்றியலுகரம் & எண்ணுப்பெயர்', () => {

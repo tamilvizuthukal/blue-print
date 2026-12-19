@@ -36,6 +36,7 @@ const userSchema = new mongoose.Schema({
   lastActive: Date,
   bpMatrixGuideDismissed: { type: Boolean, default: false }
 }, schemaOptions);
+userSchema.index({ role: 1, status: 1 });
 
 const curriculumSchema = new mongoose.Schema({
   classLevel: { type: mongoose.Schema.Types.Mixed, required: true },
@@ -48,6 +49,7 @@ const curriculumSchema = new mongoose.Schema({
     learningOutcomes: String
   }]
 }, schemaOptions);
+curriculumSchema.index({ classLevel: 1, subject: 1 });
 
 const examConfigSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
@@ -87,6 +89,9 @@ const blueprintSchema = new mongoose.Schema({
   perReportSettings: mongoose.Schema.Types.Mixed,
   questionPaperLayout: mongoose.Schema.Types.Mixed
 }, schemaOptions);
+blueprintSchema.index({ ownerId: 1, academicYear: 1, examTerm: 1 });
+blueprintSchema.index({ examTerm: 1, academicYear: 1 });
+blueprintSchema.index({ sharedWith: 1 });
 
 const paperTypeSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
@@ -106,6 +111,7 @@ const discourseSchema = new mongoose.Schema({
   rubrics: Array,
   aiPrompt: String
 }, schemaOptions);
+discourseSchema.index({ subject: 1, marks: 1 });
 
 const systemSettingsSchema = new mongoose.Schema({
   cognitiveProcesses: Array,
@@ -121,6 +127,8 @@ const sharedBlueprintSchema = new mongoose.Schema({
   sharedAt: String,
   canEdit: Boolean
 }, schemaOptions);
+sharedBlueprintSchema.index({ sharedWithUserId: 1, blueprintId: 1 });
+sharedBlueprintSchema.index({ blueprintId: 1, sharedWithUserId: 1 });
 
 const grammarRuleSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
@@ -184,6 +192,8 @@ const managedExamSchema = new mongoose.Schema({
   examTerm: { type: String, required: true, trim: true },
   isActive: { type: Boolean, default: true }
 }, schemaOptions);
+managedExamSchema.index({ academicYear: -1, createdAt: -1 });
+managedExamSchema.index({ examTerm: 1, academicYear: 1 });
 
 module.exports = {
   User: mongoose.models.User || mongoose.model('User', userSchema),

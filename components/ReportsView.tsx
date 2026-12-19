@@ -164,7 +164,7 @@ export const ReportsView = ({
             if (stored) localSettings = JSON.parse(stored);
         } catch (e) { }
 
-        const defaultOrient = (tab === 'report2' || tab === 'report3') ? 'l' : 'p';
+        const defaultOrient = 'p';
         const globalOrient = blueprint.reportSettings?.orientation;
         const perReportOrient = localSettings.orientation || blueprint.perReportSettings?.[tab]?.orientation;
         const perReport = blueprint.perReportSettings?.[tab];
@@ -179,7 +179,7 @@ export const ReportsView = ({
     };
 
     const settings = getSettingsForTab(activeTab);
-    const isLandscapeA4 = activeTab === 'report2' || activeTab === 'report3';
+    const isLandscapeA4 = false;
     const a4PreviewWidth = isLandscapeA4 ? 1122.52 : 793.7; // A4 @96dpi
     const a4PreviewHeight = isLandscapeA4 ? 793.7 : 1122.52;
     const a4FitScale = previewViewportWidth > 0 ? Math.min(1, (previewViewportWidth - 16) / a4PreviewWidth) : 1;

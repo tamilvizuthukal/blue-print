@@ -77,15 +77,15 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                                         {suIdx === 0 && (
                                             <>
                                                 <td className="border border-black p-1 text-center font-english text-[10pt]" rowSpan={row.subunits.length}>{idx + 1}</td>
-                                                <td className="text-[10.5pt] border border-black p-1 text-left tamil-font leading-tight" rowSpan={row.subunits.length}>
+                                                <td className="border border-black p-1 text-left anek-tamil-cell leading-tight whitespace-pre-line" rowSpan={row.subunits.length}>
                                                     {row.learningObjective}
                                                 </td>
-                                                <td className="text-[10.5pt] border border-black p-1 text-left font-bold tamil-font leading-tight" rowSpan={row.subunits.length}>
+                                                <td className="border border-black p-1 text-left anek-tamil-cell leading-tight" rowSpan={row.subunits.length}>
                                                     {row.unitNumber}. {row.unit}
                                                 </td>
                                             </>
                                         )}
-                                        <td className="border border-black p-1 text-left italic tamil-font leading-tight text-[10.5pt]">
+                                        <td className="border border-black p-1 text-left italic anek-tamil-cell leading-tight">
                                             {su.name}
                                         </td>
                                         <td className="border border-black p-1 text-center font-bold font-english text-[10pt]">
@@ -386,12 +386,30 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                 }
                 
                 /* Ensure specific elements like headers scale too */
-                .report1-container th, 
+                .report1-container th {
+                    font-size: 8.5pt !important;
+                    line-height: 1.15 !important;
+                    padding: 3px 2px !important;
+                    white-space: normal !important;
+                    overflow-wrap: break-word !important;
+                    word-break: break-word !important;
+                }
                 .report1-container td {
-                    font-size: ${settings.fontSizeEnglish || settings.fontSizeBody || 10}pt;
+                    font-size: 8.5pt;
+                }
+                .report1-container .font-english {
+                    font-size: 8.5pt !important;
                 }
                 .report1-container td.tamil-font {
                     font-size: ${settings.fontSizeTamil || 10.5}pt !important;
+                }
+                .report1-container .anek-tamil-cell {
+                    font-family: "Anek Tamil", sans-serif !important;
+                    font-optical-sizing: auto;
+                    font-style: normal;
+                    font-variation-settings: "wdth" 100;
+                    font-size: 12px !important;
+                    line-height: 1.35 !important;
                 }
 
                 @media print {
@@ -420,6 +438,14 @@ export const Report1: React.FC<Report1Props> = ({ blueprint, data }) => {
                         font-family: '${settings.fontFamily || 'TAU-Paalai'}', serif !important;
                         font-size: ${settings.fontSizeTamil || 7}pt !important;
                         line-height: 1.1 !important;
+                    }
+                    .report1-container .anek-tamil-cell {
+                        font-family: "Anek Tamil", sans-serif !important;
+                        font-optical-sizing: auto;
+                        font-style: normal;
+                        font-variation-settings: "wdth" 100;
+                        font-size: 12px !important;
+                        line-height: 1.35 !important;
                     }
                     /* Intelligent compression for Report 1 to prevent 2-line spillover to page 3 */
                     table th, table td {

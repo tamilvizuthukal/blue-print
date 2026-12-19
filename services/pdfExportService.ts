@@ -4,6 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 import Swal from 'sweetalert2';
 import { exportPDF, saveMergedPDF, getFilteredCurriculum, getUsers } from './db';
 import { Blueprint, Curriculum, User } from '../types';
+import { formatStandardClassFolder, formatStandardSetFolder, formatStandardSubjectFolder, sanitizeFolderSegment, buildTeacherDetailsText } from '../utils/folderFormat';
 
 /**
  * Configuration option for bulk export mode.
@@ -77,15 +78,11 @@ const compareZipOrder = (a: Blueprint, b: Blueprint): number => {
  * Builds the ZIP folder path for a blueprint's reports: Set/Class/Subject(/Teacher).
  */
 const buildZipFolder = (bp: Blueprint, teacherName: string, includeTeacher: boolean): string => {
-    const setLabel = (bp.setId || 'A').trim();
-    let cleanSet = setLabel;
-    if (/^set\s+/i.test(cleanSet)) {
-        cleanSet = `Set ${cleanSet.slice(4).trim()}`;
-    } else if (!/^set/i.test(cleanSet)) {
-        cleanSet = `Set ${cleanSet}`;
-    }
-    const parts = [sanitize(cleanSet), `Class-${bp.classLevel}`, sanitize(bp.subject)];
-    if (includeTeacher) parts.push(sanitize(teacherName));
+    const cleanSet = formatStandardSetFolder(bp);
+    const cleanClass = formatStandardClassFolder(bp.classLevel);
+    const cleanSubject = formatStandardSubjectFolder(bp.subject, bp.classLevel);
+    const parts = [cleanSet, cleanClass, cleanSubject];
+    if (includeTeacher) parts.push(sanitizeFolderSegment(teacherName));
     return parts.join('/');
 };
 
@@ -675,6 +672,12 @@ export const runBulkExamExport = async (
         const baseFolder = buildZipFolder(bp, teacherName, false);
         const includeTeacher = folderCounts[baseFolder] > 1;
         const fileFolder = includeTeacher ? buildZipFolder(bp, teacherName, true) : baseFolder;
+
+        const teacherDetailsText = buildTeacherDetailsText(bp, teacher);
+        filesToZip.push({
+            path: `${fileFolder}/Teacher_Details.txt`,
+            blob: new Blob([teacherDetailsText], { type: 'text/plain;charset=utf-8' })
+        });
 
         const cur = allCurriculums.find(c => c.classLevel === bp.classLevel && c.subject === bp.subject);
 

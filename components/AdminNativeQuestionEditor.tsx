@@ -1140,6 +1140,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
     const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
     const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
     const enableField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+    const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
     const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
     const oldQuestionText = optionB ? item.questionTextB : item.questionText;
     const oldAnswerPrompt = optionB ? item.answerPromptB : item.answerPrompt;
@@ -1149,7 +1150,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         ? 'சரியான கூற்று'
         : (!oldAnswerPrompt || oldAnswerPrompt === oldQuestionText ? mc.prompt : oldAnswerPrompt);
     const singleAnswerHtml = correctOptions.length > 0
-      ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;"><div style="flex-grow:1;text-align:left;min-width:0;">${htmlEscape(answer)}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;padding-right:4px;white-space:nowrap;">1</div></div>`
+      ? `<div class="answer-block-with-marks" style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;"><div style="flex-grow:1;text-align:left;min-width:0;">${htmlEscape(answer)}</div><div class="english-font rubric-mark" style="font-weight:bold;flex-shrink:0;text-align:right;min-width:32px;padding-right:4px;white-space:nowrap;">${formatSplitMark(itemTotalMarks, 1)}</div></div>`
       : '';
     const finalAnswerHtml = type === 'single' ? singleAnswerHtml : answer;
     const patch: Partial<BlueprintItem> = {
@@ -1158,6 +1159,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       [answerField]: finalAnswerHtml,
       [answerPromptField]: nextAnswerPrompt,
       [enableField]: true,
+      [enableWriteField]: true,
       [modeField]: type === 'single' ? 'multiple_choice' : 'choose_statements',
       [answerModeField]: type === 'multi' ? 'list' : 'paragraph',
       [answerBlocksField]: resolvedAnswerBlocks

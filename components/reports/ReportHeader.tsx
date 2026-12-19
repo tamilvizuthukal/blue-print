@@ -100,8 +100,8 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
       </div>
       <div style={{ borderTop: '1px solid #000000', margin: '8px 0' }} /> */}
 
-      {/* General Information Grid - Report 1 uses the requested three-row layout. */}
-      {isReport2 ? <div style={{
+      {/* General Information Grid - Report 2 & 3 share the same header grid; Report 1 uses the compact three-row layout. */}
+      {(isReport2 || isReport3) ? <div style={{
         display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '30px', rowGap: '6px',
         fontSize: '11pt', margin: '10px 0', fontFamily: "'Times New Roman', Times, serif"
       }}>

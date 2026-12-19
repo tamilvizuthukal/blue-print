@@ -18,7 +18,9 @@
   overflow: hidden;
   background: var(--tm-bg);
   color: var(--tm-text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+  font-family: "Anek Tamil", -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+  font-optical-sizing: auto;
+  font-variation-settings: "wdth" 100;
   -webkit-font-smoothing: antialiased;
 }
 .tm-mobile-root * { box-sizing: border-box; }
@@ -357,6 +359,24 @@
 .tm-mobile-root select { cursor: pointer; }
 .tm-mobile-root button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .tm-mobile-root textarea { overflow-y: hidden; resize: none; }
+/* Preserve existing font for question and answer inputs (exclude Anek Tamil) */
+.tm-question-card textarea,
+.tm-question-card input:not([type="checkbox"]):not([type="radio"]),
+.tm-question-card [contenteditable="true"],
+.tm-answer-card textarea,
+.tm-answer-card input:not([type="checkbox"]):not([type="radio"]),
+.tm-answer-card [contenteditable="true"],
+.tm-rich-editor [contenteditable="true"],
+.tm-mcq-editor textarea,
+.tm-mcq-editor input:not([type="checkbox"]):not([type="radio"]),
+.tm-match-editor textarea,
+.tm-match-editor input,
+.tm-answer-table-editor textarea,
+.tm-answer-table-editor input:not([type="checkbox"]):not([type="radio"]),
+.tm-plain-list-input {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+  font-variation-settings: normal;
+}
 .tm-form-grid input:focus, .tm-form-grid select:focus, .tm-field-label input:focus, .tm-field-label select:focus, .tm-field-label textarea:focus, .tm-match-row textarea:focus, .tm-option-row textarea:focus, .tm-mapping-row select:focus, .tm-answer-table-editor textarea:focus { border-color: #96a8ff; box-shadow: 0 0 0 3px #506bf018; background: white; }
 .tm-field-label textarea { min-height: 56px; }
 .tm-cognitive-field { margin-top: 16px; }
