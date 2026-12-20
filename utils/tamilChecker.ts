@@ -1375,11 +1375,11 @@ function inferSubjectGnp(m: MorphAnalysis): GenderNumberPerson | null {
   if (w === 'அவை' || w === 'இவை' || w === 'எவை') return 'neuter_pl';
 
   if (HONORIFIC_PL_WORDS.has(w) || w.endsWith('ர்கள்') || w.endsWith('மார்கள்')) return 'honorific_pl';
+  if (w.endsWith('கள்')) return 'neuter_pl';
   if (INANIMATE_N_ENDINGS.has(w)) return 'neuter_sg';
   if (MALE_WORDS.has(w) || (w.endsWith('ன்') && m.pos === 'noun')) return 'male';
   if (FEMALE_WORDS.has(w) || (w.endsWith('ள்') && m.pos === 'noun')) return 'female';
   if (w.endsWith('ர்') && m.pos === 'noun') return 'honorific_sg';
-  if (w.endsWith('கள்')) return 'neuter_pl';
   if (m.isSubjectCandidate) return 'neuter_sg';
 
   return null;

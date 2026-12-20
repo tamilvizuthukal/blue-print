@@ -56,6 +56,7 @@ test('Phase 10 Positive, Negative, and Boundary Grammar Cases (JS Engine)', () =
     { id: 'P10-NEG-10', input: 'குழந்தைகள் மகிழ்ச்சியாக விளையாடினார்கள்.', shouldFlag: false, type: 'negative' },
     { id: 'P10-NEG-11', input: 'டாக்டர் அப்துல் கலாம் உரையாற்றினார்.', shouldFlag: false, type: 'negative' },
     { id: 'P10-NEG-12', input: 'இரவு பகல் பாராமல் உழைத்தான்.', shouldFlag: false, type: 'negative' },
+    { id: 'P10-NEG-13', input: 'பல்வேறு நீர்நிலைகள் குறித்துத் தமிழ் இலக்கியங்கள் குறிப்பிடுகின்றன.', shouldFlag: false, type: 'negative' },
 
     // Boundary cases (punctuation, quotes, initials, honorifics, compound boundaries)
     { id: 'P10-BND-01', input: 'அந்த, பையன் வந்தான்.', shouldFlag: false, type: 'boundary' },
