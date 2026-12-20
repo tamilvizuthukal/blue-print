@@ -113,7 +113,7 @@ export function isItemComplete(item: BlueprintItem, discourses?: Discourse[], su
     const questionContent = optionB ? item.questionContentB : item.questionContent;
     if (!isNonEmpty(text)) return false;
 
-    if (isSR1(format)) {
+    if (isSR1(format) && mode !== 'paragraph') {
       const mc = getMC(item, optionB);
       const isMulti = mode === 'choose_statements' || mc.selectionMode === 'multiple';
       if (isMulti) {
@@ -184,6 +184,19 @@ export function isItemComplete(item: BlueprintItem, discourses?: Discourse[], su
       ? (isNonEmpty(answer) || hasBlockAnswer)
       : (isNonEmpty(answer) || hasBlockAnswer || !!discourseId);
     const titleOk = marks < 2 || !!discourseId || isNonEmpty(prompt);
+    if (isSR1(format) && mode === 'paragraph') {
+      const aMode = (optionB ? item.mobileAnswerModeB : item.mobileAnswerMode) || 'paragraph';
+      const matchingBlocks = (answerBlocks || []).filter((b: any) => b?.type === aMode);
+      const hasMarkFilled =
+        aMode === 'paragraph'
+          ? matchingBlocks.some((b: any) => isNonEmpty(String(b?.marksInput ?? '')) || isNonEmpty(String(b?.marks ?? '')))
+          : aMode === 'list' || aMode === 'split_list'
+            ? matchingBlocks.some((b: any) => Array.isArray(b?.items) && b.items.some((entry: any) => isNonEmpty(String(entry?.marks ?? ''))))
+            : aMode === 'table'
+              ? matchingBlocks.some((b: any) => Array.isArray(b?.rowMarks) && b.rowMarks.some((m: any) => isNonEmpty(String(m ?? ''))))
+              : false;
+      return answerEntered && titleOk && hasMarkFilled;
+    }
     return answerEntered && titleOk;
   };
 

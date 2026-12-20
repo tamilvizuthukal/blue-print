@@ -285,12 +285,6 @@ body {
   line-height: 1.3;
 }
 
-::highlight(qp-text-error) {
-  background-color: #fee2e2;
-  color: #991b1b;
-  text-decoration: wavy underline #dc2626;
-}
-
 @media (max-width: 1023px) {
   .admin-native-shell select,
   .admin-native-shell input[type="text"],

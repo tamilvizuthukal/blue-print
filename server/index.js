@@ -1022,7 +1022,10 @@ const {
   getCustomSandhiRules,
   addCustomSandhiRule,
   updateCustomSandhiRule,
-  deleteCustomSandhiRule
+  deleteCustomSandhiRule,
+  saveSkippedGrammarWordAndCreateRule,
+  getSkippedGrammarTempWords,
+  processPendingSkippedGrammarWords
 } = require('./dictionary');
 
 
@@ -1084,7 +1087,7 @@ app.put(['/dictionary', '/api/dictionary'], auth, adminAuth, async (req, res, ne
   }
 });
 
-app.delete(['/dictionary', '/api/dictionary'], auth, adminAuth, async (req, res, next) => {
+app.delete(['/dictionary', '/api/dictionary'], async (req, res, next) => {
   try {
     const { word } = req.body;
     const targetWord = word || req.query.word;
@@ -1218,6 +1221,76 @@ app.delete(['/custom-sandhi-rules/:id', '/api/custom-sandhi-rules/:id'], auth, a
     res.json(result);
   } catch (error) {
     next(error);
+  }
+});
+
+// Skipped Grammar Words -> Temporary File -> Accurate Rule -> Removal
+app.post(['/grammar/skip-word', '/api/grammar/skip-word'], async (req, res, next) => {
+  try {
+    const result = await saveSkippedGrammarWordAndCreateRule(req.body || {});
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+app.get(['/grammar/skipped-words', '/api/grammar/skipped-words'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const items = getSkippedGrammarTempWords();
+    res.json({ success: true, count: items.length, items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(['/grammar/process-skipped', '/api/grammar/process-skipped'], auth, adminAuth, async (req, res, next) => {
+  try {
+    const result = await processPendingSkippedGrammarWords();
+    res.json({ success: true, ...result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Grammar Dataset & Self-Improving Benchmark Routes
+app.get(['/grammar/dataset', '/api/grammar/dataset'], async (req, res, next) => {
+  try {
+    const dataDir = path.join(__dirname, 'data');
+    const readJson = (filePath, fallback) => {
+      if (!fs.existsSync(filePath)) return fallback;
+      try {
+        return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      } catch {
+        return fallback;
+      }
+    };
+    const dataset = readJson(path.join(dataDir, 'tamil_grammar_dataset.json'), null);
+    const autoLearnedRules = readJson(path.join(dataDir, 'auto_learned_sandhi_rules.json'), []);
+    const lastSelfTestReport = readJson(path.join(dataDir, 'self_test_report.json'), null);
+    res.json({
+      success: true,
+      datasetAvailable: Boolean(dataset),
+      dataset,
+      autoLearnedCount: Array.isArray(autoLearnedRules) ? autoLearnedRules.length : 0,
+      autoLearnedRules,
+      lastSelfTestReport,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(['/grammar/self-test', '/api/grammar/self-test'], async (req, res, next) => {
+  try {
+    const { pathToFileURL } = require('url');
+    const scriptPath = path.join(__dirname, '..', 'scripts', 'self_improve_grammar.mjs');
+    const { runGrammarSelfTest } = await import(pathToFileURL(scriptPath).href);
+    const sampleVerses = Number(req.body?.sampleVerses || req.query?.sampleVerses || 1000);
+    const autoLearn = req.body?.autoLearn !== undefined ? Boolean(req.body.autoLearn) : true;
+    const report = await runGrammarSelfTest({ sampleVerses, autoLearn });
+    res.json({ success: true, report });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
@@ -1490,7 +1563,9 @@ const seedGrammarRules = async () => {
       { id: 'rule_40', category: 'general', ruleCode: 'general_error_1', ruleName: 'அவன் வந்தார்கள்', description: 'ஆண்பால் எழுவாய்க்குப் பின் பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 49 },
       { id: 'rule_41', category: 'general', ruleCode: 'general_error_2', ruleName: 'அவர்கள் வந்தான்', description: 'பலர்பால் எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 50 },
       { id: 'rule_42', category: 'general', ruleCode: 'general_error_3', ruleName: 'அது சென்றார்கள்', description: 'அஃறிணை ஒருமை எழுவாய்க்குப் பின் உயர்திணை பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 51 },
-      { id: 'rule_43', category: 'general', ruleCode: 'general_error_4', ruleName: 'மாணவர்கள் வந்தான்', description: 'உயர்திணை பன்மை எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 52 }
+      { id: 'rule_43', category: 'general', ruleCode: 'general_error_4', ruleName: 'மாணவர்கள் வந்தான்', description: 'உயர்திணை பன்மை எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 52 },
+      { id: 'rule_52', category: 'general', ruleCode: 'marabu_vazhuu', ruleName: 'மரபுப் பிழை & வழூஉச்சொல் திருத்தம்', description: 'வழூஉச்சொற்கள் மற்றும் மரபுப் பிழைகளைத் திருத்துதல். எ.கா: சுவற்றில் → சுவரில், முயர்ச்சி → முயற்சி, பதட்டம் → பதற்றம், அருகாமையில் → அருகில்.', isEnabled: true, priority: 53 },
+      { id: 'rule_53', category: 'general', ruleCode: 'literary_author_skip', ruleName: 'கவிதை, கதை, நூல் & ஆசிரியர் பெயர்கள் — ஒற்றுப்பிழை தவிர்ப்பு', description: 'கவிதை, கதை, நூல் தலைப்புகள் மற்றும் ஆசிரியர் பெயர்கள் வரும் இடங்களில் வல்லின ஒற்றுப்பிழை சரிபார்ப்பைத் தவிர்த்தல்.', isEnabled: true, priority: 54 }
     ];
 
     const ops = initialRules.map(rule => ({

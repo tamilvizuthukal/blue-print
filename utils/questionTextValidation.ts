@@ -455,6 +455,13 @@ export const syncQuestionEditorCssHighlights = (
   const HighlightCtor = (globalThis as any)?.Highlight;
   if (!cssHighlights || !HighlightCtor) return;
 
+  if (typeof document !== 'undefined' && highlightName === 'qp-text-error' && !document.getElementById('qp-text-error-highlight-style')) {
+    const styleEl = document.createElement('style');
+    styleEl.id = 'qp-text-error-highlight-style';
+    styleEl.textContent = '::highlight(qp-text-error) { background-color: #fee2e2; color: #991b1b; text-decoration: wavy underline #dc2626; }';
+    document.head.appendChild(styleEl);
+  }
+
   const existing = cssHighlights.get(highlightName) || new HighlightCtor();
   if (editorEl) {
     // Remove previous ranges belonging to this editor

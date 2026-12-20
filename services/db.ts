@@ -746,7 +746,7 @@ export const updateDictionaryWord = async (oldWord: string, newWord: string, isC
   return await handleResponse(res);
 };
 
-export const deleteDictionaryWord = async (word: string): Promise<{ success: boolean, deleted: boolean }> => {
+export const deleteDictionaryWord = async (word: string): Promise<{ success: boolean, deleted: boolean, word?: string, message?: string }> => {
   const res = await fetch(`${API_URL}/dictionary`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
@@ -1558,6 +1558,34 @@ export const toggleRuleGrammar = async (id: string, enabled: boolean): Promise<{
   });
   const data = await handleResponse(res);
   cachedGrammarSettings = null; // Clear cache
+  return data;
+};
+
+export const skipGrammarWordAndCreateRule = async (payload: {
+  word: string;
+  nextWord?: string;
+  ruleId?: string;
+  sandhiDecision?: 'migum' | 'migathu' | 'none';
+  suggestion?: string;
+  sentence?: string;
+  reason?: string;
+}): Promise<{
+  success: boolean;
+  tempSaved?: boolean;
+  ruleCreated?: boolean;
+  tempRemoved?: boolean;
+  ruleType?: 'custom_sandhi' | 'correct_grammar';
+  rule?: any;
+  word?: string;
+  error?: string;
+}> => {
+  const res = await fetch(`${API_URL}/grammar/skip-word`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await handleResponse(res);
+  cachedSystemWordsSnapshot = null;
   return data;
 };
 
