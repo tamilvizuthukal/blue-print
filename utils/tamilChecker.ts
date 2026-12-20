@@ -1351,6 +1351,8 @@ const FEMALE_WORDS = new Set([
   'அம்மா', 'தாய்', 'மகள்', 'தலைவி', 'அரசி', 'சிறுமி', 'மாணவி',
   'அக்கா', 'தங்கை', 'செல்வி', 'பெண்', 'ஆசிரியை', 'அவள்', 'இவள்', 'எவள்',
 ]);
+const INANIMATE_N_ENDINGS = new Set(['சூரியன்', 'சந்திரன்', 'புதன்', 'வியாழன்', 'இறைவன்']);
+// In inferSubjectGnp: check INANIMATE_N_ENDINGS before male -ன் heuristic
 const HONORIFIC_PL_WORDS = new Set([
   'குழந்தைகள்', 'பிள்ளைகள்', 'பெண்கள்', 'ஆண்கள்', 'மக்கள்', 'அவர்கள்', 'இவர்கள்', 'எவர்கள்',
 ]);
@@ -1373,6 +1375,7 @@ function inferSubjectGnp(m: MorphAnalysis): GenderNumberPerson | null {
   if (w === 'அவை' || w === 'இவை' || w === 'எவை') return 'neuter_pl';
 
   if (HONORIFIC_PL_WORDS.has(w) || w.endsWith('ர்கள்') || w.endsWith('மார்கள்')) return 'honorific_pl';
+  if (INANIMATE_N_ENDINGS.has(w)) return 'neuter_sg';
   if (MALE_WORDS.has(w) || (w.endsWith('ன்') && m.pos === 'noun')) return 'male';
   if (FEMALE_WORDS.has(w) || (w.endsWith('ள்') && m.pos === 'noun')) return 'female';
   if (w.endsWith('ர்') && m.pos === 'noun') return 'honorific_sg';
@@ -1395,7 +1398,7 @@ function inferVerbGnp(word: string): GenderNumberPerson | null {
     word.endsWith('பார்கள்') || word.endsWith('வார்கள்') || word.endsWith('ார்கள்') ||
     word.endsWith('ந்தனர்') || word.endsWith('னர்')
   ) return 'honorific_pl';
-  if (word.endsWith('றார்') || word.endsWith('தார்') || word.endsWith('னார்') || word.endsWith('பார்') || word.endsWith('வார்') || word.endsWith('ார்')) return 'honorific_sg';
+  if (word.length > 3 && (word.endsWith('றார்') || word.endsWith('தார்') || word.endsWith('னார்') || word.endsWith('பார்') || word.endsWith('வார்') || word.endsWith('ார்'))) return 'honorific_sg';
   if (word.endsWith('றது') || word.endsWith('தது') || word.endsWith('னது') || word.endsWith('பது') || word.endsWith('வது') || word.endsWith('ந்தது') || word.endsWith('யது')) return 'neuter_sg';
   if (word.endsWith('றன') || word.endsWith('தன') || word.endsWith('னன') || word.endsWith('பன') || word.endsWith('வன') || word.endsWith('ந்தன')) return 'neuter_pl';
   return null;

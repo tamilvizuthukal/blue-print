@@ -147,6 +147,9 @@ async function main() {
     await runNodeSuite('Phase 10 No-Op & Rule Audit Suite', ['tests/unit/phase10Rules.test.ts'])
   );
   suites.push(
+    await runNodeSuite('Phase 14 Contextual Grammar Suite', ['tests/unit/contextualGrammar.test.ts'])
+  );
+  suites.push(
     await runNodeSuite('Tamil Grammar Rules Suite', ['tests/tamilGrammar.test.ts'])
   );
 
