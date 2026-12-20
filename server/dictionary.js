@@ -1,5 +1,11 @@
 const path = require('path');
 const fs = require('fs');
+const wasmBridge = require('./wasmBridge');
+const pythonBridge = require('./pythonBridge');
+const { shouldProtectOovWord } = require('./oovProtection');
+
+const SKIPPED_GRAMMAR_TEMP_DIR = path.join(__dirname, 'data');
+const SKIPPED_GRAMMAR_TEMP_FILE = path.join(SKIPPED_GRAMMAR_TEMP_DIR, 'skipped_grammar_temp.json');
 
 // Suffixes for basic Tamil stemming/stripping to avoid false positive spelling errors
 const TAMIL_SUFFIXES = [
@@ -99,13 +105,21 @@ async function initDb() {
     }
 
     console.log(`Tamil Dictionary cache loaded with ${dictionarySet.size} total words.`);
+    const dictWordsArr = Array.from(dictionarySet);
+    const wasmRes = wasmBridge.initWords(dictWordsArr);
+    if (wasmRes) {
+      console.log(`Rust WASM Proofreader index initialized with ${wasmRes.count} words.`);
+    }
+    // Initialize persistent Python proofreading index asynchronously as secondary fallback
+    pythonBridge.initWords(dictWordsArr).then((res) => {
+      if (res) console.log(`Python Proofreader index initialized with ${res.count} words.`);
+    }).catch(() => {});
   } catch (err) {
     console.error('Failed to load words from MongoDB to cache:', err.message);
   }
 
   // Load system words (correct_grammar & alert) into in-memory caches
   try {
-    const { SystemWord } = require('./models');
     const allSystemWords = await SystemWord.find({}).lean();
     correctGrammarWordsSet.clear();
     alertWordsSet.clear();
@@ -225,33 +239,6 @@ async function seedDictionary() {
   isSeeding = false;
 }
 
-// Simple stemmer to strip suffix and see if the root is in the database (pure in-memory)
-function checkWordVariation(w) {
-  if (dictionarySet.has(w)) return true;
-
-  const matchedSuffixes = TAMIL_SUFFIXES.filter(suffix => w.endsWith(suffix) && w.length > suffix.length + 1);
-  if (matchedSuffixes.length > 0) {
-    for (const suffix of matchedSuffixes) {
-      const root = w.slice(0, -suffix.length);
-      if (dictionarySet.has(root) || dictionarySet.has(root + 'ம்')) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function checkWordInDb(word) {
-  if (checkWordVariation(word)) return true;
-
-  const lastChar = word.slice(-1);
-  if (['க்', 'ச்', 'த்', 'ப்'].includes(lastChar) && word.length > 2) {
-    const stripped = word.slice(0, -1);
-    return checkWordVariation(stripped);
-  }
-  return false;
-}
-
 function getWordCandidateRoots(w) {
   const candidates = new Set();
   const baseForms = [w];
@@ -278,7 +265,7 @@ function getWordCandidateRoots(w) {
 }
 
 // Public API
-async function checkSpellingOfText(text) {
+async function checkSpellingOfText(text, options = {}) {
   await ensureDbInitialized();
   const words = extractTamilWords(text);
   if (words.length === 0) return [];
@@ -322,22 +309,79 @@ async function checkSpellingOfText(text) {
         verifiedWordsCache.clear();
       }
 
-      // Add found words to the verifiedWordsCache
+      // Add found words to the verifiedWordsCache and Python index
+      const newlyFoundWords = [];
       for (const doc of foundDbDocs) {
         verifiedWordsCache.add(doc.word);
+        newlyFoundWords.push(doc.word);
+      }
+      if (newlyFoundWords.length > 0) {
+        wasmBridge.addWords(newlyFoundWords);
+        pythonBridge.addWords(newlyFoundWords).catch(() => {});
       }
     } catch (err) {
       console.error('Spelling check DB query failed:', err.message);
     }
   }
 
-  // Now determine the final spelling errors
+  // 1. Primary: Ultra-fast in-process Rust WASM proofreading query
+  if (wasmBridge.isReady()) {
+    const wasmRes = wasmBridge.checkWords(uniqueWords);
+    if (wasmRes && Array.isArray(wasmRes.misspelled)) {
+      const wasmMisspelledSet = new Set(wasmRes.misspelled);
+      const finalErrors = [];
+      for (let idx = 0; idx < words.length; idx++) {
+        const word = words[idx];
+        if (wasmMisspelledSet.has(word)) {
+          const candidates = getWordCandidateRoots(word);
+          const isKnownInJs = candidates.some(cand => dictionarySet.has(cand) || verifiedWordsCache.has(cand) || customSandhiWordsSet.has(cand));
+          if (!isKnownInJs) {
+            const protection = shouldProtectOovWord(word, words[idx - 1] || '', words[idx + 1] || '', options);
+            if (!protection.protected) {
+              finalErrors.push(word);
+            }
+          }
+        }
+      }
+      return [...new Set(finalErrors)];
+    }
+  }
+
+  // 2. Secondary: Fast Python proofreading query (with JS fallback)
+  if (pythonBridge.ready) {
+    // Ensure verifiedWordsCache / customSandhiWordsSet are also known
+    const pyRes = await pythonBridge.checkWords(uniqueWords);
+    if (pyRes && Array.isArray(pyRes.misspelled)) {
+      const pyMisspelledSet = new Set(pyRes.misspelled);
+      const finalErrors = [];
+      for (let idx = 0; idx < words.length; idx++) {
+        const word = words[idx];
+        if (pyMisspelledSet.has(word)) {
+          const candidates = getWordCandidateRoots(word);
+          const isKnownInJs = candidates.some(cand => dictionarySet.has(cand) || verifiedWordsCache.has(cand) || customSandhiWordsSet.has(cand));
+          if (!isKnownInJs) {
+            const protection = shouldProtectOovWord(word, words[idx - 1] || '', words[idx + 1] || '', options);
+            if (!protection.protected) {
+              finalErrors.push(word);
+            }
+          }
+        }
+      }
+      return [...new Set(finalErrors)];
+    }
+  }
+
+  // JS fallback: determine the final spelling errors
   const spellingErrors = [];
-  for (const word of words) {
+  for (let idx = 0; idx < words.length; idx++) {
+    const word = words[idx];
     const candidates = getWordCandidateRoots(word);
     const isValid = candidates.some(cand => dictionarySet.has(cand) || verifiedWordsCache.has(cand) || customSandhiWordsSet.has(cand));
     if (!isValid) {
-      spellingErrors.push(word);
+      const protection = shouldProtectOovWord(word, words[idx - 1] || '', words[idx + 1] || '', options);
+      if (!protection.protected) {
+        spellingErrors.push(word);
+      }
     }
   }
 
@@ -361,11 +405,13 @@ async function addWordToDictionary(word, isCustom = 1) {
 
   const wasAdded = doc.lastErrorObject ? !doc.lastErrorObject.updatedExisting : true;
 
-  // Add to cache
+  // Add to cache, WASM index, and Python index
   dictionarySet.add(cleanWord);
   if (isCustom === 1) {
     customWordsSet.add(cleanWord);
   }
+  wasmBridge.addWords([cleanWord]);
+  pythonBridge.addWords([cleanWord]).catch(() => {});
 
   console.log(`Added word to dictionary: "${cleanWord}" (isCustom: ${isCustom})`);
   return { word: cleanWord, added: wasAdded };
@@ -487,13 +533,17 @@ async function updateWordInDictionary(oldWord, newWord, isCustom = 1) {
   );
 
   if (doc) {
-    // Update cache
+    // Update cache and Python index
     dictionarySet.delete(oldWord);
     dictionarySet.add(cleanNewWord);
     if (isCustom === 1) {
       customWordsSet.delete(oldWord);
       customWordsSet.add(cleanNewWord);
     }
+    wasmBridge.removeWords([oldWord]);
+    wasmBridge.addWords([cleanNewWord]);
+    pythonBridge.removeWords([oldWord]).catch(() => {});
+    pythonBridge.addWords([cleanNewWord]).catch(() => {});
     return { word: cleanNewWord, updated: true };
   }
   return { word: cleanNewWord, updated: false };
@@ -501,15 +551,23 @@ async function updateWordInDictionary(oldWord, newWord, isCustom = 1) {
 
 async function deleteWordFromDictionary(word) {
   await ensureDbInitialized();
-  const { DictionaryWord } = require('./models');
-  const res = await DictionaryWord.deleteOne({ word });
-  
-  if (res.deletedCount > 0) {
-    dictionarySet.delete(word);
-    customWordsSet.delete(word);
-    return { success: true, deleted: true };
+  const cleanWord = (word || '').normalize('NFC').trim();
+  if (!cleanWord) {
+    return { success: false, deleted: false, message: 'Word is empty' };
   }
-  return { success: true, deleted: false };
+  const { DictionaryWord } = require('./models');
+  const res = await DictionaryWord.deleteOne({ word: cleanWord });
+  const wasInCache = dictionarySet.has(cleanWord) || customWordsSet.has(cleanWord) || verifiedWordsCache.has(cleanWord);
+
+  if (res.deletedCount > 0 || wasInCache) {
+    dictionarySet.delete(cleanWord);
+    customWordsSet.delete(cleanWord);
+    verifiedWordsCache.delete(cleanWord);
+    wasmBridge.removeWords([cleanWord]);
+    pythonBridge.removeWords([cleanWord]).catch(() => {});
+    return { success: true, deleted: true, word: cleanWord };
+  }
+  return { success: false, deleted: false, word: cleanWord, message: 'Word not found in database' };
 }
 
 async function importWordsToDictionary(words, isCustom = 1) {
@@ -574,6 +632,29 @@ async function importWordsToDictionary(words, isCustom = 1) {
 const TAMIL_VOWELS = new Set([
   'அ', 'ஆ', 'இ', 'ஈ', 'உ', 'ஊ', 'எ', 'ஏ', 'ஐ', 'ஒ', 'ஓ', 'ஔ'
 ]);
+
+// Trailing sandhi otru consonants (க், ச், த், ப்) should not appear as unknown dictionary words
+const TRAILING_OTRU_REGEX = /(?:க்|ச்|த்|ப்)$/;
+const DB_BATCH_QUERY_SIZE = 5000;
+
+async function findExactWordsInDbBatch(words) {
+  if (!Array.isArray(words) || words.length === 0) return new Set();
+  const { DictionaryWord } = require('./models');
+  const foundSet = new Set();
+
+  for (let i = 0; i < words.length; i += DB_BATCH_QUERY_SIZE) {
+    const batch = words.slice(i, i + DB_BATCH_QUERY_SIZE);
+    const docs = await DictionaryWord.find({ word: { $in: batch } })
+      .select('word -_id')
+      .lean();
+    for (const doc of docs) {
+      if (doc && doc.word) {
+        foundSet.add(doc.word);
+      }
+    }
+  }
+  return foundSet;
+}
 
 async function analyzeDataset(text) {
   await ensureDbInitialized();
@@ -645,19 +726,35 @@ async function analyzeDataset(text) {
   const uniqueWords = [...new Set(extractedWords)];
   const uniqueCount = uniqueWords.length;
   
-  // Step 4 - Dictionary Validation
-  // Compare every processed word against the Dictionary Database cache.
-  const unknownWords = [];
+  // Step 4 - Dictionary Validation (Exact in-memory + single batch $in MongoDB query, no N+1)
+  // Also exclude unknown words ending with trailing sandhi otru (க், ச், த், ப்).
+  const dbLookupCandidates = [];
   let matchCount = 0;
-  
+
   for (const w of uniqueWords) {
-    if (dictionarySet.has(w)) {
+    if (dictionarySet.has(w) || customWordsSet.has(w) || verifiedWordsCache.has(w)) {
       matchCount++;
-    } else {
-      unknownWords.push(w);
+    } else if (!TRAILING_OTRU_REGEX.test(w)) {
+      dbLookupCandidates.push(w);
     }
   }
-  
+
+  const unknownWords = [];
+  if (dbLookupCandidates.length > 0) {
+    const dbMatchedSet = await findExactWordsInDbBatch(dbLookupCandidates);
+    if (verifiedWordsCache.size > 100000) {
+      verifiedWordsCache.clear();
+    }
+    for (const w of dbLookupCandidates) {
+      if (dbMatchedSet.has(w)) {
+        matchCount++;
+        verifiedWordsCache.add(w);
+      } else {
+        unknownWords.push(w);
+      }
+    }
+  }
+
   const unknownCount = unknownWords.length;
   
   return {
@@ -688,7 +785,8 @@ async function bulkInsertWords(words, isCustom = 1) {
     const isValid = norm.length >= 1 && 
                     /^[\u0B80-\u0BFF]+$/.test(norm) && 
                     !/[\u0BE6-\u0BFA]/.test(norm) && 
-                    !TAMIL_VOWELS.has(norm);
+                    !TAMIL_VOWELS.has(norm) &&
+                    !TRAILING_OTRU_REGEX.test(norm);
     if (!isValid) {
       failedCount++;
     } else {
@@ -711,11 +809,22 @@ async function bulkInsertWords(words, isCustom = 1) {
     };
   }
   
-  // 3. Filter out words already existing in cache/database (Prevent Duplicates)
-  const wordsToInsert = [];
+  // 3. Filter out words already existing in cache/database (Batch exact $in check, no N+1)
+  const pendingDbCheck = [];
   for (const w of uniqueInputWords) {
-    if (dictionarySet.has(w)) {
+    if (dictionarySet.has(w) || customWordsSet.has(w) || verifiedWordsCache.has(w)) {
       skippedCount++;
+    } else {
+      pendingDbCheck.push(w);
+    }
+  }
+
+  const existingInDbSet = await findExactWordsInDbBatch(pendingDbCheck);
+  const wordsToInsert = [];
+  for (const w of pendingDbCheck) {
+    if (existingInDbSet.has(w)) {
+      skippedCount++;
+      verifiedWordsCache.add(w);
     } else {
       wordsToInsert.push(w);
     }
@@ -819,6 +928,22 @@ async function getSpellingSuggestions(word) {
   if (!word) return [];
   const query = word.normalize('NFC').trim();
   if (query.length === 0) return [];
+
+  // 1. Primary: Rust WASM trigram + phonetically-weighted Tamil edit distance
+  if (wasmBridge.isReady()) {
+    const wasmRes = wasmBridge.suggest(query, 5);
+    if (wasmRes && Array.isArray(wasmRes.suggestions) && wasmRes.suggestions.length > 0) {
+      return wasmRes.suggestions;
+    }
+  }
+
+  // 2. Secondary: Fast Python trigram + phonetically-weighted Tamil edit distance query
+  if (pythonBridge.ready) {
+    const pyRes = await pythonBridge.suggest(query, 5);
+    if (pyRes && Array.isArray(pyRes.suggestions) && pyRes.suggestions.length > 0) {
+      return pyRes.suggestions;
+    }
+  }
 
   const suggestions = new Set();
 
@@ -1080,6 +1205,145 @@ async function deleteCustomSandhiRule(id) {
   return { success: !!result };
 }
 
+// ===================================================================
+// Skipped Grammar Words Temporary File -> Accurate Rule -> Removal
+// ===================================================================
+
+function _readSkippedTempFile() {
+  try {
+    if (!fs.existsSync(SKIPPED_GRAMMAR_TEMP_FILE)) return [];
+    const raw = fs.readFileSync(SKIPPED_GRAMMAR_TEMP_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.error('Failed to read skipped grammar temp file:', err.message);
+    return [];
+  }
+}
+
+function _writeSkippedTempFile(items) {
+  if (!fs.existsSync(SKIPPED_GRAMMAR_TEMP_DIR)) {
+    fs.mkdirSync(SKIPPED_GRAMMAR_TEMP_DIR, { recursive: true });
+  }
+  fs.writeFileSync(SKIPPED_GRAMMAR_TEMP_FILE, JSON.stringify(items, null, 2), 'utf8');
+}
+
+function _stripTrailingSandhiForBase(w) {
+  if (!w) return '';
+  const clean = w.normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+  for (const sc of ['க்', 'ச்', 'த்', 'ப்']) {
+    if (clean.endsWith(sc) && clean.length > sc.length + 1) {
+      return clean.slice(0, -sc.length);
+    }
+  }
+  return clean;
+}
+
+async function _synthesizeRuleFromSkippedItem(entry) {
+  const rawWord = (entry.word || '').normalize('NFC').trim();
+  const cleanWord = rawWord.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+  const cleanNext = (entry.nextWord || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+
+  if (!cleanWord) {
+    throw new Error('Skipped word is empty');
+  }
+
+  const decision = entry.sandhiDecision;
+  const isSandhiSkip = Boolean(cleanNext && (decision === 'migum' || decision === 'migathu'));
+
+  if (isSandhiSkip) {
+    const basePrev = decision === 'migathu' ? _stripTrailingSandhiForBase(cleanWord) : cleanWord;
+    const behavior = decision === 'migum' ? 'no-double' : 'double';
+    const note =
+      entry.reason ||
+      (behavior === 'no-double'
+        ? `Auto-rule from skipped grammar: '${basePrev} ${cleanNext}' இடையே வல்லினம் மிகாது.`
+        : `Auto-rule from skipped grammar: '${basePrev} ${cleanNext}' இடையே வல்லினம் மிகும்.`);
+    const rule = await addCustomSandhiRule(basePrev, cleanNext, behavior, note);
+    return { ruleType: 'custom_sandhi', rule };
+  }
+
+  const note = entry.reason || `Auto-rule from skipped grammar (${entry.ruleId || 'general'})`;
+  await addSystemWord(cleanWord, 'correct_grammar', note);
+  return { ruleType: 'correct_grammar', word: cleanWord };
+}
+
+async function saveSkippedGrammarWordAndCreateRule(payload) {
+  await ensureDbInitialized();
+  const entry = {
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    word: (payload?.word || '').normalize('NFC').trim(),
+    nextWord: (payload?.nextWord || '').normalize('NFC').trim(),
+    ruleId: payload?.ruleId || '',
+    sandhiDecision: payload?.sandhiDecision || 'none',
+    suggestion: payload?.suggestion || '',
+    sentence: payload?.sentence || '',
+    reason: payload?.reason || '',
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!entry.word) {
+    throw new Error('Word is required');
+  }
+
+  // 1. Save to temporary file
+  const tempItems = _readSkippedTempFile();
+  tempItems.push(entry);
+  _writeSkippedTempFile(tempItems);
+
+  // 2. Synthesize & save accurate rule, then remove from temporary file
+  try {
+    const created = await _synthesizeRuleFromSkippedItem(entry);
+    const remaining = _readSkippedTempFile().filter((item) => item.id !== entry.id);
+    _writeSkippedTempFile(remaining);
+    return {
+      success: true,
+      tempSaved: true,
+      ruleCreated: true,
+      tempRemoved: true,
+      remainingTempCount: remaining.length,
+      ...created,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      tempSaved: true,
+      ruleCreated: false,
+      tempRemoved: false,
+      error: err.message,
+    };
+  }
+}
+
+function getSkippedGrammarTempWords() {
+  return _readSkippedTempFile();
+}
+
+async function processPendingSkippedGrammarWords() {
+  await ensureDbInitialized();
+  const tempItems = _readSkippedTempFile();
+  if (tempItems.length === 0) {
+    return { processed: 0, remaining: 0, results: [] };
+  }
+  const results = [];
+  const remaining = [];
+  for (const entry of tempItems) {
+    try {
+      const created = await _synthesizeRuleFromSkippedItem(entry);
+      results.push({ id: entry.id, word: entry.word, success: true, ...created });
+    } catch (err) {
+      remaining.push(entry);
+      results.push({ id: entry.id, word: entry.word, success: false, error: err.message });
+    }
+  }
+  _writeSkippedTempFile(remaining);
+  return {
+    processed: results.filter((r) => r.success).length,
+    remaining: remaining.length,
+    results,
+  };
+}
+
 module.exports = {
   initDb: () => ensureDbInitialized(),
   seedDictionary: () => Promise.resolve(), // Executed automatically inside ensureDbInitialized
@@ -1105,5 +1369,9 @@ module.exports = {
   getCustomSandhiRules,
   addCustomSandhiRule,
   updateCustomSandhiRule,
-  deleteCustomSandhiRule
+  deleteCustomSandhiRule,
+  // Skipped Grammar Temp -> Accurate Rule -> Removal
+  saveSkippedGrammarWordAndCreateRule,
+  getSkippedGrammarTempWords,
+  processPendingSkippedGrammarWords
 };

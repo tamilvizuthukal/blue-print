@@ -21,6 +21,7 @@ import {
   TAMIL_UYIR,
   TAMIL_MEY,
 } from './tamilMorphology';
+import { ensureWasmTamilReady, evaluateSandhiPairWasm } from './wasmTamilEngine';
 
 export type {
   WordAnalysis,
@@ -80,7 +81,9 @@ const RULE_CONFIG_MAP: Record<string, RuleConfigMeta> = {
 
   // Traditional & Agreement
   uyir_sandhi: { dbCategory: 'sandhi', dbRuleCode: 'uyir_sandhi' },
-  verb_agreement: { dbCategory: 'singular_plural', dbRuleCode: 'verb_agreement' },
+  marabu_vazhuu: { dbCategory: 'general', dbRuleCode: 'marabu_vazhuu' },
+  literary_author_skip: { dbCategory: 'general', dbRuleCode: 'literary_author_skip' },
+  verb_agreement: { dbCategory: 'finite_verb', dbRuleCode: 'verb_agreement' },
   subject_predicate: { dbCategory: 'singular_plural', dbRuleCode: 'subject_predicate' },
 };
 
@@ -148,7 +151,7 @@ const SUTTU_MIGAATHU_WORDS = new Set([
 ]);
 
 const SPECIAL_MIGUM_PREFIX_WORDS = new Set([
-  'இனி', 'தனி', 'மற்ற', 'மற்றை', 'பொது', 'நடு', 'முழு', 'திரு', 'புது',
+  'இனி', 'தனி', 'மற்ற', 'மற்றை', 'மற்று', 'பொது', 'நடு', 'முழு', 'திரு', 'புது',
   'பசு', 'பழ', 'அரை', 'பாதி', 'சிறப்பு', 'கடைசி', 'சின்ன', 'அடுத்த',
   'என', 'ஆக', 'மிக', 'இன்றி', 'அன்றி', 'பற்றி', 'போல', 'முன்னர்', 'பின்னர்',
   'கடு', 'விள', 'இரா', 'தாரா', 'ஆமா',
@@ -166,9 +169,11 @@ const HUMAN_OR_DEITY_NOUNS = new Set([
 ]);
 
 const MAKARAM_KETTA_WORDS = new Set([
-  'மர', 'வட்ட', 'பழ', 'குள', 'நில', 'இலக்கிய', 'வாக்கிய', 'முக்கிய', 'அதிக',
+  'மர', 'வட்ட', 'பழ', 'குள', 'நில', 'இலக்கிய', 'வாக்கிய', 'முக்கிய',
   'ஐக்கிய', 'ஆரோக்கிய', 'பாக்கிய', 'எல்லா', 'பண', 'குண', 'தள', 'கால', 'மன',
   'மத', 'சமூக', 'நகர', 'வணிக', 'அழக', 'பயண', 'தங்க', 'வண்ண',
+  'புத்தக', 'பாட', 'நாடக', 'சிற்ப', 'ஓவிய', 'காவிய', 'கணித', 'சரித்திர',
+  'விஞ்ஞான', 'தர்ம', 'அற', 'ஞான', 'வேத', 'தேச', 'குடும்ப', 'சங்க',
 ]);
 
 const EN_MIGUM_WORDS = new Set(['எட்டு', 'பத்து']);
@@ -185,6 +190,7 @@ const IDAICHOL_MIGAATHU_WORDS = new Set([
   'அல்ல', 'அல்லது', 'அல்லாது', 'இல்லை', 'என்று', 'பிறகு', 'வேளை', 'வரை',
   'பின்', 'முன்', 'வேறு', 'சரி', 'தவறு', 'முடியாது', 'கூடாது', 'வேண்டும்',
   'ஆகிய', 'முதலிய', 'வெகு', 'நன்கு',
+  'கீழே', 'மேலே', 'உள்ளே', 'வெளியே', 'முன்னே', 'பின்னே', 'அருகே', 'எதிரே', 'நடுவே',
 ]);
 
 const VINAIYECHAM_AAY_POY = new Set(['ஆய்', 'போய்', 'நன்றாய்', 'அழகாய்', 'விரைவாய்']);
@@ -201,6 +207,38 @@ const NEXT_IDAICHOL_MIGAATHU_WORDS = new Set([
   'போன்றவை', 'போன்றன', 'போன்ற', 'போன்று', 'போல்',
   'முதலியவை', 'முதலியன', 'ஆகியவை', 'ஆகியன',
 ]);
+
+// 'குறித்து', 'பற்றி', 'தொடர்பாக', 'காண்க' போன்ற சொல்லுருபுகளுக்கு முன் பெயர்ச்சொற்கள் வரும்போது வல்லினம் மிகாது
+const NEXT_SOLLURUPU_MIGAATHU_WORDS = new Set([
+  'பற்றி', 'குறித்து', 'தொடர்பாக', 'காண்க',
+]);
+
+// எழுவாய்த் தொடரில் பயனிலையாக வரும் குறிப்பு வினைமுற்றுகள் (கூற்று தவறு, கூற்று சரி)
+const PREDICATE_MIGAATHU_WORDS = new Set([
+  'தவறு', 'சரி',
+]);
+
+// ஆட்பெயர்கள் / பிறமொழிப் பெயர்கள் (முதல் பெயர் + குடும்பப் பெயர்)
+const COMMON_PERSON_NAME_WORDS = new Set([
+  'ஜெசி', 'தாமஸ்', 'மேரி', 'பெர்னாண்டஸ்', 'ரவி', 'சந்திரன்',
+  'ஜான்', 'பீட்டர்', 'பால்', 'டேவிட்', 'மைக்கேல்', 'சார்லஸ்', 'வில்லியம்',
+  'ராபர்ட்', 'ரிச்சர்ட்', 'எட்வர்ட்', 'ஜார்ஜ்', 'ஆல்பர்ட்', 'ஜேம்ஸ்',
+  'கிறிஸ்டோபர்', 'அலெக்சாண்டர்', 'விக்டர்', 'ஹென்றி', 'லூயிஸ்', 'ஃபிரான்சிஸ்',
+  'மரியா', 'சோபியா', 'எலிசபெத்', 'ஆனி', 'நியூட்டன்', 'ஐன்ஸ்டீன்', 'எடிசன்',
+  'டார்வின்', 'கலீலியோ', 'சேக்ஸ்பியர்',
+]);
+
+function isForeignOrPersonNameWord(word: string): boolean {
+  if (!word) return false;
+  if (COMMON_PERSON_NAME_WORDS.has(word) || TAMIL_PERSONAL_NAMES.has(word)) return true;
+  if (TAMIL_PERSON_NAME_SUFFIXES.some((s) => word.length > s.length + 1 && word.endsWith(s))) return true;
+  // Grantha letters (ஜ, ஷ, ஸ, ஹ) or foreign transliteration endings (-ஸ், -ட்ஸ், -ன்ஸ், -க்ஸ்)
+  if (/[ஜஷஸஹ]|க்ஷ/.test(word) && word.length >= 2) return true;
+  if (/(?:ஸ்|ன்ஸ்|ட்ஸ்|க்ஸ்)$/.test(word) && word.length > 3) return true;
+  return false;
+}
+
+const PROFESSION_TITLE_REGEX = /(?:பொறியாளர்|மருத்துவர்|வழக்கறிஞர்|ஆசிரியர்|பேராசிரியர்|விரிவுரையாளர்|ஆய்வாளர்|அறிவியலாளர்|விஞ்ஞானி|அதிகாரி|மேலாளர்|இயக்குநர்|செயலாளர்|பொருளாளர்|தலைவர்|அமைச்சர்|முதல்வர்|எழுத்தாளர்|படைப்பாளர்|ஓவியர்|கவிஞர்|பாடகர்|நடிகர்|வீரர்|தொழிலாளர்|பணியாளர்|உதவியாளர்|ஆலோசகர்|நிபுணர்|வல்லுநர்|ஆளர்|ாளர்)$/;
 
 const TRADITIONAL_UYIRMEY_PAIRS: Array<{ beforeConsonant: string; beforeVowel: string }> = [
   { beforeConsonant: 'ஒரு', beforeVowel: 'ஓர்' },
@@ -302,11 +340,49 @@ function makeExplanation(
   };
 }
 
+function isClauseSubjectBeforePassivePredicate(
+  morphList: MorphAnalysis[],
+  index: number,
+  isBoundary: boolean[]
+): boolean {
+  const curr = morphList[index];
+  if (!curr || curr.caseNumber || curr.baseWord.endsWith('ம்')) return false;
+  if (
+    MAKARAM_KETTA_WORDS.has(curr.baseWord) ||
+    curr.subType === 'makaram_ketta' ||
+    curr.baseWord.endsWith('லய')
+  ) {
+    return false;
+  }
+  if (!(curr.pos === 'noun' || curr.isNounLike || curr.isSubjectCandidate)) return false;
+
+  let sawInstrumentalAgent = false;
+  for (let j = index + 1; j < morphList.length && j <= index + 6; j++) {
+    const tok = morphList[j];
+    const base = tok.baseWord;
+    if (
+      tok.caseNumber === 3 ||
+      /(?:ஆல்|த்தால்|ரால்)$/.test(base)
+    ) {
+      sawInstrumentalAgent = true;
+    }
+    if (
+      sawInstrumentalAgent &&
+      /(?:ப்பட்டது|பட்டது|பட்டன|பட்டார்|பட்டார்|பட்டாள்)$/.test(base)
+    ) {
+      return true;
+    }
+    if (isBoundary[j]) break;
+  }
+  return false;
+}
+
 function evaluateSandhiPair(
   curr: MorphAnalysis,
   next: MorphAnalysis,
   isBoundary: boolean,
-  customSandhiRules?: CustomSandhiRule[]
+  customSandhiRules?: CustomSandhiRule[],
+  isClauseEluvai = false
 ): SandhiEvaluation | null {
   const prevBase = curr.baseWord;
   const nextBase = next.baseWord;
@@ -349,7 +425,24 @@ function evaluateSandhiPair(
     };
   }
 
-  // 1. Custom Sandhi Rules (Admin/User overrides)
+  // 1. Custom Sandhi Rules (Admin/User overrides) & WASM fast-path
+  const wasmFast = evaluateSandhiPairWasm(curr.original || prevBase, nextBase, customSandhiRules);
+  if (wasmFast && (wasmFast.decision === 'migum' || wasmFast.decision === 'migathu') && wasmFast.ruleId === 'custom_sandhi') {
+    const isDouble = wasmFast.decision === 'migum';
+    return {
+      decision: wasmFast.decision,
+      explanation: makeExplanation(
+        wasmFast.ruleId,
+        wasmFast.ruleTitle,
+        isDouble ? 'மிகும்' : 'மிகா',
+        wasmFast.explanation,
+        curr,
+        next,
+        wasmFast.example
+      ),
+    };
+  }
+
   if (Array.isArray(customSandhiRules) && customSandhiRules.length > 0) {
     for (const rule of customSandhiRules) {
       const succeedsMatch = rule.succeedingWord === '*' || nextBase.startsWith(rule.succeedingWord);
@@ -429,8 +522,12 @@ function evaluateSandhiPair(
     };
   }
 
-  // 3a-2. நூல் / பொருள் பெயரை அடுத்து 'போன்றவை', 'போன்ற', 'முதலியவை' வரும்போது
-  if (NEXT_IDAICHOL_MIGAATHU_WORDS.has(nextBase)) {
+  // 3a-2. நூல் / பொருள் பெயரை அடுத்து 'போன்றவை', 'போன்றவற்றை', 'போன்ற', 'முதலியவை' வரும்போது
+  if (
+    NEXT_IDAICHOL_MIGAATHU_WORDS.has(nextBase) ||
+    /^(?:போன்ற|முதலிய|ஆகிய)(?:வை|ன|வற்றை|வற்றின்|வற்றிற்கு|வற்றுக்கு|வற்றால்|வற்றில்|வர்கள்|வர்களை)?$/.test(nextBase) ||
+    nextBase === 'போல'
+  ) {
     return {
       decision: 'migathu',
       explanation: makeExplanation(
@@ -441,6 +538,119 @@ function evaluateSandhiPair(
         curr,
         next,
         'பாவை விளக்கு போன்றவை, திருக்குறள் போன்ற'
+      ),
+    };
+  }
+
+  // 3a-3. 'பற்றி', 'குறித்து', 'தொடர்பாக', 'காண்க' போன்ற சொல்லுருபுகளுக்கு முன் பெயர்ச்சொற்கள் வரும்போது வல்லினம் மிகாது
+  if (
+    NEXT_SOLLURUPU_MIGAATHU_WORDS.has(nextBase) &&
+    !(curr.pos === 'case_inflected' && (curr.caseNumber === 2 || curr.caseNumber === 4))
+  ) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'next_sollurupu_migaathu',
+        `'${nextBase}' சொல்லுருபுத் தொடர் (வல்லினம் மிகா இடம்)`,
+        'மிகா',
+        `'குறித்து', 'பற்றி', 'தொடர்பாக', 'காண்க' போன்ற சொல்லுருபுகளுக்கு முன் பெயர்ச்சொல் ('${prevBase}') வரும்போது வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'கல்வி பற்றிப் பேசினார், தமிழ் பற்றி எழுதினார், படம் பற்றி விவாதித்தனர், கூத்து பற்றி எழுதுக'
+      ),
+    };
+  }
+
+  // 3a-4. ஆட்பெயர்கள் (முதல் பெயர் + தந்தை/குடும்பப் பெயர்) இணையும்போது வல்லினம் மிகாது
+  if (
+    curr.pos === 'noun' &&
+    !curr.caseNumber &&
+    next.pos === 'noun' &&
+    isForeignOrPersonNameWord(prevBase) &&
+    isForeignOrPersonNameWord(nextBase)
+  ) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'person_name_migaathu',
+        'ஆட்பெயர் / முழுப் பெயர் தொடர் (வல்லினம் மிகா இடம்)',
+        'மிகா',
+        `ஆட்பெயர்கள் / பிறமொழி முழுப் பெயர்கள் ('${prevBase} ${nextBase}') இணையும்போது வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'ரவி சந்திரன், மேரி பெர்னாண்டஸ், ஜெசி தாமஸ்'
+      ),
+    };
+  }
+
+  // 3a-5. இடப்பெயர் + பதவி/தொழில் பெயர் (எ.கா: விண்வெளி பொறியாளர்) — வல்லினம் மிகாது
+  if (
+    curr.pos === 'noun' &&
+    !curr.caseNumber &&
+    !MAKARAM_KETTA_WORDS.has(prevBase) &&
+    curr.subType !== 'makaram_ketta' &&
+    curr.ugaram?.type !== 'van_thodar' &&
+    next.pos === 'noun' &&
+    PROFESSION_TITLE_REGEX.test(nextBase)
+  ) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'place_profession_migaathu',
+        'இடப்பெயர் + பதவி/தொழில் பெயர் (வல்லினம் மிகா இடம்)',
+        'மிகா',
+        `'${prevBase}' என்ற இடப்பெயரைத் தொடர்ந்து '${nextBase}' என்ற பதவி/தொழில் பெயர் வரும்போது இடையில் வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'விண்வெளி பொறியாளர்'
+      ),
+    };
+  }
+
+  // 3a-6. உயர்திணை 'ர்' ஈற்றுப் பெயர் + பெயர்ச்சொல் (ஆறாம் வேற்றுமைத் தொகை: முதியோர் தினத்தில், தமிழர் திருநாள், கபிலர் பாட்டு)
+  const isUyirthinaiREnding =
+    prevBase.length > 2 &&
+    /(?:ோர்|அர்|ஆர்|இயர்|வர்|ளர்|ழர்|யர்|லர்|ணர்|னர்|றர்|ரர்|மர்|பர்|கர்|சர்|தர்)$/.test(prevBase) &&
+    !/(?:நீர்|ணீர்|ஊர்|தேர்|போர்|தார்|கார்|சீர்|மலர்|பயிர்|தயிர்|வேர்|நார்|சுவர்|பெயர்|உயிர்|சுடர்|மோர்|முன்னர்|பின்னர்)$/.test(
+      prevBase
+    );
+  if (
+    (isUyirthinaiREnding || HUMAN_OR_DEITY_NOUNS.has(prevBase)) &&
+    curr.pos === 'noun' &&
+    (next.pos === 'noun' || next.pos === 'case_inflected')
+  ) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'case_6_migaathu',
+        "ஆறாம் வேற்றுமைத் தொகை & 'ர்' மெய்யீற்று விதி (வல்லினம் மிகாது)",
+        'மிகா',
+        `• சொல் பிரிப்பு: ${prevBase} + ${nextBase} = ${prevBase} ${nextBase}.\n• மெய்யீற்று விதி: நிலைமொழியின் இறுதியில் '${prevBase.slice(-2)}' நிற்கும்போது, உயர்திணைப் பெயர்களின் பின் வல்லின ஒற்று ('${sandhiConsonant}்') சேர்ந்து '${prevBase}${sandhiConsonant}் ${nextBase}' என மயங்கி வராது.\n• வேற்றுமை விதி: '${prevBase}து ${nextBase}' என ஆறாம் வேற்றுமை உருபு ('அது') மறைந்து வந்துள்ள ஆறாம் வேற்றுமைத் தொகையில் உயர்திணைக்குப் பின் வல்லினம் மிகாது.`,
+        curr,
+        next,
+        'முதியோர் தினத்தில், தமிழர் திருநாள், கபிலர் பாட்டு, காளி கோயில்'
+      ),
+    };
+  }
+
+  // 3a-7. ரகர ஈற்றுச் சொல் ('ர்') — நவீனத் தமிழ் இலக்கணப் பொதுவிதிப்படி வல்லினம் மிகாது (எ.கா: பேரிடர் காலங்களில், மலர் கூடை, தமிழர் பண்பாடு, போர் கருவி)
+  if (
+    curr.pos === 'noun' &&
+    !curr.caseNumber &&
+    prevBase.endsWith('ர்') &&
+    prevBase !== 'தண்ணீர்' &&
+    (next.pos === 'noun' || next.pos === 'case_inflected')
+  ) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'rakara_eetru_migaathu',
+        "ரகர ஈற்றுச் சொல் ('ர்' — வல்லினம் மிகா இடம்)",
+        'மிகா',
+        `• சொல் பிரிப்பு: ${prevBase} + ${nextBase} = ${prevBase} ${nextBase}.\n• ரகர ஈற்று விதி: நிலைமொழியின் இறுதி எழுத்து 'ர்' (இடையின மெய்) ஆக நிற்கும்போது, நவீனத் தமிழ் இலக்கணப் பொதுவிதிப்படியும் பாடநூல் நெறிமுறையின்படியும் ரகர ஈற்றுச் சொற்களின் பின் வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'பேரிடர் காலங்களில், மலர் கூடை, தமிழர் பண்பாடு, போர் கருவி'
       ),
     };
   }
@@ -513,15 +723,21 @@ function evaluateSandhiPair(
   // Note: ஓரெழுத்து ஒருமொழி (தீ, பூ, கை) and வன்தொடர் noun+noun compounds (பட்டுச் சேலை)
   // are NOT treated as eluvai_migaathu.
   const isPronounSubject = curr.pos === 'pronoun' && !curr.caseNumber;
+  const isPredicateEluvai =
+    !curr.caseNumber &&
+    (curr.isSubjectCandidate || curr.pos === 'noun' || curr.isNounLike) &&
+    !isOrezhuthuOruMozhi(prevBase) &&
+    PREDICATE_MIGAATHU_WORDS.has(nextBase);
   const isNounSubject =
     curr.isSubjectCandidate &&
     !isOrezhuthuOruMozhi(prevBase) &&
     curr.ugaram?.type !== 'van_thodar' &&
     (next.pos === 'verb_finite' || next.pos === 'verb_viyangol');
   if (
-    isPronounSubject
+    isClauseEluvai ||
+    (isPronounSubject
       ? next.isVerbLike || next.pos === 'adjective_kurippu' || next.pos === 'noun'
-      : isNounSubject
+      : (isNounSubject || isPredicateEluvai))
   ) {
     const rEndingNote = prevBase.endsWith('ர்')
       ? `\n• மெய்யீற்று விதி: நிலைமொழியின் இறுதியில் 'ர்' என்ற மெய்யெழுத்து (${prevBase}) நிற்கும்போது, எழுவாய்த் தொடரில் அதன் பின்னால் வல்லின ஒற்று ('${sandhiConsonant}்') சேர்ந்து '${prevBase}${sandhiConsonant}் ${nextBase}' என மயங்கி வராது.`
@@ -536,6 +752,31 @@ function evaluateSandhiPair(
         curr,
         next,
         'நாலடியார் கூறும், கபிலர் பாடினார், கண்ணன் சென்றான், குமரன் படித்தான்'
+      ),
+    };
+  }
+
+  // 3g. இரண்டாம் வேற்றுமைத் தொகை ('ஐ' உருபு மறைந்து வரும்போது வல்லினம் மிகாது)
+  // எ.கா: அறிவிப்பு தயார் செய்க, அட்டவணை தயாரிக்க, கட்டுரை படைக்க, கடிதம் எழுது
+  if (
+    curr.pos === 'noun' &&
+    !curr.caseNumber &&
+    !isOrezhuthuOruMozhi(prevBase) &&
+    !MAKARAM_KETTA_WORDS.has(prevBase) &&
+    curr.subType !== 'makaram_ketta' &&
+    !SPECIAL_MIGUM_PREFIX_WORDS.has(prevBase) &&
+    (next.isVerbLike || nextBase === 'தயார்')
+  ) {
+    return {
+      decision: 'migathu',
+      explanation: makeExplanation(
+        'case_2_thogai_migaathu',
+        "இரண்டாம் வேற்றுமைத் தொகை ('ஐ' மறைந்து வருவது — வல்லினம் மிகாது)",
+        'மிகா',
+        `• சொல் பிரிப்பு: ${prevBase} + ${nextBase} = ${prevBase} ${nextBase}.\n• இரண்டாம் வேற்றுமைத் தொகை: '${prevBase}' என்பது செயப்படுபொருளாக ('${prevBase}' + ஐ மறைந்து) வந்துள்ளது. தமிழ் இலக்கண விதிப்படி, இரண்டாம் வேற்றுமைத் தொகையில் (உருபு மறைந்து வரும்போது) வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        curr,
+        next,
+        'கடிதம் எழுது, கட்டுரை படைக்க, அறிவிப்பு தயார் செய்க, அட்டவணை தயாரிக்க'
       ),
     };
   }
@@ -674,31 +915,7 @@ function evaluateSandhiPair(
     };
   }
 
-  // 3m-2. உயர்திணை 'ர்' ஈற்றுப் பெயர் + பெயர்ச்சொல் (ஆறாம் வேற்றுமைத் தொகை: முதியோர் தினத்தில், தமிழர் திருநாள், கபிலர் பாட்டு)
-  const isUyirthinaiREnding =
-    prevBase.length > 2 &&
-    /(?:ோர்|அர்|ஆர்|இயர்|வர்|ளர்|ழர்|யர்|லர்|ணர்|னர்|றர்|ரர்|மர்|பர்|கர்|சர்|தர்)$/.test(prevBase) &&
-    !/(?:நீர்|ணீர்|ஊர்|தேர்|போர்|தார்|கார்|சீர்|மலர்|பயிர்|தயிர்|வேர்|நார்|சுவர்|பெயர்|உயிர்|சுடர்|மோர்|முன்னர்|பின்னர்)$/.test(
-      prevBase
-    );
-  if (
-    (isUyirthinaiREnding || HUMAN_OR_DEITY_NOUNS.has(prevBase)) &&
-    curr.pos === 'noun' &&
-    (next.pos === 'noun' || next.pos === 'case_inflected')
-  ) {
-    return {
-      decision: 'migathu',
-      explanation: makeExplanation(
-        'case_6_migaathu',
-        "ஆறாம் வேற்றுமைத் தொகை & 'ர்' மெய்யீற்று விதி (வல்லினம் மிகாது)",
-        'மிகா',
-        `• சொல் பிரிப்பு: ${prevBase} + ${nextBase} = ${prevBase} ${nextBase}.\n• மெய்யீற்று விதி: நிலைமொழியின் இறுதியில் '${prevBase.slice(-2)}' நிற்கும்போது, உயர்திணைப் பெயர்களின் பின் வல்லின ஒற்று ('${sandhiConsonant}்') சேர்ந்து '${prevBase}${sandhiConsonant}் ${nextBase}' என மயங்கி வராது.\n• வேற்றுமை விதி: '${prevBase}து ${nextBase}' என ஆறாம் வேற்றுமை உருபு ('அது') மறைந்து வந்துள்ள ஆறாம் வேற்றுமைத் தொகையில் உயர்திணைக்குப் பின் வல்லினம் மிகாது.`,
-        curr,
-        next,
-        'முதியோர் தினத்தில், தமிழர் திருநாள், கபிலர் பாட்டு, காளி கோயில்'
-      ),
-    };
-  }
+  // 3m-2. உயர்திணை 'ர்' ஈற்றுப் பெயர் + பெயர்ச்சொல் — moved above rakara_eetru_migaathu (3a-6) for priority
 
   // 3n. மென்தொடர்க் குற்றியலுகர வினையெச்சம் (தெரிந்து கொண்டார், நடந்து சென்றான், வந்து போனான்)
   if (curr.pos === 'verb_vinaiyecham' && curr.ugaram?.type === 'men_thodar') {
@@ -730,12 +947,26 @@ function evaluateSandhiPair(
     curr.pos !== 'verb_negative_peyarecham' &&
     curr.pos !== 'noun';
 
+  const isEeOoClitic =
+    prevBase.length > 2 &&
+    (prevBase.endsWith('ோ') || prevBase.endsWith('ே')) &&
+    (curr.pos === 'pronoun' || curr.pos === 'particle') &&
+    !SPECIAL_MIGUM_PREFIX_WORDS.has(prevBase);
+
+  const isUmConcessive =
+    prevBase.length > 3 &&
+    (prevBase.endsWith('ாலும்') || prevBase.endsWith('எனினும்') || prevBase.endsWith('ஆயினும்') ||
+     prevBase.endsWith('போதிலும்') || prevBase.endsWith('ஆகிலும்') ||
+     (curr.pos === 'verb_vinaiyecham' && prevBase.endsWith('ும்')));
+
   if (
     IDAICHOL_MIGAATHU_WORDS.has(prevBase) ||
     curr.subType === 'uri_migaathu' ||
     curr.subType === 'idaichol_migaathu' ||
     curr.subType === 'uvamai_migaathu' ||
     isAaQuestion ||
+    isEeOoClitic ||
+    isUmConcessive ||
     (curr.pos === 'particle' && curr.subType !== 'idaichol_migum' && !SPECIAL_MIGUM_PREFIX_WORDS.has(prevBase))
   ) {
     return {
@@ -744,22 +975,28 @@ function evaluateSandhiPair(
         'idaichol_migaathu',
         curr.subType === 'uri_migaathu'
           ? 'உரிச்சொல் (நனி, கடி, மா — வல்லினம் மிகாது)'
-          : isAaQuestion
-            ? 'வினா இறுதி (ஆ — வல்லினம் மிகாது)'
-            : 'இடைச்சொல் (வல்லினம் மிகா இடம்)',
+          : isAaQuestion || isEeOoClitic
+            ? 'வினா / தேற்ற இடைச்சொல் (ஆ, ஏ, ஓ — வல்லினம் மிகாது)'
+            : isUmConcessive
+              ? 'உம்மை ஈற்று எச்சம் (வந்தும், சொன்னாலும் — வல்லினம் மிகாது)'
+              : 'இடைச்சொல் (வல்லினம் மிகா இடம்)',
         'மிகா',
         curr.subType === 'uri_migaathu'
           ? `'${prevBase}' என்ற உரிச்சொல்லின் பின் வல்லினம் மிகாது.`
-          : isAaQuestion
-            ? `'${prevBase}' என 'ஆ' வினாவெழுத்தில் முடியும் சொல்லின் பின் வல்லினம் மிகாது.`
-            : `'${prevBase}' என்ற இடைச்சொல்லின் பின் வல்லினம் மிகாது.`,
+          : isAaQuestion || isEeOoClitic
+            ? `'${prevBase}' என வினா/தேற்ற இடைச்சொல்லில் (ஆ, ஏ, ஓ) முடியும் சொல்லின் பின் வல்லினம் மிகாது.`
+            : isUmConcessive
+              ? `'${prevBase}' என்ற 'உம்' ஈற்று எச்சம்/இடைச்சொல்லின் பின் வல்லினம் மிகாது.`
+              : `'${prevBase}' என்ற இடைச்சொல்லின் பின் வல்லினம் மிகாது.`,
         curr,
         next,
         curr.subType === 'uri_migaathu'
           ? 'நனி சிறந்தது, கடி நகர், மா பெரிய'
-          : isAaQuestion
-            ? 'அவனா சொன்னான், அப்படியா சொன்னான்'
-            : 'அவனே செய்தான், அது போல் பெரியது'
+          : isAaQuestion || isEeOoClitic
+            ? 'அவனா சொன்னான், அவனோ பேசினான், அவனே தந்தான்'
+            : isUmConcessive
+              ? 'வந்தும் பேசவில்லை, சொன்னாலும் கேட்கவில்லை'
+              : 'அவனே செய்தான், அது போல் பெரியது'
       ),
     };
   }
@@ -996,7 +1233,7 @@ function evaluateSandhiPair(
           `இகர ஈற்று வினையெச்சம் ('${prevBase}') அடுத்து வல்லினம் (${sandhiConsonant}) மிகும்.`,
           curr,
           next,
-          'ஓடிப் போனான், தேடிக் கிடைத்தது'
+          'தேடிப் பார்த்தான், எழுதிப் பழகினான், அகரவரிசைப்படுத்திப் பொருள் தருக, ஓடிப் போனான்'
         ),
       };
     }
@@ -1033,7 +1270,7 @@ function evaluateSandhiPair(
   // 4k. பெயர் + பெயர் (இருபெயரொட்டுப் பண்புத்தொகை, உவமைத்தொகை, வேற்றுமை உருபும் பயனும் உடன்தொக்க தொகை, ய்/ர்/ழ் ஈற்றுப் பெயர்)
   const isHumanTitleR = /(?:ோர்|அர்|ஆர்|இயர்|ஆசிரியர்|தலைவர்|அமைச்சர்|மாணவர்|நண்பர்|தொழிலாளர்|அறிஞர்|கவிஞர்|பெரியார்|பாரதியார்|வள்ளுவர்|கபிலர்)$/.test(prevBase);
   const isYRZhEndingNoun =
-    (prevBase.endsWith('ய்') || prevBase.endsWith('ர்') || prevBase.endsWith('ழ்')) &&
+    (prevBase.endsWith('ய்') || prevBase.endsWith('ழ்')) &&
     !isHumanTitleR &&
     !HUMAN_OR_DEITY_NOUNS.has(prevBase);
 
@@ -1043,7 +1280,7 @@ function evaluateSandhiPair(
     !HUMAN_OR_DEITY_NOUNS.has(prevBase) &&
     !NOUN_COMPOUND_MIGAATHU_WORDS.has(prevBase) &&
     !NOUN_COMPOUND_MIGAATHU_WORDS.has(nextBase) &&
-    (prevBase.endsWith('ை') || prevBase.endsWith('ி') || isYRZhEndingNoun)
+    (prevBase.endsWith('ை') || prevBase.endsWith('ி') || isYRZhEndingNoun || prevBase === 'தண்ணீர்')
   ) {
     const lastDecomp = getLastTamilLetter(prevBase);
     const endingVowelLabel = lastDecomp?.vowel
@@ -1271,8 +1508,232 @@ const GNP_REASON_LABELS: Record<GenderNumberPerson, string> = {
 // 5. Main Check Engine Runner
 // ============================================================================
 
+const MARABU_VAZHUU_MAP: Record<string, { suggestion: string; reason: string; example: string }> = {
+  'சுவற்றில்': {
+    suggestion: 'சுவரில்',
+    reason: "'சுவர் + இல்' என்பது 'சுவரில்' எனப் புணரும்; 'சுவற்றில்' என்பது வழூஉச்சொல்.",
+    example: 'சுவரில் எழுதாதே',
+  },
+  'முயர்ச்சி': {
+    suggestion: 'முயற்சி',
+    reason: "'முயற்சி' என்பதே இலக்கணச் சரியான வடிவம்; 'முயர்ச்சி' என்பது பிழை.",
+    example: 'விடாமுயற்சி வெற்றி தரும்',
+  },
+  'விடாமுயர்ச்சி': {
+    suggestion: 'விடாமுயற்சி',
+    reason: "'விடாமுயற்சி' என்பதே இலக்கணச் சரியான வடிவம்; 'விடாமுயர்ச்சி' என்பது பிழை.",
+    example: 'விடாமுயற்சி வெற்றி தரும்',
+  },
+  'பதட்டம்': {
+    suggestion: 'பதற்றம்',
+    reason: "'பதற்றம்' என்பதே சரியான தமிழ் வடிவம்; 'பதட்டம்' என்பது வழூஉச்சொல்.",
+    example: 'பதற்றம் வேண்டாம்',
+  },
+  'உத்திரவு': {
+    suggestion: 'உத்தரவு',
+    reason: "'உத்தரவு' என்பதே சரியான எழுத்து வடிவம்.",
+    example: 'அரசு உத்தரவு',
+  },
+  'சிலவு': {
+    suggestion: 'செலவு',
+    reason: "'செலவு' என்பதே சரியான இலக்கண வடிவம்; 'சிலவு' என்பது பேச்சு வழக்கு.",
+    example: 'வரவு செலவு',
+  },
+  'அருகாமையில்': {
+    suggestion: 'அருகில்',
+    reason: "'அருகாமை' என்றால் 'அருகில் இல்லாமை' (எதிர்ச்சொல்); 'அருகில்' என்பதே சரியான சொல்.",
+    example: 'பள்ளியின் அருகில்',
+  },
+  'அருகாமை': {
+    suggestion: 'அருகு',
+    reason: "'அருகாமை' என்றால் 'அருகில் இல்லாமை'; 'அருகு / அருகில்' என்பதே சரி.",
+    example: 'வீட்டின் அருகு',
+  },
+  'கோடாலி': {
+    suggestion: 'கோடரி',
+    reason: "'கோடரி' என்பதே இலக்கணச் சரியான சொல்.",
+    example: 'கோடரி கொண்டு வெட்டினான்',
+  },
+  'தலகாணி': {
+    suggestion: 'தலையணை',
+    reason: "'தலையணை' என்பதே சரியான தமிழ் வடிவம்.",
+    example: 'பஞ்சுத் தலையணை',
+  },
+  'கத்திரிக்காய்': {
+    suggestion: 'கத்தரிக்காய்',
+    reason: "'கத்தரிக்காய்' என்பதே சரியான எழுத்து வடிவம்.",
+    example: 'கத்தரிக்காய் கூட்டு',
+  },
+  'வாழக்காய்': {
+    suggestion: 'வாழைக்காய்',
+    reason: "'வாழைக்காய்' என்பதே சரியான எழுத்து வடிவம்.",
+    example: 'வாழைக்காய் வறுவல்',
+  },
+  'நஞ்சை': {
+    suggestion: 'நன்செய்',
+    reason: "'நன்செய்' என்பதே இலக்கணச் சரியான வடிவம்.",
+    example: 'நன்செய் நிலம்',
+  },
+  'புஞ்சை': {
+    suggestion: 'புன்செய்',
+    reason: "'புன்செய்' என்பதே இலக்கணச் சரியான வடிவம்.",
+    example: 'புன்செய் பயிர்',
+  },
+  'தாவாரம்': {
+    suggestion: 'தாழ்வாரம்',
+    reason: "'தாழ்வாரம்' என்பதே சரியான தமிழ் வடிவம்.",
+    example: 'வீட்டுத் தாழ்வாரம்',
+  },
+};
+
+const LITERARY_INTRO_WORDS = new Set([
+  'நூல்', 'கவிதை', 'கதை', 'சிறுகதை', 'பாடல்', 'புதினம்',
+  'ஆசிரியர்', 'கவிஞர்', 'புலவர்', 'எழுத்தாளர்', 'இயற்றியவர்', 'எழுதியவர்', 'நூலாசிரியர்',
+]);
+
+const LITERARY_WORK_NOUNS = new Set([
+  'நூல்', 'கவிதை', 'கதை', 'சிறுகதை', 'பாடல்', 'புதினம்',
+]);
+
+const LITERARY_AUTHORS_AND_CLASSICS = new Set([
+  'பாரதியார்', 'பாரதிதாசன்', 'திருவள்ளுவர்', 'வள்ளுவர்', 'இளங்கோவடிகள்', 'கம்பர்',
+  'ஔவையார்', 'கண்ணதாசன்', 'வைரமுத்து', 'ஜெயகாந்தன்', 'புதுமைப்பித்தன்', 'சுஜாதா', 'கல்கி',
+  'திருக்குறள்', 'சிலப்பதிகாரம்', 'மணிமேகலை', 'பத்துப்பாட்டு', 'எட்டுத்தொகை',
+  'புறநானூறு', 'அகநானூறு', 'குறுந்தொகை',
+]);
+
+const LITERARY_AUTHOR_SUFFIXES = [
+  'அடிகள்', 'ஐயர்', 'தாசன்', 'முனிவர்', 'புலவர்', 'கவிஞர்',
+];
+
+const TAMIL_PERSONAL_NAMES = new Set([
+  'சண்முகம்', 'முருகன்', 'கண்ணன்', 'குமார்', 'ராஜா', 'ராஜன்', 'ராமன்', 'சுந்தரம்',
+  'நடராஜன்', 'செல்வம்', 'செல்வி', 'லட்சுமி', 'மீனாட்சி', 'கவிதா', 'பிரியா', 'கார்த்திக்',
+  'அருண்', 'விக்ரம்', 'பாலாஜி', 'வெங்கடேசன்', 'சுப்பிரமணியன்', 'நாராயணன்', 'பழனிசாமி',
+  'சிதம்பரம்', 'தங்கவேல்', 'மணிவண்ணன்', 'இளங்கோ', 'கலைவை', 'பிரகாஷ்', 'முத்து', 'சிவா',
+  'கிருஷ்ணன்', 'பெருமாள்', 'மகேஷ்', 'சுரேஷ்', 'ரமேஷ்', 'தினேஷ்', 'சந்திரன்', 'சேகர்',
+  'பாபு', 'மணி',
+]);
+
+const TAMIL_PERSON_NAME_SUFFIXES = [
+  'குமார்', 'ராஜ்', 'ராஜன்', 'சாமி', 'வேல்', 'நாதன்', 'மூர்த்தி', 'சுந்தரம்',
+  'செல்வன்', 'செல்வி', 'அழகன்', 'அம்மாள்', 'தேவி', 'நாயகம்', 'லிங்கம்', 'பாண்டியன்',
+  'ராமன்', 'கிருஷ்ணன்', 'பெருமாள்', 'பாலன்', 'சண்முகம்',
+];
+
+const TAMIL_INITIAL_NAME_RE = /^([\u0B80-\u0BFF]{1,3}\.){1,4}[\u0B80-\u0BFF]{0,4}$/;
+const OPENING_TITLE_QUOTE_RE = /^["'“‘(\[«]/;
+const CLOSING_TITLE_QUOTE_RE = /["'”’)\]»][.,;:!?]*$/;
+
+function isLiteraryToken(raw: string | undefined, morph: MorphAnalysis | undefined): boolean {
+  if (!raw || !morph) return false;
+  if (OPENING_TITLE_QUOTE_RE.test(raw) || CLOSING_TITLE_QUOTE_RE.test(raw)) return true;
+
+  const strippedRaw = raw.replace(/^[.,;:!?]+|[.,;:!?]+$/g, '');
+  if (TAMIL_INITIAL_NAME_RE.test(strippedRaw)) return true;
+
+  const candidates = [morph.baseWord, morph.cleaned].filter(Boolean);
+  for (const cand of candidates) {
+    if (
+      LITERARY_INTRO_WORDS.has(cand) ||
+      LITERARY_AUTHORS_AND_CLASSICS.has(cand) ||
+      TAMIL_PERSONAL_NAMES.has(cand)
+    ) {
+      return true;
+    }
+    if (
+      LITERARY_AUTHOR_SUFFIXES.some((suffix) => cand.length > suffix.length + 1 && cand.endsWith(suffix)) ||
+      TAMIL_PERSON_NAME_SUFFIXES.some((suffix) => cand.length > suffix.length + 1 && cand.endsWith(suffix))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isInsideQuotedTitle(rawWords: string[], index: number): boolean {
+  const quotePairs: Array<[string, string]> = [
+    ['"', '"'],
+    ["'", "'"],
+    ['“', '”'],
+    ['‘', '’'],
+    ['(', ')'],
+    ['[', ']'],
+    ['«', '»'],
+  ];
+  for (const [open, close] of quotePairs) {
+    let depth = 0;
+    for (let k = 0; k <= index; k++) {
+      const tok = rawWords[k] || '';
+      if (open === close) {
+        for (const ch of tok) {
+          if (ch === open) depth = depth === 0 ? 1 : 0;
+        }
+      } else {
+        for (const ch of tok) {
+          if (ch === open) depth++;
+          else if (ch === close && depth > 0) depth--;
+        }
+      }
+      if (k === index && depth > 0) return true;
+    }
+  }
+  return false;
+}
+
+function isLiteraryTitleOrAuthor(rawWords: string[], index: number, morphList: MorphAnalysis[]): boolean {
+  const currRaw = rawWords[index];
+  const nextRaw = rawWords[index + 1];
+  const prevRaw = index > 0 ? rawWords[index - 1] : undefined;
+  const curr = morphList[index];
+  const next = morphList[index + 1];
+  const prev = index > 0 ? morphList[index - 1] : undefined;
+
+  if (isInsideQuotedTitle(rawWords, index) || (nextRaw && isInsideQuotedTitle(rawWords, index + 1))) {
+    return true;
+  }
+
+  // Name intro phrases (e.g., இயற்பெயர் கண்ணன்) are handled explicitly by name_intro_migaathu
+  if (curr && NAME_INTRO_MIGAATHU_WORDS.has(curr.baseWord)) {
+    return false;
+  }
+
+  // Do not treat generic work nouns as literary skip when they are the following noun (e.g., இந்த கதை, முழு கதை)
+  const currIsLiterary = isLiteraryToken(currRaw, curr);
+  const prevIsLiterary = prev ? isLiteraryToken(prevRaw, prev) : false;
+  const nextIsNonIntroLiterary =
+    next &&
+    !LITERARY_INTRO_WORDS.has(next.baseWord) &&
+    isLiteraryToken(nextRaw, next);
+
+  if (currIsLiterary || prevIsLiterary || nextIsNonIntroLiterary) {
+    return true;
+  }
+
+  // Following context: "... என்ற/என்னும் நூல்/கவிதை/கதை/பாடல்/புதினம்"
+  if (
+    next &&
+    (next.baseWord === 'என்ற' || next.baseWord === 'என்னும்') &&
+    morphList[index + 2] &&
+    LITERARY_WORK_NOUNS.has(morphList[index + 2].baseWord)
+  ) {
+    return true;
+  }
+  if (
+    curr &&
+    (curr.baseWord === 'என்ற' || curr.baseWord === 'என்னும்') &&
+    next &&
+    LITERARY_WORK_NOUNS.has(next.baseWord)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[] {
   if (!text || !text.trim()) return [];
+  ensureWasmTamilReady().catch(() => {});
 
   const rawWords = text.trim().split(/\s+/);
   const cleanWords = rawWords.map(w => getCleanTamilWord(w));
@@ -1297,7 +1758,7 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
     const wordIdx = text.indexOf(word, lastIndex);
     if (i > 0 && wordIdx !== -1) {
       const betweenText = text.substring(lastIndex, wordIdx);
-      if (betweenText.includes('\n') || betweenText.includes('\r')) {
+      if (betweenText.includes('\n') || betweenText.includes('\r') || betweenText.includes('\t')) {
         wordNewlines[i - 1] = true;
       }
     }
@@ -1354,6 +1815,27 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
       sandhiDecision: 'none',
     };
 
+    // 0. மரபுப் பிழை / வழூஉச்சொல் திருத்தம்
+    const marabuEntry = MARABU_VAZHUU_MAP[curr.baseWord];
+    if (marabuEntry && isGrammarRuleActive('marabu_vazhuu', 'none', config)) {
+      const exp: GrammarExplanation = {
+        ruleId: 'marabu_vazhuu',
+        ruleTitle: 'மரபுப் பிழை / வழூஉச்சொல் திருத்தம்',
+        category: 'எழுத்து',
+        explanation: marabuEntry.reason,
+        example: marabuEntry.example,
+        word1Pos: curr.posLabelTamil,
+        word2Pos: '',
+        confidence: 'certain',
+      };
+      item.status = 'grammar-error';
+      item.suggestion = marabuEntry.suggestion;
+      item.ruleId = 'marabu_vazhuu';
+      item.detailedReasons!.push(exp);
+      item.reasons.push(exp.explanation);
+      return item;
+    }
+
     if (!next) return item;
 
     // 0.5. துணைவினை ('கொள்') இணைப்பு விதி:
@@ -1399,8 +1881,15 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
       return item;
     }
 
+    const skipLiterarySandhi =
+      isGrammarRuleActive('literary_author_skip', 'none', config) &&
+      isLiteraryTitleOrAuthor(rawWords, i, morphList);
+
     // 1. Evaluate Sandhi (ஒற்றுப்பிழை)
-    const sandhiEval = evaluateSandhiPair(curr, next, isBoundary[i], customSandhiRules);
+    const isClauseEluvai = isClauseSubjectBeforePassivePredicate(morphList, i, isBoundary);
+    const sandhiEval = skipLiterarySandhi
+      ? null
+      : evaluateSandhiPair(curr, next, isBoundary[i], customSandhiRules, isClauseEluvai);
     if (sandhiEval && isGrammarRuleActive(sandhiEval.explanation.ruleId, sandhiEval.decision, config)) {
       item.sandhiDecision = sandhiEval.decision;
       item.ruleId = sandhiEval.explanation.ruleId;
@@ -1413,6 +1902,16 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
           item.suggestion = original + sandhiChar + '\u0BCD';
           item.detailedReasons!.push(sandhiEval.explanation);
           item.reasons.push(sandhiEval.explanation.explanation);
+        } else if (curr.hasAttachedSandhi && sandhiChar && curr.attachedSandhiChar !== (sandhiChar + '\u0BCD')) {
+          const correctedWord = original.slice(0, -2) + sandhiChar + '\u0BCD';
+          const mismatchExp: GrammarExplanation = {
+            ...sandhiEval.explanation,
+            explanation: `வருமொழி '${next.baseWord}' '${sandhiChar}' வர்க்க எழுத்தில் தொடங்குவதால் '${curr.attachedSandhiChar || ''}' ஒற்று தவறானது; இனமான '${sandhiChar}்' ஒற்று மட்டுமே மிக வேண்டும் (${original} → ${correctedWord}).\n${sandhiEval.explanation.explanation}`,
+          };
+          item.status = 'spelling-error';
+          item.suggestion = correctedWord;
+          item.detailedReasons!.push(mismatchExp);
+          item.reasons.push(mismatchExp.explanation);
         } else {
           // Already has the right sandhi; record explanation for inspection
           item.detailedReasons!.push(sandhiEval.explanation);
@@ -1427,6 +1926,28 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
           item.detailedReasons!.push(sandhiEval.explanation);
         }
       }
+    } else if (
+      !skipLiterarySandhi &&
+      !isBoundary[i] &&
+      curr.hasAttachedSandhi &&
+      next.baseWord &&
+      !getInitialSandhiConsonant(next.baseWord)
+    ) {
+      const delExp = makeExplanation(
+        'vallinam_migaamai',
+        'வல்லினம் அல்லாத எழுத்தின் முன் ஒற்று மிகாது',
+        'மிகா',
+        `வருமொழி '${next.baseWord}' க, ச, த, ப ஆகிய வல்லின எழுத்துகளில் தொடங்காததால் வல்லின ஒற்று ('${curr.attachedSandhiChar || ''}') மிகக் கூடாது.`,
+        curr,
+        next,
+        'அவ்வோசைக்குச் சான்று இல்லை, அவ்வோசைக்கு இல்லை'
+      );
+      item.status = 'spelling-error';
+      item.suggestion = original.slice(0, -2);
+      item.sandhiDecision = 'migathu';
+      item.ruleId = 'vallinam_migaamai';
+      item.detailedReasons!.push(delExp);
+      item.reasons.push(delExp.explanation);
     }
 
     // 2. Traditional Rules: ஓர் / ஒரு, ஈர் / இரு, அஃது / அது
@@ -1497,25 +2018,68 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
 
       const verbIdx = clauseIndices[clauseIndices.length - 1];
       const verbMorph = morphList[verbIdx];
-      if (verbMorph.pos !== 'verb_finite' || results[verbIdx].status !== 'correct') continue;
+      const isFiniteVerbCandidate =
+        verbMorph.pos === 'verb_finite' ||
+        (verbMorph.pos === 'noun' &&
+          !MALE_WORDS.has(verbMorph.baseWord) &&
+          !FEMALE_WORDS.has(verbMorph.baseWord) &&
+          /(?:றான்|தான்|னான்|பான்|வான்|ன்றான்|ட்டான்|ந்தான்|றாள்|தாள்|னாள்|பாள்|வாள்|ன்றாள்|ட்டாள்|ந்தாள்|றேன்|தேன்|னேன்|பேன்|வேன்|றோம்|தோம்|னோம்|போம்|வோம்|றீர்கள்|தீர்கள்|னீர்கள்|பீர்கள்|வீர்கள்|றார்கள்|தார்கள்|னார்கள்|பார்கள்|வார்கள்|ந்தனர்)$/.test(
+            verbMorph.baseWord
+          ));
+      if (!isFiniteVerbCandidate || results[verbIdx].status !== 'correct') continue;
 
       const verbGnp = inferVerbGnp(verbMorph.baseWord);
       if (!verbGnp) continue;
 
-      // Find the closest unambiguous subject candidate in the clause
+      const isFirstOrSecondPersonVerb =
+        verbGnp === '1st_sg' || verbGnp === '1st_pl' || verbGnp === '2nd_sg' || verbGnp === '2nd_pl';
+      const isHumanThirdPersonVerb =
+        verbGnp === 'male' || verbGnp === 'female' || verbGnp === 'honorific_sg' || verbGnp === 'honorific_pl';
+
+      // Find the head subject candidate in the clause.
+      // - For 1st/2nd person verbs: only match explicit 1st/2nd person pronouns (pro-drop otherwise).
+      // - For human 3rd person verbs: only match explicit human/pronoun subjects (not inanimate objects or pro-drop/proper nouns).
+      // - For neuter verbs: if a bare inanimate noun directly precedes the verb (head noun of genitive NP like "தமிழர் பண்பாடு சிறந்தது"), prefer it.
       let subjectIdx = -1;
       let subjectGnp: GenderNumberPerson | null = null;
       for (const idx of clauseIndices) {
         if (idx === verbIdx) continue;
-        const gnp = inferSubjectGnp(morphList[idx]);
-        if (gnp) {
-          subjectIdx = idx;
-          subjectGnp = gnp;
-          break;
+        const tok = morphList[idx];
+        const gnp = inferSubjectGnp(tok);
+        const isFirstOrSecondPronoun =
+          gnp === '1st_sg' || gnp === '1st_pl' || gnp === '2nd_sg' || gnp === '2nd_pl';
+        const isHumanSubject =
+          gnp === 'male' || gnp === 'female' || gnp === 'honorific_sg' || gnp === 'honorific_pl' || isFirstOrSecondPronoun;
+
+        if (isFirstOrSecondPersonVerb) {
+          if (isFirstOrSecondPronoun) {
+            subjectIdx = idx;
+            subjectGnp = gnp;
+            break;
+          }
+        } else if (isHumanThirdPersonVerb) {
+          if (isHumanSubject) {
+            subjectIdx = idx;
+            subjectGnp = gnp;
+            break;
+          }
+        } else {
+          if (gnp) {
+            subjectIdx = idx;
+            subjectGnp = gnp;
+          } else if (tok.pos === 'noun' && !tok.caseNumber && !tok.isVerbLike) {
+            subjectIdx = idx;
+            subjectGnp = tok.baseWord.endsWith('கள்') ? 'neuter_pl' : 'neuter_sg';
+          }
         }
       }
 
-      if (subjectIdx !== -1 && subjectGnp && subjectGnp !== verbGnp) {
+      // Allow honorific plural/singular agreement for singular human subjects (e.g., "ஓர் அரசன் நாட்டை ஆண்டார்")
+      const isValidHonorificAgreement =
+        (subjectGnp === 'male' || subjectGnp === 'female' || subjectGnp === 'honorific_sg') &&
+        (verbGnp === 'honorific_sg' || verbGnp === 'honorific_pl');
+
+      if (subjectIdx !== -1 && subjectGnp && subjectGnp !== verbGnp && !isValidHonorificAgreement) {
         const corrected = correctVerbEnding(verbMorph.baseWord, subjectGnp);
         if (corrected !== verbMorph.baseWord) {
           const reasonText = `${GNP_REASON_LABELS[subjectGnp]} எழுவாய்க்குப் பின் (${morphList[subjectIdx].baseWord}) வினைமுற்று '${corrected}' என முடிய வேண்டும்.`;

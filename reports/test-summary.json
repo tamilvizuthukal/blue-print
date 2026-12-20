@@ -1,0 +1,168 @@
+{
+  "generatedAt": "2026-12-20T17:47:29.410Z",
+  "startedAt": "2026-12-20T17:47:16.095Z",
+  "strictMode": false,
+  "totals": {
+    "total": 189,
+    "passed": 186,
+    "failed": 3,
+    "skipped": 0
+  },
+  "corePass": true,
+  "suites": [
+    {
+      "name": "Node Core Unit Suites",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 44,
+      "passed": 44,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Morphology Schema Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Subject-Verb Agreement Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "API Integration Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "NLP Bridge Integration Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Semantic Guard Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Proofread API Integration Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Phase 9 Monitoring Integration Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Phase 10 No-Op & Rule Audit Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Tamil Grammar Rules Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 19,
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Question Paper Layout & Renderer (Pre-Existing Baseline)",
+      "runner": "node --test",
+      "preExisting": true,
+      "exitCode": 1,
+      "status": "known-failing",
+      "total": 63,
+      "passed": 60,
+      "failed": 3,
+      "skipped": 0
+    },
+    {
+      "name": "Rust Tamil Engine",
+      "runner": "cargo test --manifest-path rust-tamil-engine/Cargo.toml",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Python Tamil Proofreader",
+      "runner": "python -m unittest discover -s tests/python -v",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 24,
+      "passed": 24,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "JSONL Fixture Validation",
+      "runner": "C:\\Program Files\\nodejs\\node.exe scripts/validate-fixtures.mjs",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  ]
+}

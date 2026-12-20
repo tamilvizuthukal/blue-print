@@ -1,0 +1,450 @@
+{
+  "generatedAt": "2026-12-20T17:46:46.839Z",
+  "datasetPath": "tests/linguistic/linguistic-cases.jsonl",
+  "totalCases": 77,
+  "jsEngine": {
+    "overall": {
+      "tp": 40,
+      "fp": 0,
+      "fn": 0,
+      "tn": 37,
+      "total": 77,
+      "precisionPct": 100,
+      "recallPct": 100,
+      "f1Pct": 100,
+      "fprPct": 0,
+      "noOpAccuracyPct": 100,
+      "accuracyPct": 100
+    },
+    "byCategory": {
+      "sandhi": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "tn": 29,
+        "total": 57,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      },
+      "spelling": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0,
+        "total": 3,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": null,
+        "noOpAccuracyPct": null,
+        "accuracyPct": 100
+      },
+      "grammar": {
+        "tp": 5,
+        "fp": 0,
+        "fn": 0,
+        "tn": 3,
+        "total": 8,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      },
+      "morphology": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0,
+        "total": 1,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": null,
+        "noOpAccuracyPct": null,
+        "accuracyPct": 100
+      },
+      "semantic": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "tn": 5,
+        "total": 8,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      }
+    },
+    "byCaseType": {
+      "positive": {
+        "tp": 32,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0,
+        "total": 32,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": null,
+        "noOpAccuracyPct": null,
+        "accuracyPct": 100
+      },
+      "negative": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 18,
+        "total": 18,
+        "precisionPct": null,
+        "recallPct": null,
+        "f1Pct": null,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      },
+      "exception": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 10,
+        "total": 10,
+        "precisionPct": null,
+        "recallPct": null,
+        "f1Pct": null,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      },
+      "conflict": {
+        "tp": 5,
+        "fp": 0,
+        "fn": 0,
+        "tn": 4,
+        "total": 9,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      },
+      "semantic": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "tn": 5,
+        "total": 8,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 100
+      }
+    },
+    "failures": []
+  },
+  "wasmEngine": {
+    "overall": {
+      "tp": 34,
+      "fp": 7,
+      "fn": 6,
+      "tn": 30,
+      "total": 77,
+      "precisionPct": 82.93,
+      "recallPct": 85,
+      "f1Pct": 83.95,
+      "fprPct": 18.92,
+      "noOpAccuracyPct": 81.08,
+      "accuracyPct": 83.12
+    },
+    "byCategory": {
+      "sandhi": {
+        "tp": 26,
+        "fp": 6,
+        "fn": 2,
+        "tn": 23,
+        "total": 57,
+        "precisionPct": 81.25,
+        "recallPct": 92.86,
+        "f1Pct": 86.67,
+        "fprPct": 20.69,
+        "noOpAccuracyPct": 79.31,
+        "accuracyPct": 85.96
+      },
+      "spelling": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "tn": 0,
+        "total": 3,
+        "precisionPct": 100,
+        "recallPct": 33.33,
+        "f1Pct": 50,
+        "fprPct": null,
+        "noOpAccuracyPct": null,
+        "accuracyPct": 33.33
+      },
+      "grammar": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 2,
+        "tn": 3,
+        "total": 8,
+        "precisionPct": 100,
+        "recallPct": 60,
+        "f1Pct": 75,
+        "fprPct": 0,
+        "noOpAccuracyPct": 100,
+        "accuracyPct": 75
+      },
+      "morphology": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0,
+        "total": 1,
+        "precisionPct": 100,
+        "recallPct": 100,
+        "f1Pct": 100,
+        "fprPct": null,
+        "noOpAccuracyPct": null,
+        "accuracyPct": 100
+      },
+      "semantic": {
+        "tp": 3,
+        "fp": 1,
+        "fn": 0,
+        "tn": 4,
+        "total": 8,
+        "precisionPct": 75,
+        "recallPct": 100,
+        "f1Pct": 85.71,
+        "fprPct": 20,
+        "noOpAccuracyPct": 80,
+        "accuracyPct": 87.5
+      }
+    },
+    "byCaseType": {
+      "positive": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 4,
+        "tn": 0,
+        "total": 32,
+        "precisionPct": 100,
+        "recallPct": 87.5,
+        "f1Pct": 93.33,
+        "fprPct": null,
+        "noOpAccuracyPct": null,
+        "accuracyPct": 87.5
+      },
+      "negative": {
+        "tp": 0,
+        "fp": 2,
+        "fn": 0,
+        "tn": 16,
+        "total": 18,
+        "precisionPct": 0,
+        "recallPct": null,
+        "f1Pct": null,
+        "fprPct": 11.11,
+        "noOpAccuracyPct": 88.89,
+        "accuracyPct": 88.89
+      },
+      "exception": {
+        "tp": 0,
+        "fp": 2,
+        "fn": 0,
+        "tn": 8,
+        "total": 10,
+        "precisionPct": 0,
+        "recallPct": null,
+        "f1Pct": null,
+        "fprPct": 20,
+        "noOpAccuracyPct": 80,
+        "accuracyPct": 80
+      },
+      "conflict": {
+        "tp": 3,
+        "fp": 2,
+        "fn": 2,
+        "tn": 2,
+        "total": 9,
+        "precisionPct": 60,
+        "recallPct": 60,
+        "f1Pct": 60,
+        "fprPct": 50,
+        "noOpAccuracyPct": 50,
+        "accuracyPct": 55.56
+      },
+      "semantic": {
+        "tp": 3,
+        "fp": 1,
+        "fn": 0,
+        "tn": 4,
+        "total": 8,
+        "precisionPct": 75,
+        "recallPct": 100,
+        "f1Pct": 85.71,
+        "fprPct": 20,
+        "noOpAccuracyPct": 80,
+        "accuracyPct": 87.5
+      }
+    },
+    "failures": [
+      {
+        "test_id": "TA-TEST-025",
+        "rule_id": "TA-SPELL-002",
+        "category": "spelling",
+        "case_type": "positive",
+        "should_flag": true,
+        "flagged": false,
+        "input": "அந்தக் பையன் வந்தான்.",
+        "details": []
+      },
+      {
+        "test_id": "TA-TEST-026",
+        "rule_id": "TA-GRAM-001",
+        "category": "grammar",
+        "case_type": "positive",
+        "should_flag": true,
+        "flagged": false,
+        "input": "ஒரு அரசன் நாட்டை ஆண்டான்.",
+        "details": []
+      },
+      {
+        "test_id": "TA-TEST-027",
+        "rule_id": "TA-GRAM-001",
+        "category": "grammar",
+        "case_type": "positive",
+        "should_flag": true,
+        "flagged": false,
+        "input": "ஓர் மரம் தோட்டத்தில் நின்றது.",
+        "details": []
+      },
+      {
+        "test_id": "TA-TEST-029",
+        "rule_id": "TA-SPELL-001",
+        "category": "spelling",
+        "case_type": "positive",
+        "should_flag": true,
+        "flagged": false,
+        "input": "விடாமுயர்ச்சி வெற்றி தரும்.",
+        "details": []
+      },
+      {
+        "test_id": "TA-TEST-037",
+        "rule_id": "TA-SANDHI-020",
+        "category": "sandhi",
+        "case_type": "negative",
+        "should_flag": false,
+        "flagged": true,
+        "input": "அது கண்டேன்.",
+        "details": [
+          "கண்டேன்->கண்டது(ezhuvai_payanilai_agreement)"
+        ]
+      },
+      {
+        "test_id": "TA-TEST-050",
+        "rule_id": "TA-SANDHI-005",
+        "category": "sandhi",
+        "case_type": "negative",
+        "should_flag": false,
+        "flagged": true,
+        "input": "பறவை படபட என்று பறந்தது.",
+        "details": [
+          "பறவை->பறவைப்(vetrumai_2_migum)"
+        ]
+      },
+      {
+        "test_id": "TA-TEST-058",
+        "rule_id": "TA-SANDHI-007",
+        "category": "sandhi",
+        "case_type": "exception",
+        "should_flag": false,
+        "flagged": true,
+        "input": "பாவை விளக்கு போன்றவை உள்ளன.",
+        "details": [
+          "விளக்கு->விளக்குப்(vetrumai_4_migum)"
+        ]
+      },
+      {
+        "test_id": "TA-TEST-060",
+        "rule_id": "TA-SANDHI-001",
+        "category": "sandhi",
+        "case_type": "exception",
+        "should_flag": false,
+        "flagged": true,
+        "input": "அந்த, பையன் வந்தான்.",
+        "details": [
+          "அந்த->அந்தப்(suttu_vina_migum)"
+        ]
+      },
+      {
+        "test_id": "TA-TEST-061",
+        "rule_id": "TA-SANDHI-004",
+        "category": "sandhi",
+        "case_type": "conflict",
+        "should_flag": false,
+        "flagged": true,
+        "input": "உணவு பொருள்கள் வாங்கினோம்.",
+        "details": [
+          "வாங்கினோம்->வாங்கினார்கள்(ezhuvai_payanilai_agreement)"
+        ]
+      },
+      {
+        "test_id": "TA-TEST-062",
+        "rule_id": "TA-SANDHI-004",
+        "category": "sandhi",
+        "case_type": "conflict",
+        "should_flag": true,
+        "flagged": false,
+        "input": "நல்ல உணவு பழக்கம் அவசியம்.",
+        "details": []
+      },
+      {
+        "test_id": "TA-TEST-066",
+        "rule_id": "TA-SANDHI-026",
+        "category": "sandhi",
+        "case_type": "conflict",
+        "should_flag": true,
+        "flagged": false,
+        "input": "வராதத் துன்பம் இல்லை.",
+        "details": []
+      },
+      {
+        "test_id": "TA-TEST-067",
+        "rule_id": "TA-SANDHI-004",
+        "category": "sandhi",
+        "case_type": "conflict",
+        "should_flag": false,
+        "flagged": true,
+        "input": "கட்டுரை தயார் செய்க.",
+        "details": [
+          "கட்டுரை->கட்டுரைத்(vetrumai_2_migum)"
+        ]
+      },
+      {
+        "test_id": "TA-TEST-070",
+        "rule_id": "TA-SEM-001",
+        "category": "semantic",
+        "case_type": "semantic",
+        "should_flag": false,
+        "flagged": true,
+        "input": "நான் நேற்று பள்ளிக்குச் செல்லவில்லை.",
+        "details": [
+          "நேற்று->நேற்றுப்(van_thodar_migum)"
+        ]
+      }
+    ]
+  }
+}
