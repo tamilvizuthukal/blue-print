@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-20T17:58:08.324Z",
-  "startedAt": "2026-12-20T17:57:50.729Z",
+  "generatedAt": "2026-12-20T18:00:48.938Z",
+  "startedAt": "2026-12-20T18:00:31.537Z",
   "strictMode": false,
   "totals": {
-    "total": 189,
-    "passed": 186,
-    "failed": 3,
+    "total": 196,
+    "passed": 191,
+    "failed": 5,
     "skipped": 0
   },
-  "corePass": true,
+  "corePass": false,
   "suites": [
     {
       "name": "Node Core Unit Suites",
@@ -107,6 +107,28 @@
       "total": 3,
       "passed": 3,
       "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Phase 14 Contextual Grammar Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 0,
+      "status": "passed",
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "name": "Phase 15 Hybrid Engine Suite",
+      "runner": "node --test",
+      "preExisting": false,
+      "exitCode": 1,
+      "status": "failed",
+      "total": 3,
+      "passed": 1,
+      "failed": 2,
       "skipped": 0
     },
     {

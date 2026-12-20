@@ -9,7 +9,7 @@
  */
 
 const { checkSubjectVerbAgreement } = require('./subjectVerbChecker');
-const { validateCandidateEdit } = require('./semanticGuard');
+const { guardChange } = require('./semanticGuard');
 
 const PHENOMENA_CATALOG = [
   'subject_verb_agreement',
@@ -70,8 +70,8 @@ const REAL_WORD_CONFUSION_RULES = [
 
 const COLLOQUIAL_TO_FORMAL = [
   { pattern: /^(.+)இச்சு$/, replace: (m) => `${m[1]}ியது`, label: 'பேச்சு வழக்கு (-இச்சு -> -இயது)' },
-  { pattern: /^(.+)போச்சு$/, replace: (m) => `${m[1]}போயிற்று`, label: 'பேச்சு வழக்கு (போச்சு -> போயிற்று)' },
-  { pattern: /^(.+)வந்துச்சு$/, replace: (m) => `${m[1]}வந்தது`, label: 'பேச்சு வழக்கு (வந்துச்சு -> வந்தது)' },
+  { pattern: /^(.*)போச்சு$/, replace: (m) => `${m[1]}போயிற்று`, label: 'பேச்சு வழக்கு (போச்சு -> போயிற்று)' },
+  { pattern: /^(.*)வந்துச்சு$/, replace: (m) => `${m[1]}வந்தது`, label: 'பேச்சு வழக்கு (வந்துச்சு -> வந்தது)' },
   { pattern: /^(.+)இட்டான்$/, replace: (m) => `${m[1]}விட்டான்`, label: 'பேச்சு வழக்கு (-இட்டான் -> -விட்டான்)' },
   { pattern: /^(.+)இட்டாள்$/, replace: (m) => `${m[1]}விட்டாள்`, label: 'பேச்சு வழக்கு (-இட்டாள் -> -விட்டாள்)' },
 ];
@@ -168,9 +168,9 @@ function checkContextualGrammar(text, options = {}) {
       auto_apply: false,
       reason: issue.reason,
     };
-    const guard = validateCandidateEdit(norm, cand);
-    if (guard.allowed) {
-      issues.push(cand);
+    const guard = guardChange(norm, cand);
+    if (!guard.semantic_risk) {
+      issues.push(guard);
     }
   }
 
@@ -234,9 +234,9 @@ function checkContextualGrammar(text, options = {}) {
               auto_apply: false,
               reason: rule.reason,
             };
-            const guard = validateCandidateEdit(norm, cand);
-            if (guard.allowed) {
-              issues.push(cand);
+            const guard = guardChange(norm, cand);
+            if (!guard.semantic_risk) {
+              issues.push(guard);
             }
           }
         }
@@ -264,9 +264,9 @@ function checkContextualGrammar(text, options = {}) {
               needs_human_review: true,
               reason: `${col.label}: எழுத்து வழக்கில் '${formalWord}' எனப் பயன்படுத்துவது சிறந்தது.`,
             };
-            const guard = validateCandidateEdit(norm, cand);
-            if (guard.allowed) {
-              issues.push(cand);
+            const guard = guardChange(norm, cand);
+            if (!guard.semantic_risk) {
+              issues.push(guard);
             }
           }
         }
