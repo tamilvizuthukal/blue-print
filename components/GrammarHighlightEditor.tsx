@@ -153,7 +153,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     visible: boolean;
     word: string;
     nextWord?: string;
-    errorType?: 'grammar' | 'database';
+    errorType?: 'grammar' | 'database' | 'selection';
+    canDeleteFromDb?: boolean;
+    canAddGrammarRule?: boolean;
     x: number;
     y: number;
     inDatabase: boolean;
@@ -163,6 +165,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     word: '',
     nextWord: '',
     errorType: 'database',
+    canDeleteFromDb: false,
+    canAddGrammarRule: false,
     x: 0,
     y: 0,
     inDatabase: false,
@@ -1135,20 +1139,26 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         .toString()
         .replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '')
         .trim();
-      const isSingleWord = Boolean(selectedClean && !/\s/.test(selectedClean));
-      if (isSingleWord) {
-        const isMisspelledWord = misspelled.includes(selectedClean);
-        const isSpellingHighlight = Boolean(target.closest('.tamil-spelling-highlight'));
-        if (!isMisspelledWord && !isSpellingHighlight) {
+      const selectedWords = selectedClean.split(/\s+/).filter(Boolean);
+      if (selectedWords.length >= 1) {
+        const primaryWord = selectedWords[0];
+        const secondWord = selectedWords[1] || findNextWordAfter(primaryWord, target);
+        const isSingleWord = selectedWords.length === 1;
+        const isMisspelledWord = isSingleWord && (misspelled.includes(primaryWord) || Boolean(target.closest('.tamil-spelling-highlight')));
+        const canDeleteFromDb = isSingleWord && !isMisspelledWord;
+        const canAddGrammarRule = isAdminUser;
+        if (canDeleteFromDb || canAddGrammarRule) {
           setTooltip(prev => ({ ...prev, visible: false }));
           setContextMenu({
             visible: true,
-            word: selectedClean,
-            nextWord: '',
-            errorType: 'database',
+            word: primaryWord,
+            nextWord: secondWord,
+            errorType: 'selection',
+            canDeleteFromDb,
+            canAddGrammarRule,
             x,
             y,
-            inDatabase: true,
+            inDatabase: canDeleteFromDb,
             deleting: false,
           });
           return true;
@@ -1630,11 +1640,18 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           if (restProps.onContextMenu) restProps.onContextMenu(e);
         }}
         onTouchStart={(e) => {
-          if (isAdminUser && e.touches.length === 1) {
+          if (e.touches.length === 1) {
             const touch = e.touches[0];
             const target = e.target as HTMLElement;
-            const grammarSpan = target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight');
-            if (grammarSpan) {
+            const grammarSpan = isAdminUser ? target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight') : null;
+            const sel = window.getSelection();
+            const hasActiveSelection = Boolean(
+              sel &&
+              !sel.isCollapsed &&
+              sel.rangeCount > 0 &&
+              editorRef.current?.contains(sel.anchorNode)
+            );
+            if (grammarSpan || hasActiveSelection) {
               longPressStartRef.current = { x: touch.clientX, y: touch.clientY };
               longPressTriggeredRef.current = false;
               if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
@@ -1730,12 +1747,39 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
               contextMenu.errorType === 'grammar'
                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-slate-100 text-slate-700'
+                : contextMenu.errorType === 'selection'
+                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                  : 'bg-slate-100 text-slate-700'
             }`}>
-              {contextMenu.errorType === 'grammar' ? 'இலக்கணப் பிழை' : 'டேட்டாபேஸ்'}
+              {contextMenu.errorType === 'grammar' ? 'இலக்கணப் பிழை' : contextMenu.errorType === 'selection' ? 'தேர்வு' : 'டேட்டாபேஸ்'}
             </span>
           </div>
-          {contextMenu.errorType === 'grammar' ? (
+          {contextMenu.errorType === 'selection' ? (
+            <>
+              {contextMenu.canDeleteFromDb && (
+                <button
+                  type="button"
+                  disabled={contextMenu.deleting}
+                  onClick={handleRemoveFromDatabase}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-rose-700 hover:bg-rose-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
+                >
+                  <Trash2 size={14} className="shrink-0" />
+                  <span>{contextMenu.deleting ? 'நீக்கப்படுகிறது...' : 'Remove from Database (டேட்டாபேசில் இருந்து நீக்கவும்)'}</span>
+                </button>
+              )}
+              {contextMenu.canAddGrammarRule && (
+                <button
+                  type="button"
+                  disabled={contextMenu.deleting}
+                  onClick={handleAddRuleFromContext}
+                  className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-indigo-700 hover:bg-indigo-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
+                >
+                  <Plus size={14} className="shrink-0" />
+                  <span>புதிய விதியைச் சேர் (இலக்கண லாட்ஜிக்)</span>
+                </button>
+              )}
+            </>
+          ) : contextMenu.errorType === 'grammar' ? (
             <>
               <button
                 type="button"
