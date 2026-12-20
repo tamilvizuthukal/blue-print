@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronLeft, Sun, Moon, Sparkles, Loader2, AlertCircle, HelpCircle, CheckCircle, KeyRound, Eye, EyeOff, BookOpen } from 'lucide-react';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import {
@@ -79,6 +79,107 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
     const [hasGeminiAnalyzed, setHasGeminiAnalyzed] = useState(false);
 
     const [activeResultTab, setActiveResultTab] = useState<'local' | 'gemini'>('local');
+    const editorContainerRef = useRef<HTMLDivElement>(null);
+    const lastJumpRef = useRef<{ word: string; matchIndex: number }>({ word: '', matchIndex: -1 });
+
+    const handleTextChange = (nextHtml: string) => {
+        setText(nextHtml);
+        if (!extractPlainText(nextHtml)) {
+            setLocalIssues([]);
+            setGeminiIssues([]);
+            setHasLocalAnalyzed(false);
+            setHasGeminiAnalyzed(false);
+            setLocalError(null);
+            setGeminiError(null);
+            lastJumpRef.current = { word: '', matchIndex: -1 };
+        }
+    };
+
+    const focusAndHighlightWordInEditor = (rawWord: string) => {
+        const target = (rawWord || '').replace(/\u00a0/g, ' ').trim();
+        const container = editorContainerRef.current;
+        if (!target || !container) return;
+
+        const editorEl = container.querySelector('[contenteditable="true"]') as HTMLElement | null;
+        if (!editorEl) return;
+
+        const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
+        const matches: Array<{ node: Text; start: number; end: number }> = [];
+        let node: Text | null;
+
+        while ((node = walker.nextNode() as Text | null)) {
+            const textVal = (node.nodeValue || '').replace(/\u00a0/g, ' ');
+            if (!textVal) continue;
+            let searchFrom = 0;
+            while (searchFrom < textVal.length) {
+                const idx = textVal.indexOf(target, searchFrom);
+                if (idx === -1) break;
+                matches.push({ node, start: idx, end: idx + target.length });
+                searchFrom = idx + target.length;
+            }
+        }
+
+        if (matches.length === 0) return;
+
+        const nextMatchIndex =
+            lastJumpRef.current.word === target
+                ? (lastJumpRef.current.matchIndex + 1) % matches.length
+                : 0;
+        lastJumpRef.current = { word: target, matchIndex: nextMatchIndex };
+        const chosen = matches[nextMatchIndex];
+
+        const range = document.createRange();
+        range.setStart(chosen.node, chosen.start);
+        range.setEnd(chosen.node, chosen.end);
+
+        editorEl.focus({ preventScroll: true });
+        const sel = window.getSelection();
+        if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+
+        // Scroll the nearest scrollable ancestor so the selected word is centered
+        const rect = range.getBoundingClientRect();
+        let scrollParent: HTMLElement | null = editorEl;
+        while (scrollParent && scrollParent !== document.body) {
+            const style = window.getComputedStyle(scrollParent);
+            const canScroll =
+                (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+                scrollParent.scrollHeight > scrollParent.clientHeight;
+            if (canScroll) break;
+            scrollParent = scrollParent.parentElement;
+        }
+        if (scrollParent && scrollParent !== document.body) {
+            const parentRect = scrollParent.getBoundingClientRect();
+            const targetTop =
+                scrollParent.scrollTop +
+                (rect.top - parentRect.top) -
+                parentRect.height / 2 +
+                rect.height / 2;
+            scrollParent.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+        } else {
+            const targetEl = chosen.node.parentElement;
+            targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        }
+
+        // Apply temporary CSS Custom Highlight if supported
+        try {
+            const cssHighlights = (globalThis as any)?.CSS?.highlights;
+            const HighlightCtor = (globalThis as any)?.Highlight;
+            if (cssHighlights && HighlightCtor) {
+                const hl = new HighlightCtor(range);
+                cssHighlights.set('public-spellcheck-jump', hl);
+                window.setTimeout(() => {
+                    if (cssHighlights.get('public-spellcheck-jump') === hl) {
+                        cssHighlights.delete('public-spellcheck-jump');
+                    }
+                }, 2200);
+            }
+        } catch {
+            // Ignore if CSS Custom Highlight API is unavailable
+        }
+    };
 
     const handleBack = (e: React.SyntheticEvent) => {
         e.preventDefault();
@@ -295,14 +396,20 @@ ${cleanText}`;
                 </button>
             </header>
 
+            <style>{`
+                ::highlight(public-spellcheck-jump) {
+                    background-color: #fde047;
+                    color: #0f172a;
+                }
+            `}</style>
             {/* Main Content Area - Split Panel Layout */}
             <main className="flex-1 min-h-0 flex flex-col md:flex-row p-2 sm:p-4 md:p-6 gap-4 overflow-hidden w-full max-w-7xl mx-auto h-full">
                 {/* Left Side: Editor */}
-                <div className={`rounded-2xl border shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden transition-colors duration-200 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'}`}>
+                <div ref={editorContainerRef} className={`rounded-2xl border shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden transition-colors duration-200 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'}`}>
                     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                         <SimpleRichTextEditor
                             value={text}
-                            onChange={setText}
+                            onChange={handleTextChange}
                             placeholder="எழுத்துப்பிழை மற்றும் இலக்கண விதிகளை ஆய்வு செய்ய இங்கு தமிழ் உரையை உள்ளிடவும்..."
                             hideAIButtons={true}
                             hideFormatButton={true}
@@ -499,7 +606,14 @@ ${cleanText}`;
                                                 <div className="space-y-2 text-xs">
                                                     <div>
                                                         <span className="text-[10px] font-bold text-slate-400 uppercase">சொல்</span>
-                                                        <p className="font-bold text-rose-600 bg-rose-50/70 px-2 py-1 rounded mt-0.5">{item.original}</p>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => focusAndHighlightWordInEditor(item.original)}
+                                                            title="கிளிக் செய்து இன்புட்டில் இந்த வார்த்தையைக் காண்க"
+                                                            className="w-full text-left font-bold text-rose-600 bg-rose-50/70 hover:bg-rose-100 px-2 py-1 rounded mt-0.5 cursor-pointer transition-colors border-0"
+                                                        >
+                                                            {item.original}
+                                                        </button>
                                                     </div>
                                                     {item.suggestions.length > 0 && (
                                                         <div>
@@ -596,9 +710,14 @@ ${cleanText}`;
                                                 </div>
                                                 <div className="space-y-2 text-xs">
                                                     {item.original && (
-                                                        <p className="font-semibold line-through decoration-red-500/60 px-2 py-1 rounded bg-red-500/5 text-slate-600">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => focusAndHighlightWordInEditor(item.original)}
+                                                            title="கிளிக் செய்து இன்புட்டில் இந்த வார்த்தையைக் காண்க"
+                                                            className="w-full text-left font-semibold line-through decoration-red-500/60 px-2 py-1 rounded bg-red-500/5 hover:bg-red-500/15 text-rose-600 cursor-pointer transition-colors border-0"
+                                                        >
                                                             {item.original}
-                                                        </p>
+                                                        </button>
                                                     )}
                                                     {item.suggestion && (
                                                         <p className="font-bold text-emerald-600 px-2 py-1 rounded bg-emerald-500/5">

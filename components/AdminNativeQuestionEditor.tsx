@@ -13,6 +13,7 @@ import {
 import { reviewQuestionWithGemini, QuestionReviewSuggestion } from '../services/db';
 import { applyLocalAutoDetection, buildWordSunAnswerPatch, distributeAutoMarks, executeQpAutoFill, parseQuestionOptionsFromText, stripHtmlPlain } from '../utils/qpAutoFill';
 import { cleanBlueprintItemQuestionsOnSave, findDoubleSpaceHighlights, findQuestionTextErrorHighlights, getQuestionTextValidationErrorsForSide, syncQuestionEditorCssHighlights } from '../utils/questionTextValidation';
+import { isItemComplete } from '../utils/questionValidation';
 import { matchLabelText } from '../questionPaper/matchLabels';
 import { sortBlueprintItems } from '../utils/reportCalculations';
 import StructuredQuestionEditor from './StructuredQuestionEditor';
@@ -791,89 +792,6 @@ function isQuestionMetaComplete(item: BlueprintItem, optionB = false): boolean {
   return !!type && isFormatAllowedForMarks(type, marks) && Number(marks) > 0 && Number(time) > 0 && !!cognitive && (!discourseRequired(marks) || !!discourse);
 }
 
-function isItemComplete(item: BlueprintItem, discourses?: Discourse[], subject?: string): boolean {
-  if (!isQuestionMetaComplete(item) || (item.hasInternalChoice && !isQuestionMetaComplete(item, true))) return false;
-  const validateDiscourse = (optionB: boolean) => {
-    const marks = optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion;
-    const id = optionB ? item.discourseIdB : item.discourseId;
-    return !discourseRequired(marks) || (!!id && (!discourses || !subject || discourses.some(d => d.id === id && d.subject === subject && Number(d.marks) === Number(marks))));
-  };
-  if (!validateDiscourse(false) || (item.hasInternalChoice && !validateDiscourse(true))) return false;
-
-  const validateOption = (optionB: boolean) => {
-    if (getQuestionTextValidationErrorsForSide(item, optionB).length > 0) return false;
-    const format = optionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat;
-    const text = optionB ? item.questionTextB : item.questionText;
-    const answer = optionB ? item.answerTextB : item.answerText;
-    const discourseId = optionB ? item.discourseIdB : item.discourseId;
-    const prompt = optionB ? item.answerPromptB : item.answerPrompt;
-    const mode = optionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
-    const questionContent = optionB ? item.questionContentB : item.questionContent;
-    if (!isNonEmpty(text)) return false;
-
-    if (isSR1(format)) {
-      const mc = getMC(item, optionB);
-      const isMulti = mode === 'choose_statements' || mc.selectionMode === 'multiple';
-      if (isMulti) {
-        const correctIds = (mc.correctOptionIds || []).filter(id => mc.options.some(option => option.id === id));
-        return isNonEmpty(mc.prompt) && mc.options.length >= 2 && mc.options.every(o => isNonEmpty(o.text)) && correctIds.length >= 2;
-      }
-      return isNonEmpty(mc.prompt) && mc.options.length >= 2 && mc.options.every(o => isNonEmpty(o.text)) && !!mc.correctOptionId;
-    }
-    if (isSR2(format)) {
-      const questionMode = mode || (questionContent?.type === 'match_pairs' ? 'match_pairs' : 'choose_statements');
-      if (questionMode === 'match_pairs') {
-        const match = getMatch(item, optionB);
-        return isNonEmpty(match.prompt) && match.leftItems.length >= 2 && match.rightItems.length >= 2 && match.leftItems.every(r => isNonEmpty(r.text)) && match.rightItems.every(r => isNonEmpty(r.text)) && match.leftItems.every(r => !!match.answerMappings.find(a => a.leftId === r.id)?.rightId);
-      }
-      const mc = getMC(item, optionB);
-      const correctIds = (mc.correctOptionIds || []).filter(id => mc.options.some(option => option.id === id));
-      return isNonEmpty(mc.prompt) && mc.options.length >= 2 && mc.options.every(o => isNonEmpty(o.text)) && correctIds.length >= 2;
-    }
-    if (questionContent?.type === 'word_sun') {
-      const sun = questionContent.wordSun;
-      if (!sun || !isNonEmpty(sun.prompt) || !isNonEmpty(sun.centerText) || sun.nodes.length < 3 || !sun.nodes.every(node => node.isBlank || isNonEmpty(node.text))) return false;
-      const blankCount = sun.nodes.filter(node => node.isBlank).length;
-      const answerBlocks = optionB ? item.answerBlocksB : item.answerBlocks;
-      const answerMode = optionB ? item.mobileAnswerModeB : item.mobileAnswerMode;
-      const listBlock = answerBlocks?.find((block: any) => block.type === 'list');
-      if (blankCount > 0 && (answerMode || 'list') === 'list' && listBlock) {
-        return (listBlock.items || []).length >= blankCount && listBlock.items.slice(0, blankCount).every((entry: any) => isNonEmpty(entry.text));
-      }
-      return isNonEmpty(answer) || !!discourseId;
-    }
-    if (questionContent?.type === 'profile_table') {
-      const table = questionContent.profileTable;
-      if (!table || table.rows.length === 0 || !table.rows.every(row => isNonEmpty(row.label) && isNonEmpty(row.value))) return false;
-      const answerBlocks = optionB ? item.answerBlocksB : item.answerBlocks;
-      const answerMode = optionB ? item.mobileAnswerModeB : item.mobileAnswerMode;
-      const answerTable = answerBlocks?.find((block: any) => block.type === 'table');
-      if ((answerMode || 'table') === 'table' && answerTable) {
-        return (answerTable.tableRows || []).length >= table.rows.length && answerTable.tableRows.slice(0, table.rows.length).every((row: string[]) => isNonEmpty(row[1]));
-      }
-      return isNonEmpty(answer) || !!discourseId;
-    }
-    const marks = Number(optionB ? (item.marksPerQuestionB ?? item.marksPerQuestion) : item.marksPerQuestion) || 0;
-    const isThreeToSix = marks >= 3 && marks <= 6;
-    const answerInputEnabled = !isThreeToSix || !!(optionB ? (item.enableWriteContentB || item.enableInputAnswerB) : (item.enableWriteContent || item.enableInputAnswer));
-    if (!answerInputEnabled) return true;
-    const answerBlocks = optionB ? item.answerBlocksB : item.answerBlocks;
-    const hasBlockAnswer = !!answerBlocks?.some((b: any) =>
-      isNonEmpty(b?.content) ||
-      !!b?.imageUrl ||
-      !!b?.items?.some((entry: any) => isNonEmpty(entry?.text) || isNonEmpty(entry?.left) || isNonEmpty(entry?.right)) ||
-      !!b?.tableRows?.some((row: any[]) => row.some(cell => isNonEmpty(cell)))
-    );
-    const answerEntered = isThreeToSix
-      ? (isNonEmpty(answer) || hasBlockAnswer)
-      : (isNonEmpty(answer) || hasBlockAnswer || !!discourseId);
-    const titleOk = marks < 2 || !!discourseId || isNonEmpty(prompt);
-    return answerEntered && titleOk;
-  };
-
-  return validateOption(false) && (!item.hasInternalChoice || validateOption(true));
-}
-
 export interface AdminNativeQuestionEditorProps {
   blueprint: Blueprint;
   curriculum: Curriculum;
@@ -1524,7 +1442,8 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         const hasValidD = !!dId && discourses.some(d => d.id === dId && d.subject === blueprint.subject && Number(d.marks) === marks);
         if (!hasValidD) reasons.push(`Discourse தேர்வு செய்யப்படவில்லை${sideLabel}`);
       }
-      if (isSR1(format)) {
+      const qMode = optionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
+      if (isSR1(format) && qMode !== 'paragraph') {
         const mc = getMC(item, optionB);
         if (!isNonEmpty(mc.prompt)) reasons.push(`வினா உரை உள்ளிடப்படவில்லை${sideLabel}`);
         const validOpts = mc.options.filter(o => isNonEmpty(o.text));
@@ -1875,11 +1794,12 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         }
       }
     };
-    const sr1Mode: 'single' | 'multi' =
-      (optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode) === 'choose_statements' ||
-      content.multipleChoice?.selectionMode === 'multiple'
-        ? 'multi'
-        : 'single';
+    const sr1Mode: 'single' | 'multi' | 'text' =
+      activeQuestionMode === 'paragraph'
+        ? 'text'
+        : activeQuestionMode === 'choose_statements' || content.multipleChoice?.selectionMode === 'multiple'
+          ? 'multi'
+          : 'single';
     return <>
       <div className="tm-form-grid tm-question-meta-grid tm-question-meta-row-triple">
         <label><span>Level <em>*</em></span><select disabled={optionB && activeItem.hasInternalChoice} value={optionB ? (activeItem.knowledgeLevelB || activeItem.knowledgeLevel) : activeItem.knowledgeLevel} onChange={e => updateItem(activeItem.id, optionB ? { knowledgeLevelB: e.target.value as KnowledgeLevel } : { knowledgeLevel: e.target.value as KnowledgeLevel, ...(activeItem.hasInternalChoice ? { knowledgeLevelB: e.target.value as KnowledgeLevel } : {}) })}>{Object.values(KnowledgeLevel).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
@@ -1891,7 +1811,27 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
         <label><span>Type <em>*</em></span><select disabled={optionB && activeItem.hasInternalChoice} value={format || ''} onChange={e => changeItemFormat(e.target.value)}><option value="">Type தேர்வு</option>{formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         {isSR1(format) && (
           <label><span>வினா வடிவம் <em>*</em></span><select value={sr1Mode} onChange={event => {
-            const nextMode = event.target.value as 'single' | 'multi';
+            const nextMode = event.target.value as 'single' | 'multi' | 'text';
+            if (nextMode === 'text') {
+              const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
+              const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+              const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+              const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
+              const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+              const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
+              updateItem(activeItem.id, {
+                [modeField]: 'paragraph',
+                [contentField]: { type: 'text' },
+                [textField]: questionText || '',
+                [promptField]: prompt || '',
+                [answerPromptField]: '',
+                [answerModeField]: 'paragraph',
+                [answerBlocksField]: undefined,
+                [enableInputField]: true,
+                [enableWriteField]: true,
+              } as Partial<BlueprintItem>);
+              return;
+            }
             const current = getMC(activeItem, optionB);
             if (nextMode === 'single') {
               const firstId = current.correctOptionId || current.correctOptionIds?.[0] || '';
@@ -1899,7 +1839,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
             } else {
               syncMC(activeItem, { ...current, selectionMode: 'multiple', optionsPerLine: 1 }, 'multi', optionB);
             }
-          }}><option value="single">சிங்கிள் ஆப்ஷன் (ஒரு சரியான தேர்வு)</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option></select></label>
+          }}><option value="single">சிங்கிள் ஆப்ஷன் (ஒரு சரியான தேர்வு)</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option><option value="text">சாதாரண வினா (வினா, விடை)</option></select></label>
         )}
         {isSR2(format) && (
           <label><span>வினா வடிவம் <em>*</em></span><select value={(optionB ? activeItem.mobileQuestionModeB : activeItem.mobileQuestionMode) === 'choose_statements' && content.type !== 'match_pairs' ? 'choose_statements' : 'match_pairs'} onChange={event => {
@@ -1951,7 +1891,7 @@ export const AdminNativeQuestionEditor: React.FC<AdminNativeQuestionEditorProps>
       discourseRequired(marks) && !hasMatchingDiscourse ? 'Discourse' : ''
     ].filter(Boolean).join(' · ');
 
-    if (isSR1(format) || questionMode === 'choose_statements' || content.type === 'multiple_choice') {
+    if ((isSR1(format) && questionMode !== 'paragraph') || questionMode === 'choose_statements' || content.type === 'multiple_choice') {
       const sr1Kind: 'single' | 'multi' =
         questionMode === 'choose_statements' || content.multipleChoice?.selectionMode === 'multiple'
           ? 'multi'

@@ -1795,7 +1795,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         const hasValidD = !!dId && discourses.some(d => d.id === dId && d.subject === blueprint.subject && Number(d.marks) === marks);
         if (!hasValidD) reasons.push(`Discourse தேர்வு செய்யப்படவில்லை${sideLabel}`);
       }
-      if (isSR1(format)) {
+      const qMode = optionB ? item.mobileQuestionModeB : item.mobileQuestionMode;
+      if (isSR1(format) && qMode !== 'paragraph') {
         const mc = getMC(item, optionB);
         if (!isNonEmpty(mc.prompt)) reasons.push(`வினா உரை உள்ளிடப்படவில்லை${sideLabel}`);
         const validOpts = mc.options.filter(o => isNonEmpty(o.text));
@@ -2225,11 +2226,12 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         }
       }
     };
-    const sr1Mode: 'single' | 'multi' =
-      activeQuestionMode === 'choose_statements' ||
-      content.multipleChoice?.selectionMode === 'multiple'
-        ? 'multi'
-        : 'single';
+    const sr1Mode: 'single' | 'multi' | 'text' =
+      activeQuestionMode === 'paragraph'
+        ? 'text'
+        : activeQuestionMode === 'choose_statements' || content.multipleChoice?.selectionMode === 'multiple'
+          ? 'multi'
+          : 'single';
     const sr2Mode: 'match_pairs' | 'choose_statements' =
       activeQuestionMode === 'choose_statements' && content.type !== 'match_pairs'
         ? 'choose_statements'
@@ -2245,7 +2247,27 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         <label><span>Type <em>*</em></span><select disabled={optionB && activeItem.hasInternalChoice} value={format || ''} onChange={e => changeItemFormat(e.target.value)}><option value="">Type தேர்வு</option>{formatOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         {isSR1(format) && (
           <label><span>வினா வடிவம் <em>*</em></span><select value={sr1Mode} onChange={event => {
-            const nextMode = event.target.value as 'single' | 'multi';
+            const nextMode = event.target.value as 'single' | 'multi' | 'text';
+            if (nextMode === 'text') {
+              const modeField = optionB ? 'mobileQuestionModeB' : 'mobileQuestionMode';
+              const answerModeField = optionB ? 'mobileAnswerModeB' : 'mobileAnswerMode';
+              const answerBlocksField = optionB ? 'answerBlocksB' : 'answerBlocks';
+              const answerPromptField = optionB ? 'answerPromptB' : 'answerPrompt';
+              const enableInputField = optionB ? 'enableInputAnswerB' : 'enableInputAnswer';
+              const enableWriteField = optionB ? 'enableWriteContentB' : 'enableWriteContent';
+              updateItem(activeItem.id, {
+                [modeField]: 'paragraph',
+                [contentField]: { type: 'text' },
+                [textField]: questionText || '',
+                [promptField]: prompt || '',
+                [answerPromptField]: '',
+                [answerModeField]: 'paragraph',
+                [answerBlocksField]: undefined,
+                [enableInputField]: true,
+                [enableWriteField]: true,
+              } as Partial<BlueprintItem>);
+              return;
+            }
             const current = getMC(activeItem, optionB);
             if (nextMode === 'single') {
               const firstId = current.correctOptionId || current.correctOptionIds?.[0] || '';
@@ -2253,7 +2275,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
             } else {
               syncMC(activeItem, { ...current, selectionMode: 'multiple', optionsPerLine: 1 }, 'multi', optionB);
             }
-          }}><option value="single">சரியான விடையைத் தேர்வு செய்க</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option></select></label>
+          }}><option value="single">சரியான விடையைத் தேர்வு செய்க</option><option value="multi">மல்டி ஆப்ஷன் (ஒன்றிற்கு மேற்பட்ட தேர்வு)</option><option value="text">சாதாரண வினா (வினா, விடை)</option></select></label>
         )}
         {isSR2(format) && !isTwoMark && (
           <label><span>வினா வடிவம் <em>*</em></span><select value={sr2Mode} onChange={event => {
@@ -2353,7 +2375,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       discourseRequired(marks) && !hasMatchingDiscourse ? 'Discourse' : ''
     ].filter(Boolean).join(' · ');
 
-    if (isSR1(format) || questionMode === 'choose_statements' || content.type === 'multiple_choice') {
+    if ((isSR1(format) && questionMode !== 'paragraph') || questionMode === 'choose_statements' || content.type === 'multiple_choice') {
       const sr1Kind: 'single' | 'multi' =
         questionMode === 'choose_statements' || content.multipleChoice?.selectionMode === 'multiple'
           ? 'multi'

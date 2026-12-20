@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
-import { runTamilGrammarCheck, WordAnalysis, GrammarExplanation, WordPosInfo } from '../utils/tamilChecker';
-import { checkTamilSpelling, addTamilWord, deleteDictionaryWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot, addSystemWord, addCustomSandhiRule } from '../services/db';
-import { Sparkles, Check, Plus, AlertCircle, X, Trash2 } from 'lucide-react';
+import { runTamilGrammarCheck, GrammarExplanation, WordPosInfo } from '../utils/tamilChecker';
+import { checkTamilSpelling, addTamilWord, deleteDictionaryWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot, addSystemWord, addCustomSandhiRule, skipGrammarWordAndCreateRule } from '../services/db';
+import { Sparkles, Check, Plus, X, Trash2 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
 import { stripLeadingNbspHtml, stripLeadingNbspText } from '../utils/htmlSanitizer';
@@ -108,6 +108,8 @@ interface TooltipState {
   mergeWithNext?: boolean;
   x: number;
   y: number;
+  anchorTop?: number;
+  anchorBottom?: number;
   visible: boolean;
   wordIndex: number;
   positionAbove: boolean;
@@ -146,6 +148,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     spellingSuggestions: [],
     loadingSuggestions: false
   });
+  const [showExplanation, setShowExplanation] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     visible: boolean;
     word: string;
@@ -168,11 +171,28 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   const longPressTimerRef = useRef<number | null>(null);
   const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef(false);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsNarrowViewport(window.innerWidth < 640);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const isMobileView = mobileMode || isNarrowViewport;
 
   const isAdminUser = (() => {
     try {
       const raw = localStorage.getItem('currentUser');
-      if (!raw) return false;
+      const token = localStorage.getItem('blueprint_token');
+      if (!raw || !token) return false;
       const parsed = JSON.parse(raw);
       const role = String(parsed?.role || '').toUpperCase();
       return role === 'ADMIN' || role === 'WEBMASTER';
@@ -200,6 +220,26 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       document.removeEventListener('keydown', handleKey);
     };
   }, [contextMenu.visible]);
+
+  useLayoutEffect(() => {
+    if (!contextMenu.visible || isMobileView) return;
+    const el = contextMenuRef.current;
+    if (!el) return;
+
+    const margin = 8;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    const maxLeft = Math.max(margin, vw - rect.width - margin);
+    const maxTop = Math.max(margin, vh - rect.height - margin);
+    const nextX = Math.max(margin, Math.min(contextMenu.x, maxLeft));
+    const nextY = Math.max(margin, Math.min(contextMenu.y, maxTop));
+
+    if (Math.abs(nextX - contextMenu.x) > 1 || Math.abs(nextY - contextMenu.y) > 1) {
+      setContextMenu(prev => ({ ...prev, x: nextX, y: nextY }));
+    }
+  }, [contextMenu.visible, contextMenu.word, contextMenu.errorType, contextMenu.x, contextMenu.y, isMobileView]);
 
   const [mounted, setMounted] = useState(false);
   const [grammarRulesConfig, setGrammarRulesConfig] = useState<any>(null);
@@ -806,6 +846,75 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     };
   }, [tooltip.visible]);
 
+  useLayoutEffect(() => {
+    if (!tooltip.visible || isMobileView) return;
+    const el = tooltipRef.current;
+    if (!el) return;
+
+    const margin = 8;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let nextX = tooltip.x;
+    const maxLeft = Math.max(margin, vw - rect.width - margin);
+    if (nextX > maxLeft) nextX = maxLeft;
+    if (nextX < margin) nextX = margin;
+
+    let nextY = tooltip.y;
+    let nextAbove = tooltip.positionAbove;
+
+    if (nextAbove) {
+      const topEdge = nextY - 6 - rect.height;
+      if (topEdge < margin) {
+        const anchorBottom = tooltip.anchorBottom ?? nextY;
+        if (anchorBottom + 6 + rect.height <= vh - margin) {
+          nextAbove = false;
+          nextY = anchorBottom;
+        } else {
+          nextAbove = false;
+          nextY = Math.max(margin, vh - rect.height - margin) - 6;
+        }
+      }
+    } else {
+      const bottomEdge = nextY + 6 + rect.height;
+      if (bottomEdge > vh - margin) {
+        const anchorTop = tooltip.anchorTop ?? nextY;
+        if (anchorTop - 6 - rect.height >= margin) {
+          nextAbove = true;
+          nextY = anchorTop;
+        } else {
+          nextY = Math.max(margin, vh - rect.height - margin) - 6;
+        }
+      }
+    }
+
+    if (
+      Math.abs(nextX - tooltip.x) > 1 ||
+      Math.abs(nextY - tooltip.y) > 1 ||
+      nextAbove !== tooltip.positionAbove
+    ) {
+      setTooltip(prev => ({
+        ...prev,
+        x: nextX,
+        y: nextY,
+        positionAbove: nextAbove,
+      }));
+    }
+  }, [
+    tooltip.visible,
+    tooltip.word,
+    tooltip.x,
+    tooltip.y,
+    tooltip.positionAbove,
+    tooltip.anchorTop,
+    tooltip.anchorBottom,
+    tooltip.loadingSuggestions,
+    tooltip.spellingSuggestions?.length,
+    showExplanation,
+    isMobileView,
+  ]);
+
   const handleInput = (isComposingEvent = false) => {
     if (!editorRef.current) return;
     if (isComposingRef.current || isComposingEvent) return;
@@ -844,11 +953,12 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       
       // Calculate viewport-relative coordinates for fixed Portal tooltip
       const isCompactMobile = mobileMode || window.innerWidth < 640;
-      const tooltipWidth = isCompactMobile ? 284 : 352;
+      const tooltipWidth = isCompactMobile ? 320 : 352;
       const margin = isCompactMobile ? 8 : 12;
-      let x = rect.left;
+      const effectiveWidth = Math.min(tooltipWidth, window.innerWidth - margin * 2);
+      let x = rect.left + rect.width / 2 - effectiveWidth / 2;
       
-      const maxAvailableX = window.innerWidth - tooltipWidth - margin;
+      const maxAvailableX = window.innerWidth - effectiveWidth - margin;
       if (x > maxAvailableX) {
         x = Math.max(margin, maxAvailableX);
       }
@@ -887,6 +997,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         } catch (_) {}
       }
 
+      setShowExplanation(false);
       setTooltip({
         word,
         type,
@@ -899,6 +1010,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         mergeWithNext,
         x,
         y,
+        anchorTop: rect.top,
+        anchorBottom: rect.bottom,
         visible: true,
         wordIndex: index,
         positionAbove,
@@ -1002,23 +1115,58 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   const openContextMenuAt = (clientX: number, clientY: number, target: HTMLElement): boolean => {
     if (!editorRef.current) return false;
-    const grammarSpan = target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight') as HTMLElement | null;
-    const spanWord = target.closest('[data-word]')?.getAttribute('data-word');
-    const rawWord = spanWord || extractWordAtPoint(clientX, clientY);
-    const cleanWord = rawWord.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim();
-    if (!cleanWord) {
-      setContextMenu(prev => ({ ...prev, visible: false }));
-      return false;
+
+    const margin = 8;
+    const menuWidth = Math.min(260, window.innerWidth - margin * 2);
+    const x = Math.max(margin, Math.min(clientX, window.innerWidth - menuWidth - margin));
+    const y = Math.max(margin, Math.min(clientY, window.innerHeight - 180));
+
+    // 1. Check if the user explicitly selected a word in the editor (for Remove from Database)
+    const sel = window.getSelection();
+    const hasSelection = Boolean(
+      sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      editorRef.current.contains(sel.anchorNode)
+    );
+
+    if (hasSelection && sel) {
+      const selectedClean = sel
+        .toString()
+        .replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '')
+        .trim();
+      const isSingleWord = Boolean(selectedClean && !/\s/.test(selectedClean));
+      if (isSingleWord) {
+        const isMisspelledWord = misspelled.includes(selectedClean);
+        const isSpellingHighlight = Boolean(target.closest('.tamil-spelling-highlight'));
+        if (!isMisspelledWord && !isSpellingHighlight) {
+          setTooltip(prev => ({ ...prev, visible: false }));
+          setContextMenu({
+            visible: true,
+            word: selectedClean,
+            nextWord: '',
+            errorType: 'database',
+            x,
+            y,
+            inDatabase: true,
+            deleting: false,
+          });
+          return true;
+        }
+      }
     }
 
-    const menuWidth = 260;
-    const margin = 12;
-    const x = Math.max(margin, Math.min(clientX, window.innerWidth - menuWidth - margin));
-    const y = Math.max(margin, Math.min(clientY, window.innerHeight - 160));
-
-    // Admin-only context menu on grammar errors (Desktop Right-Click & Mobile Long-Press)
+    // 2. Admin-only context menu on grammar errors (Desktop Right-Click & Mobile Long-Press)
+    const grammarSpan = target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight') as HTMLElement | null;
     if (grammarSpan) {
       if (!isAdminUser) {
+        return false;
+      }
+      const spanWord = target.closest('[data-word]')?.getAttribute('data-word');
+      const rawWord = spanWord || extractWordAtPoint(clientX, clientY);
+      const cleanWord = rawWord.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      if (!cleanWord) {
+        setContextMenu(prev => ({ ...prev, visible: false }));
         return false;
       }
       const nextWord = findNextWordAfter(cleanWord, grammarSpan);
@@ -1036,28 +1184,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       return true;
     }
 
-    // சாதாரண (கருப்பு நிற) வார்த்தைகள் மற்றும் டேட்டாபேசில் உள்ள வார்த்தைகளுக்கு ரைட்-கிளிக் மெனு காட்டும்
-    const isMisspelledWord = misspelled.includes(cleanWord) || misspelled.includes(rawWord);
-    const isSpellingHighlight = Boolean(target.closest('.tamil-spelling-highlight'));
-    const inDatabase = !isMisspelledWord && !isSpellingHighlight;
-
-    if (!inDatabase) {
-      setContextMenu(prev => ({ ...prev, visible: false }));
-      return false;
-    }
-
-    setTooltip(prev => ({ ...prev, visible: false }));
-    setContextMenu({
-      visible: true,
-      word: cleanWord,
-      nextWord: '',
-      errorType: 'database',
-      x,
-      y,
-      inDatabase: true,
-      deleting: false,
-    });
-    return true;
+    // 3. Normal black words without an explicit text selection: do not auto-select or hijack right-click
+    setContextMenu(prev => ({ ...prev, visible: false }));
+    return false;
   };
 
   const handleEditorContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1176,7 +1305,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     setContextMenu(prev => ({ ...prev, deleting: true }));
     try {
       const result = await deleteDictionaryWord(targetWord);
-      if (result.success) {
+      if (result.success && result.deleted) {
         if (editorRef.current) {
           const text = getRawTextFromElement(editorRef.current);
           const updatedMisspelled = await checkTamilSpelling(text);
@@ -1187,18 +1316,18 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           toast: true,
           position: 'top-end',
           icon: 'success',
-          title: `'${targetWord}' டேட்டாபேசில் இருந்து நீக்கப்பட்டது`,
+          title: `'${targetWord}' டேட்டாபேசில் இருந்து நீக்கப்பட்டது (Removed from database)`,
           showConfirmButton: false,
-          timer: 2000,
+          timer: 2500,
         });
       } else {
         Swal.fire({
           toast: true,
           position: 'top-end',
-          icon: 'info',
-          title: `'${targetWord}' டேட்டாபேசில் இல்லை`,
+          icon: 'error',
+          title: result.message || `'${targetWord}' டேட்டாபேசில் இருந்து நீக்க முடியவில்லை (Failed to remove from database)`,
           showConfirmButton: false,
-          timer: 2000,
+          timer: 2500,
         });
       }
     } catch (err: any) {
@@ -1207,7 +1336,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         toast: true,
         position: 'top-end',
         icon: 'error',
-        title: err?.message || 'டேட்டாபேசில் இருந்து நீக்க முடியவில்லை',
+        title: err?.message || `'${targetWord}' டேட்டாபேசில் இருந்து நீக்க முடியவில்லை (Failed to remove from database)`,
         showConfirmButton: false,
         timer: 2500,
       });
@@ -1269,19 +1398,30 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     setTooltip(prev => ({ ...prev, visible: false }));
   };
 
-  // Action: Skip grammar / usage / alert highlight without modifying text
-  const skipGrammarError = () => {
+  // Action: Skip grammar / usage / alert highlight, save to temp file, synthesize accurate rule, and remove temp entry
+  const skipGrammarError = async () => {
     const wordToSkip = tooltip.word;
     if (!wordToSkip || !editorRef.current) return;
 
-    const cleanWord = wordToSkip.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim();
+    const cleanWord = wordToSkip.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+    const targetSpan = getLiveHighlightSpan();
+    const nextWord = findNextWordAfter(cleanWord, targetSpan || undefined);
+    const ruleId = tooltip.detailedReasons?.[0]?.ruleId || '';
+    const sandhiDecision: 'migum' | 'migathu' | 'none' =
+      tooltip.type === 'grammar-add'
+        ? 'migum'
+        : tooltip.type === 'grammar-del'
+          ? 'migathu'
+          : 'none';
+    const sentenceSnapshot = getRawTextFromElement(editorRef.current).slice(0, 300);
+    const suggestionSnapshot = tooltip.suggestion || '';
+
     const nextSkipped = new Set(skippedGrammarWordsRef.current);
     nextSkipped.add(wordToSkip);
     if (cleanWord) nextSkipped.add(cleanWord);
     skippedGrammarWordsRef.current = nextSkipped;
     setSkippedGrammarWords(nextSkipped);
 
-    const targetSpan = getLiveHighlightSpan();
     if (targetSpan) {
       const textNode = document.createTextNode(targetSpan.textContent || '');
       targetSpan.replaceWith(textNode);
@@ -1289,6 +1429,42 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       handleInput();
     }
     setTooltip(prev => ({ ...prev, visible: false }));
+
+    // Save to temporary file -> create accurate rule -> remove from temporary file
+    try {
+      const res = await skipGrammarWordAndCreateRule({
+        word: cleanWord || wordToSkip,
+        nextWord,
+        ruleId,
+        sandhiDecision,
+        suggestion: suggestionSnapshot,
+        sentence: sentenceSnapshot,
+      });
+      if (res?.success && res?.ruleCreated) {
+        await getSystemWordsSnapshot(true);
+        if (res.ruleType === 'custom_sandhi' && res.rule) {
+          setCustomSandhiRules(prev => {
+            const filtered = prev.filter(
+              x => !(x.precedingWord === res.rule.precedingWord && x.succeedingWord === res.rule.succeedingWord)
+            );
+            return [...filtered, res.rule];
+          });
+        } else if (res.ruleType === 'correct_grammar' && res.word) {
+          setCorrectGrammarWords(prev => new Set(prev).add(res.word!));
+        }
+        window.dispatchEvent(new CustomEvent('custom-words-updated'));
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: `'${cleanWord || wordToSkip}' தவிர் → புதிய விதி சேர்க்கப்பட்டது`,
+          showConfirmButton: false,
+          timer: 2000,
+        });
+      }
+    } catch (err) {
+      console.warn('Skipped word auto-rule creation failed:', err);
+    }
   };
 
   // Action: Apply spelling suggestion and auto-save to dictionary database
@@ -1521,12 +1697,32 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
       {/* Right-click / Long-press Context Menu */}
       {contextMenu.visible && mounted && document.body && createPortal(
-        <div
-          id="tamil-editor-context-menu"
-          onMouseDown={e => e.preventDefault()}
-          className="fixed z-[10000] bg-white border border-slate-200 rounded-xl shadow-2xl p-1.5 sm:p-2 w-[235px] sm:w-[260px] flex flex-col gap-1 sm:gap-1.5 animate-scale-in"
-          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
-        >
+        <>
+          {isMobileView && (
+            <div
+              className="fixed inset-0 z-[9999] bg-slate-900/35 backdrop-blur-[1px]"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setContextMenu(prev => ({ ...prev, visible: false }));
+              }}
+              onClick={() => setContextMenu(prev => ({ ...prev, visible: false }))}
+            />
+          )}
+          <div
+            ref={contextMenuRef}
+            id="tamil-editor-context-menu"
+            onMouseDown={e => e.preventDefault()}
+            className={`fixed z-[10000] bg-white border border-slate-200 rounded-xl shadow-2xl p-1.5 sm:p-2 max-w-[calc(100vw-16px)] max-h-[80vh] overflow-y-auto flex flex-col gap-1 sm:gap-1.5 ${
+              isMobileView
+                ? 'w-[min(320px,calc(100vw-16px))]'
+                : 'w-[235px] sm:w-[260px] animate-scale-in'
+            }`}
+            style={
+              isMobileView
+                ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }
+                : { left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }
+            }
+          >
           <div className="px-2 py-1 border-b border-slate-100 flex items-center justify-between gap-2">
             <span className="text-xs font-black text-slate-900 truncate" title={contextMenu.word}>
               {contextMenu.word}
@@ -1568,29 +1764,46 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
               className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-bold text-rose-700 hover:bg-rose-50 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
             >
               <Trash2 size={14} className="shrink-0" />
-              <span>{contextMenu.deleting ? 'நீக்கப்படுகிறது...' : 'டேட்டாபேசில் இருந்து நீக்கவும்'}</span>
+              <span>{contextMenu.deleting ? 'நீக்கப்படுகிறது...' : 'Remove from Database (டேட்டாபேசில் இருந்து நீக்கவும்)'}</span>
             </button>
           )}
-        </div>,
+          </div>
+        </>,
         document.body
       )}
 
       {/* Real-time Validation Interactive Tooltip */}
       {tooltip.visible && mounted && document.body && createPortal(
-        <div
-          id="tamil-editor-tooltip"
-          onMouseDown={e => e.preventDefault()}
-          className={`fixed z-[9999] bg-white border border-slate-200 shadow-2xl overflow-y-auto flex flex-col transition-all animate-scale-in ${
-            mobileMode
-              ? 'rounded-xl p-2.5 w-[284px] max-w-[calc(100vw-16px)] max-h-[52vh] gap-2'
-              : 'rounded-xl sm:rounded-2xl p-2.5 sm:p-4 w-[284px] sm:w-[352px] max-w-[calc(100vw-16px)] sm:max-w-[calc(100vw-24px)] max-h-[52vh] sm:max-h-[75vh] gap-2 sm:gap-3'
-          }`}
-          style={{
-            left: `${tooltip.x}px`,
-            top: tooltip.positionAbove ? `${tooltip.y - 6}px` : `${tooltip.y + 6}px`,
-            transform: tooltip.positionAbove ? 'translateY(-100%)' : 'none',
-          }}
-        >
+        <>
+          {isMobileView && (
+            <div
+              className="fixed inset-0 z-[9998] bg-slate-900/35 backdrop-blur-[1px]"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setTooltip(prev => ({ ...prev, visible: false }));
+              }}
+              onClick={() => setTooltip(prev => ({ ...prev, visible: false }))}
+            />
+          )}
+          <div
+            ref={tooltipRef}
+            id="tamil-editor-tooltip"
+            onMouseDown={e => e.preventDefault()}
+            className={`fixed z-[9999] bg-white border border-slate-200 shadow-2xl overflow-y-auto flex flex-col transition-all ${
+              isMobileView
+                ? 'rounded-2xl p-3 w-[min(360px,calc(100vw-16px))] max-w-[calc(100vw-16px)] max-h-[80vh] gap-2.5'
+                : 'rounded-xl sm:rounded-2xl p-2.5 sm:p-4 w-[284px] sm:w-[352px] max-w-[calc(100vw-16px)] max-h-[80vh] gap-2 sm:gap-3 animate-scale-in'
+            }`}
+            style={
+              isMobileView
+                ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }
+                : {
+                    left: `${tooltip.x}px`,
+                    top: tooltip.positionAbove ? `${tooltip.y - 6}px` : `${tooltip.y + 6}px`,
+                    transform: tooltip.positionAbove ? 'translateY(-100%)' : 'none',
+                  }
+            }
+          >
           {/* Header */}
           <div className="flex justify-between items-center border-b pb-1.5 sm:pb-2 gap-1.5 sm:gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1713,51 +1926,79 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
                     return (
                       <div key={`${exp.ruleId}-${idx}`} className="bg-slate-50/80 border border-slate-200/80 rounded-lg sm:rounded-xl p-2 sm:p-2.5 flex flex-col gap-1 sm:gap-1.5">
-                        <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-                          <span className="text-[10px] sm:text-[11px] font-black text-slate-800 leading-snug">
+                        <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                          <span className="text-[10px] sm:text-[11px] font-black text-slate-800 leading-snug truncate">
                             {exp.ruleTitle}
                           </span>
-                          <span className={`text-[8px] sm:text-[9px] font-black px-1.5 py-0.5 rounded border shrink-0 ${badgeStyle}`}>
-                            {exp.category}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className={`text-[8px] sm:text-[9px] font-black px-1.5 py-0.5 rounded border ${badgeStyle}`}>
+                              {exp.category}
+                            </span>
+                            {idx === 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowExplanation(prev => !prev)}
+                                className="text-[9px] sm:text-[10px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded px-1.5 py-0.5 transition-colors cursor-pointer"
+                              >
+                                {showExplanation ? 'விளக்கம் ▴' : 'விளக்கம் ▾'}
+                              </button>
+                            )}
+                          </div>
                         </div>
 
-                        {(pos1 || pos2) && (
-                          <div className="flex flex-wrap items-center gap-1 text-[9px] sm:text-[10px] font-bold">
-                            {pos1 && (
-                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-indigo-700">
-                                {pos1}
-                              </span>
+                        {showExplanation && (
+                          <>
+                            {(pos1 || pos2) && (
+                              <div className="flex flex-wrap items-center gap-1 text-[9px] sm:text-[10px] font-bold pt-0.5">
+                                {pos1 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-indigo-700">
+                                    {pos1}
+                                  </span>
+                                )}
+                                {pos1 && pos2 && <span className="text-slate-400">+</span>}
+                                {pos2 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-violet-700">
+                                    {pos2}
+                                  </span>
+                                )}
+                              </div>
                             )}
-                            {pos1 && pos2 && <span className="text-slate-400">+</span>}
-                            {pos2 && (
-                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-violet-700">
-                                {pos2}
-                              </span>
+
+                            <p className="text-[10px] sm:text-[11px] text-slate-600 leading-relaxed font-medium whitespace-pre-line">
+                              {exp.explanation}
+                            </p>
+
+                            {exp.example && (
+                              <div className="text-[9px] sm:text-[10px] text-slate-700 bg-white border border-slate-150 rounded-md sm:rounded-lg px-1.5 py-1 sm:px-2 font-semibold">
+                                <span className="text-indigo-600 font-black">எ.கா: </span>
+                                <span>{exp.example}</span>
+                              </div>
                             )}
-                          </div>
-                        )}
-
-                        <p className="text-[10px] sm:text-[11px] text-slate-600 leading-relaxed font-medium whitespace-pre-line">
-                          {exp.explanation}
-                        </p>
-
-                        {exp.example && (
-                          <div className="text-[9px] sm:text-[10px] text-slate-700 bg-white border border-slate-150 rounded-md sm:rounded-lg px-1.5 py-1 sm:px-2 font-semibold">
-                            <span className="text-indigo-600 font-black">எ.கா: </span>
-                            <span>{exp.example}</span>
-                          </div>
+                          </>
                         )}
                       </div>
                     );
                   })}
                 </div>
               ) : tooltip.reasons.length > 0 ? (
-                <ul className="text-[10px] sm:text-[11px] text-slate-600 list-disc pl-4 space-y-0.5 sm:space-y-1 my-0.5 sm:my-1">
-                  {tooltip.reasons.map((r, idx) => (
-                    <li key={idx} dangerouslySetInnerHTML={{ __html: r }} />
-                  ))}
-                </ul>
+                <div className="flex flex-col gap-1">
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setShowExplanation(prev => !prev)}
+                      className="text-[9px] sm:text-[10px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded px-1.5 py-0.5 transition-colors cursor-pointer"
+                    >
+                      {showExplanation ? 'விளக்கம் ▴' : 'விளக்கம் ▾'}
+                    </button>
+                  </div>
+                  {showExplanation && (
+                    <ul className="text-[10px] sm:text-[11px] text-slate-600 list-disc pl-4 space-y-0.5 sm:space-y-1 my-0.5 sm:my-1">
+                      {tooltip.reasons.map((r, idx) => (
+                        <li key={idx} dangerouslySetInnerHTML={{ __html: r }} />
+                      ))}
+                    </ul>
+                  )}
+                </div>
               ) : null}
 
               <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5">
@@ -1780,7 +2021,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
               </div>
             </div>
           )}
-        </div>,
+          </div>
+        </>,
         document.body
       )}
 
