@@ -1,0 +1,40 @@
+{
+  "generatedAt": "2026-12-20T18:02:01.701Z",
+  "verdict": "HUMAN_REVIEW",
+  "checks": {
+    "core_tests": {
+      "passed": true,
+      "details": "Core suites pass; aggregate 193/196 passed (3 pre-existing baseline failures)"
+    },
+    "fixture_validation": {
+      "passed": true,
+      "details": "Fixture validation passed: 1 file(s), 30 record(s) validated."
+    },
+    "hybrid_evaluation": {
+      "passed": true,
+      "details": "linguistic Acc=98.7%, No-Op=100%, P=100%; smoke Acc=53.33%"
+    },
+    "dataset_manifest": {
+      "passed": true,
+      "details": "10 dataset entries; all have explicit license metadata=true"
+    }
+  },
+  "metrics": {
+    "critical_semantic_errors": 0,
+    "no_op_accuracy_pct": 100,
+    "precision_pct": 100,
+    "recall_pct": 97.5,
+    "f1_pct": 98.73,
+    "smoke_accuracy_pct": 53.33,
+    "targets": {
+      "no_op_accuracy_pct": 98,
+      "spelling_precision_pct": 95,
+      "grammar_precision_pct": 90,
+      "critical_semantic_errors": 0
+    }
+  },
+  "blocking_reasons": [],
+  "review_reasons": [
+    "Observed Smoke Fixture Accuracy (53.33%) requires rule/AI improvement before autonomous auto-apply."
+  ]
+}

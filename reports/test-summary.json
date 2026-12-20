@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-20T18:00:48.938Z",
-  "startedAt": "2026-12-20T18:00:31.537Z",
+  "generatedAt": "2026-12-20T18:02:38.711Z",
+  "startedAt": "2026-12-20T18:02:20.992Z",
   "strictMode": false,
   "totals": {
     "total": 196,
-    "passed": 191,
-    "failed": 5,
+    "passed": 193,
+    "failed": 3,
     "skipped": 0
   },
-  "corePass": false,
+  "corePass": true,
   "suites": [
     {
       "name": "Node Core Unit Suites",
@@ -124,11 +124,11 @@
       "name": "Phase 15 Hybrid Engine Suite",
       "runner": "node --test",
       "preExisting": false,
-      "exitCode": 1,
-      "status": "failed",
+      "exitCode": 0,
+      "status": "passed",
       "total": 3,
-      "passed": 1,
-      "failed": 2,
+      "passed": 3,
+      "failed": 0,
       "skipped": 0
     },
     {
