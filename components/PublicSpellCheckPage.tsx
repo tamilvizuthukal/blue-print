@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ChevronLeft, Sun, Moon, Sparkles, Loader2, AlertCircle, HelpCircle, CheckCircle, KeyRound, Eye, EyeOff, BookOpen } from 'lucide-react';
+import { ChevronLeft, Sun, Moon, Sparkles, Loader2, AlertCircle, HelpCircle, CheckCircle, BookOpen } from 'lucide-react';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import {
     checkTamilSpelling,
@@ -19,13 +19,6 @@ interface LocalIssueItem {
     suggestions: string[];
     explanation: string;
     ruleLabel?: string;
-}
-
-interface GeminiIssueItem {
-    type: string;
-    original: string;
-    suggestion: string;
-    explanation: string;
 }
 
 const extractPlainText = (html: string): string => {
@@ -69,16 +62,6 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
     const [localError, setLocalError] = useState<string | null>(null);
     const [hasLocalAnalyzed, setHasLocalAnalyzed] = useState(false);
 
-    // Separate Google Gemini API analysis state
-    const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem('gemini_api_key') || '');
-    const [showApiKey, setShowApiKey] = useState(false);
-    const [showKeyInput, setShowKeyInput] = useState(false);
-    const [geminiLoading, setGeminiLoading] = useState(false);
-    const [geminiIssues, setGeminiIssues] = useState<GeminiIssueItem[]>([]);
-    const [geminiError, setGeminiError] = useState<string | null>(null);
-    const [hasGeminiAnalyzed, setHasGeminiAnalyzed] = useState(false);
-
-    const [activeResultTab, setActiveResultTab] = useState<'local' | 'gemini'>('local');
     const editorContainerRef = useRef<HTMLDivElement>(null);
     const lastJumpRef = useRef<{ word: string; matchIndex: number }>({ word: '', matchIndex: -1 });
 
@@ -86,11 +69,8 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
         setText(nextHtml);
         if (!extractPlainText(nextHtml)) {
             setLocalIssues([]);
-            setGeminiIssues([]);
             setHasLocalAnalyzed(false);
-            setHasGeminiAnalyzed(false);
             setLocalError(null);
-            setGeminiError(null);
             lastJumpRef.current = { word: '', matchIndex: -1 };
         }
     };
@@ -186,15 +166,6 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
         onClose();
     };
 
-    const handleGeminiKeyChange = (val: string) => {
-        setGeminiApiKey(val);
-        if (val.trim()) {
-            localStorage.setItem('gemini_api_key', val.trim());
-        } else {
-            localStorage.removeItem('gemini_api_key');
-        }
-    };
-
     const runLocalProjectAnalysis = async (cleanText: string) => {
         setLocalLoading(true);
         setLocalError(null);
@@ -275,68 +246,6 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
         }
     };
 
-    const runSeparateGeminiAnalysis = async (cleanText: string, apiKey: string) => {
-        setGeminiLoading(true);
-        setGeminiError(null);
-        setGeminiIssues([]);
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 20000);
-        try {
-            const prompt = `நீங்கள் ஒரு தமிழ் இலக்கண மற்றும் எழுத்துப்பிழை நிபுணர். கீழே கொடுக்கப்பட்டுள்ள தமிழ் உரையை ஆய்வு செய்து, எழுத்துப்பிழை, சந்திப்பிழை (ஒற்று மிகும்/மிகா), மற்றும் இலக்கணப் பிழைகளை மட்டும் JSON array வடிவத்தில் தருக.
-ஒவ்வொரு பொருளும் {"type": "எழுத்துப்பிழை" | "சந்திப்பிழை" | "இலக்கணப் பிழை", "original": "...", "suggestion": "...", "explanation": "..."} என்ற வடிவில் இருக்க வேண்டும். பிழைகள் எதுவும் இல்லை என்றால் [] எனத் தருக. JSON தவிர வேறு உரை வேண்டாம்.
-
-உரை:
-${cleanText}`;
-
-            const res = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    signal: controller.signal,
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: prompt }] }],
-                        generationConfig: {
-                            temperature: 0.1,
-                            responseMimeType: 'application/json',
-                        },
-                    }),
-                }
-            );
-
-            if (!res.ok) {
-                const errBody = await res.json().catch(() => ({}));
-                const apiMsg = String(errBody?.error?.message || '');
-                if (res.status === 400 || res.status === 401 || res.status === 403) {
-                    throw new Error('உள்ளிடப்பட்ட Google Gemini API Key தவறானது அல்லது அனுமதி இல்லை. தயவுசெய்து சரியான தனிப்பட்ட API Key-ஐச் சரிபார்க்கவும்.');
-                }
-                if (res.status === 429) {
-                    throw new Error('உங்கள் Google Gemini API பயன்பாட்டு வரம்பு (Quota / Rate Limit) முடிந்துவிட்டது. சற்று நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.');
-                }
-                throw new Error(apiMsg ? `Gemini API பிழை (${res.status}): ${apiMsg}` : `Gemini API சேவையில் சிக்கல் ஏற்பட்டது (${res.status}).`);
-            }
-
-            const data = await res.json();
-            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-            const cleanedJson = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-            const parsed = JSON.parse(cleanedJson);
-            setGeminiIssues(Array.isArray(parsed) ? parsed : []);
-            setHasGeminiAnalyzed(true);
-        } catch (err: any) {
-            console.error('Gemini analysis error:', err);
-            if (err?.name === 'AbortError') {
-                setGeminiError('Gemini API கோரிக்கை நேரம் முடிந்துவிட்டது (20 வினாடிகள்). இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
-            } else if (err instanceof SyntaxError) {
-                setGeminiError('Gemini AI பதிலை வாசிப்பதில் சிக்கல் ஏற்பட்டது. மீண்டும் முயற்சிக்கவும்.');
-            } else {
-                setGeminiError(err?.message || 'Google Gemini API ஆய்வில் சிக்கல் ஏற்பட்டது.');
-            }
-        } finally {
-            clearTimeout(timeoutId);
-            setGeminiLoading(false);
-        }
-    };
-
     const handleAnalyzeAll = async () => {
         const cleanText = extractPlainText(text);
         if (!cleanText) {
@@ -346,17 +255,7 @@ ${cleanText}`;
             return;
         }
 
-        const tasks: Promise<void>[] = [runLocalProjectAnalysis(cleanText)];
-        const trimmedKey = geminiApiKey.trim();
-        if (trimmedKey) {
-            tasks.push(runSeparateGeminiAnalysis(cleanText, trimmedKey));
-        } else {
-            setHasGeminiAnalyzed(false);
-            setGeminiIssues([]);
-            setGeminiError(null);
-        }
-
-        await Promise.all(tasks);
+        await runLocalProjectAnalysis(cleanText);
     };
 
     const applyLocalCorrection = (original: string, replacement: string) => {
@@ -437,25 +336,11 @@ ${cleanText}`;
                         <div className="flex items-center gap-1.5 shrink-0">
                             <button
                                 type="button"
-                                onClick={() => setShowKeyInput((prev) => !prev)}
-                                className={`p-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
-                                    geminiApiKey.trim()
-                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                        : isDarkMode
-                                            ? 'bg-slate-800 border-slate-700 text-slate-300'
-                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                                }`}
-                                title="Google Gemini API Key அமைப்பு"
-                            >
-                                <KeyRound size={14} />
-                            </button>
-                            <button
-                                type="button"
                                 onClick={handleAnalyzeAll}
-                                disabled={localLoading || geminiLoading}
+                                disabled={localLoading}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-60"
                             >
-                                {(localLoading || geminiLoading) ? (
+                                {localLoading ? (
                                     <Loader2 size={14} className="animate-spin" />
                                 ) : (
                                     <Sparkles size={14} />
@@ -465,48 +350,9 @@ ${cleanText}`;
                         </div>
                     </div>
 
-                    {/* Optional Separate Gemini API Key Drawer */}
-                    {showKeyInput && (
-                        <div className={`px-4 py-2.5 border-b space-y-1.5 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-indigo-50/50 border-indigo-100'}`}>
-                            <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-600">
-                                Google Gemini API Key (தனியான AI ஆய்வுக்கு மட்டும்)
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                                <input
-                                    type={showApiKey ? 'text' : 'password'}
-                                    value={geminiApiKey}
-                                    onChange={(e) => handleGeminiKeyChange(e.target.value)}
-                                    placeholder="AIzaSy... (விருப்பம்)"
-                                    className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-indigo-500 ${
-                                        isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-800'
-                                    }`}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowApiKey((v) => !v)}
-                                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                                    title={showApiKey ? 'Hide' : 'Show'}
-                                >
-                                    {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                                </button>
-                            </div>
-                            <p className="text-[10px] text-slate-500">
-                                இது லோக்கல் இலக்கண விதிப் பிழைத்திருத்தத்துடன் தொடர்பற்றது; API Key கொடுத்தால் மட்டுமே Gemini AI தனியாகச் சோதிக்கும்.
-                            </p>
-                        </div>
-                    )}
-
-                    {/* Separate Result Tabs: Local Project Rules vs Gemini AI */}
+                    {/* Local Result Header */}
                     <div className={`px-3 pt-2 border-b flex items-center gap-2 ${isDarkMode ? 'border-slate-800' : 'border-slate-100'}`}>
-                        <button
-                            type="button"
-                            onClick={() => setActiveResultTab('local')}
-                            className={`px-3 py-2 text-xs font-black border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
-                                activeResultTab === 'local'
-                                    ? 'border-emerald-500 text-emerald-600'
-                                    : 'border-transparent text-slate-400 hover:text-slate-600'
-                            }`}
-                        >
+                        <div className="px-3 py-2 text-xs font-black border-b-2 border-emerald-500 text-emerald-600 flex items-center gap-1.5">
                             <BookOpen size={13} />
                             <span>லோக்கல் ஆய்வு</span>
                             {hasLocalAnalyzed && (
@@ -514,30 +360,12 @@ ${cleanText}`;
                                     {localIssues.length}
                                 </span>
                             )}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveResultTab('gemini')}
-                            className={`px-3 py-2 text-xs font-black border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
-                                activeResultTab === 'gemini'
-                                    ? 'border-violet-500 text-violet-600'
-                                    : 'border-transparent text-slate-400 hover:text-slate-600'
-                            }`}
-                        >
-                            <Sparkles size={13} />
-                            <span>Gemini AI ஆய்வு</span>
-                            {hasGeminiAnalyzed && (
-                                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-violet-50 text-violet-700">
-                                    {geminiIssues.length}
-                                </span>
-                            )}
-                        </button>
+                        </div>
                     </div>
 
                     {/* Panel Body */}
                     <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                        {activeResultTab === 'local' && (
-                            <>
+                        <>
                                 {localLoading && (
                                     <div className="h-full flex flex-col items-center justify-center space-y-3 py-10">
                                         <Loader2 size={34} className="text-emerald-500 animate-spin" />
@@ -644,98 +472,6 @@ ${cleanText}`;
                                     </div>
                                 )}
                             </>
-                        )}
-
-                        {activeResultTab === 'gemini' && (
-                            <>
-                                {!geminiApiKey.trim() ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-center p-6 py-10 space-y-3">
-                                        <KeyRound size={36} className="text-violet-400" />
-                                        <div className="space-y-1.5">
-                                            <p className={`text-sm font-bold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                                                Google Gemini API Key கொடுக்கப்படவில்லை
-                                            </p>
-                                            <p className={`text-xs leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                                                கூகிள் ஜெமினை வழியாகத் தனியாகப் பிழைத்திருத்தம் பார்க்க மேலே உள்ள <KeyRound size={12} className="inline" /> பொத்தானை அழுத்தி API Key உள்ளிட்டு <strong>ஆய்வு செய்</strong> என்பதைக் கிளிக் செய்யவும்.
-                                            </p>
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowKeyInput(true)}
-                                                className="mt-2 px-3 py-1.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 text-xs font-bold hover:bg-violet-100 cursor-pointer"
-                                            >
-                                                API Key உள்ளிடவும்
-                                            </button>
-                                        </div>
-                                    </div>
-                                ) : geminiLoading ? (
-                                    <div className="h-full flex flex-col items-center justify-center space-y-3 py-10">
-                                        <Loader2 size={34} className="text-violet-500 animate-spin" />
-                                        <p className={`text-xs font-semibold ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                                            Google Gemini AI தனியாகப் பகுப்பாய்வு செய்கிறது...
-                                        </p>
-                                    </div>
-                                ) : geminiError ? (
-                                    <div className={`p-4 rounded-xl border flex gap-3 ${isDarkMode ? 'bg-red-950/20 border-red-900/40 text-red-300' : 'bg-red-50 border-red-100 text-red-700'}`}>
-                                        <AlertCircle size={18} className="shrink-0 mt-0.5" />
-                                        <div className="text-xs space-y-1">
-                                            <p className="font-bold">Gemini AI ஆய்வு தோல்வி</p>
-                                            <p>{geminiError}</p>
-                                        </div>
-                                    </div>
-                                ) : !hasGeminiAnalyzed ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-center p-6 py-12 space-y-3">
-                                        <Sparkles size={36} className="text-violet-400" />
-                                        <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                                            <strong>ஆய்வு செய்</strong> பொத்தானை அழுத்தி Gemini AI பரிந்துரைகளைப் பெறுங்கள்.
-                                        </p>
-                                    </div>
-                                ) : geminiIssues.length === 0 ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-center p-6 py-12 space-y-3">
-                                        <CheckCircle size={40} className="text-emerald-500" />
-                                        <p className={`text-sm font-bold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                                            Gemini AI: பிழைகள் ஏதும் இல்லை
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-3">
-                                        {geminiIssues.map((item, idx) => (
-                                            <div
-                                                key={idx}
-                                                className={`p-3.5 rounded-xl border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}
-                                            >
-                                                <div className="flex items-center justify-between mb-2">
-                                                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200">
-                                                        {item.type || 'Gemini AI'}
-                                                    </span>
-                                                </div>
-                                                <div className="space-y-2 text-xs">
-                                                    {item.original && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => focusAndHighlightWordInEditor(item.original)}
-                                                            title="கிளிக் செய்து இன்புட்டில் இந்த வார்த்தையைக் காண்க"
-                                                            className="w-full text-left font-semibold line-through decoration-red-500/60 px-2 py-1 rounded bg-red-500/5 hover:bg-red-500/15 text-rose-600 cursor-pointer transition-colors border-0"
-                                                        >
-                                                            {item.original}
-                                                        </button>
-                                                    )}
-                                                    {item.suggestion && (
-                                                        <p className="font-bold text-emerald-600 px-2 py-1 rounded bg-emerald-500/5">
-                                                            {item.suggestion}
-                                                        </p>
-                                                    )}
-                                                    {item.explanation && (
-                                                        <p className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                                                            {item.explanation}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </>
-                        )}
                     </div>
                 </div>
             </main>
