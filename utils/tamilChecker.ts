@@ -1733,6 +1733,7 @@ function isLiteraryTitleOrAuthor(rawWords: string[], index: number, morphList: M
 
 export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[] {
   if (!text || !text.trim()) return [];
+  text = text.normalize('NFC');
   ensureWasmTamilReady().catch(() => {});
 
   const rawWords = text.trim().split(/\s+/);
