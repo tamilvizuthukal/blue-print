@@ -288,7 +288,7 @@ async function proofreadText(text, options = {}) {
   let aiChanges = [];
   let aiStatus = 'skipped';
   let aiModelVersion = null;
-  if (options.useAi !== false) {
+  if (options.useAi !== false && options.use_ai !== false) {
     const aiRes = await nlpBridge.checkText(inputText, {
       requestId,
       mode: options.mode || 'sentence',
@@ -341,8 +341,12 @@ async function proofreadText(text, options = {}) {
       original: ch.original,
       suggestion: ch.suggestion,
       category: ch.category || 'grammar',
+      rule_id: ch.rule_id || ch.ruleId || undefined,
       confidence: typeof ch.confidence === 'number' ? ch.confidence : 0.0,
-      explanation: ch.explanation || '',
+      confidence_tier: ch.confidence_tier || 'medium',
+      corroboration_count: ch.corroboration_count || 1,
+      needs_human_review: Boolean(ch.needs_human_review),
+      explanation: ch.explanation || ch.reason || '',
       auto_apply: false,
       source_engine: ch.source_engine || 'rust_wasm',
       semantic_risk: Boolean(ch.semantic_risk),
