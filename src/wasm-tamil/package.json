@@ -1,0 +1,16 @@
+{
+  "name": "rust-tamil-engine",
+  "type": "module",
+  "description": "Fast Tamil Proofreading Search and Sandhi Grammar Engine compiled to WebAssembly for Node.js and Browser",
+  "version": "0.1.0",
+  "files": [
+    "rust_tamil_engine_bg.wasm",
+    "rust_tamil_engine.js",
+    "rust_tamil_engine.d.ts"
+  ],
+  "main": "rust_tamil_engine.js",
+  "types": "rust_tamil_engine.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
