@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Role, User } from './types';
 import { initDB, logout, validateSession, heartbeat } from './services/db';
 import { RefreshCw } from 'lucide-react';
@@ -11,6 +11,7 @@ import TeacherMobileApp from './components/TeacherMobileApp';
 import ScreenCaptureShield from './components/ScreenCaptureShield';
 import MobileInstallPrompt from './components/MobileInstallPrompt';
 import { useVisualViewport } from './hooks/useVisualViewport';
+import { applyTheme, getStoredTheme, THEME_STORAGE_KEY, ThemeMode } from './utils/theme';
 
 const isTokenExpired = (token: string | null): boolean => {
     if (!token) return true;
@@ -99,7 +100,26 @@ const App = () => {
             window.innerWidth <= 1023);
     const [isMobileViewport, setIsMobileViewport] = useState(checkCompactViewport);
     const [workspaceNav, setWorkspaceNav] = useState<TeacherWorkspaceNavState>(readStoredWorkspaceNav);
+    const [theme, setTheme] = useState<ThemeMode>(getStoredTheme);
     useVisualViewport();
+
+    useEffect(() => {
+        applyTheme(theme);
+    }, [theme]);
+
+    useEffect(() => {
+        const handleStorage = (e: StorageEvent) => {
+            if (e.key === THEME_STORAGE_KEY) {
+                setTheme(e.newValue === 'dark' ? 'dark' : 'light');
+            }
+        };
+        window.addEventListener('storage', handleStorage);
+        return () => window.removeEventListener('storage', handleStorage);
+    }, []);
+
+    const toggleTheme = useCallback(() => {
+        setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+    }, []);
 
     useEffect(() => {
         try {
@@ -228,10 +248,10 @@ const App = () => {
     // Splash screen while initializing DB connection
     if (!initialized) {
         return (
-            <div id="initializing-app" className="min-h-screen flex items-center justify-center bg-gray-50">
+            <div id="initializing-app" className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-950">
                 <div className="flex flex-col items-center gap-4">
                     <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-600 border-t-transparent"></div>
-                    <p className="text-gray-500 font-medium animate-pulse">Initializing Application...</p>
+                    <p className="text-gray-500 dark:text-slate-300 font-medium animate-pulse">Initializing Application...</p>
                 </div>
             </div>
         );
@@ -239,13 +259,13 @@ const App = () => {
 
     if (initError) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-                <div className="w-full max-w-xl rounded-2xl border border-red-200 bg-white p-8 shadow-xl">
-                    <h1 className="text-2xl font-bold text-gray-900">Database Connection Error</h1>
-                    <p className="mt-3 text-sm text-gray-600">
+            <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-950 p-4">
+                <div className="w-full max-w-xl rounded-2xl border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-900 p-8 shadow-xl">
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100">Database Connection Error</h1>
+                    <p className="mt-3 text-sm text-gray-600 dark:text-slate-300">
                         The application could not load data from MongoDB. Seed or fallback data is disabled.
                     </p>
-                    <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                    <div className="mt-5 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 p-4 text-sm text-red-700 dark:text-red-300">
                         {initError}
                     </div>
                     <button
@@ -286,12 +306,14 @@ const App = () => {
         return <div className="print-root"><PrintView id={id} /></div>;
     }
 
+    const showWatermark = workspaceNav.screen === 'questions' || workspaceNav.screen === 'reports';
+
     // Teacher-only native mobile workspace. Desktop continues to use the untouched legacy dashboard.
     if (currentUser.role === Role.USER && isMobileViewport) {
         return (
             <>
-                <ScreenCaptureShield user={currentUser} />
-                <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />
+                <ScreenCaptureShield user={currentUser} showWatermark={showWatermark} />
+                <TeacherMobileApp user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} theme={theme} onToggleTheme={toggleTheme} />
                 <MobileInstallPrompt isMobile={isMobileViewport} />
             </>
         );
@@ -299,11 +321,11 @@ const App = () => {
 
     return (
         <div className="print-root">
-            <ScreenCaptureShield user={currentUser} />
+            <ScreenCaptureShield user={currentUser} showWatermark={showWatermark} />
             {(currentUser.role === Role.ADMIN || currentUser.role === Role.WEBMASTER) ? (
                 <AdminPortal user={currentUser} onLogout={handleLogout} />
             ) : (
-                <UserDashboard user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} />
+                <UserDashboard user={currentUser} onLogout={handleLogout} onUpdateUser={handleLogin} workspaceNav={workspaceNav} onWorkspaceNavChange={setWorkspaceNav} theme={theme} onToggleTheme={toggleTheme} />
             )}
             <MobileInstallPrompt isMobile={isMobileViewport} />
         </div>

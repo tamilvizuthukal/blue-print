@@ -146,7 +146,7 @@ const UniversalBlueprintView = React.forwardRef<UniversalBlueprintViewHandle, Un
     useImperativeHandle(ref, () => ({ goBack, getActivePage: () => activePage }), [goBack, activePage]);
 
     return (
-        <div className="space-y-6">
+        <div className="ubv-dark-scope space-y-6">
             {/* Content Area */}
             {activeMode === 'Home' ? <div className="tm-exam-home max-w-4xl mx-auto px-5 sm:px-8 md:px-10 py-6">
                 {(isAdmin || isWebmaster) && (

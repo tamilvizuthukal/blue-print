@@ -5,8 +5,9 @@ import {
   FileText, Grid2X2, Info, Layers3, ListChecks, LoaderCircle, LockKeyhole, Columns2,
   PencilLine, Search, Share2, SpellCheck2, Table2, BarChart3, Plus, UserRound, Users, LogOut,
   Trash2, X, Save, CircleHelp, GraduationCap, ChartNoAxesCombined, ClipboardList, Sparkles, Scale, Lock, Undo2, Redo2,
-  AlignLeft, AlignCenter, AlignRight, ZoomIn, ZoomOut
+  AlignLeft, AlignCenter, AlignRight, ZoomIn, ZoomOut, Sun, Moon
 } from 'lucide-react';
+import type { ThemeMode } from '../utils/theme';
 import { useUndoRedoHistory } from '../hooks/useUndoRedoHistory';
 import {
   Blueprint, BlueprintItem, ClassLevel, CognitiveProcess, Curriculum,
@@ -384,7 +385,7 @@ function MarkInput({ value, onChange, disabled, placeholder, ariaLabel, isError 
     const match = trimmed.match(/^([1-9]\d*)(?:\.5|1\/2)$/);
     return match ? `${match[1]}½` : raw;
   };
-  return <input type="text" inputMode="decimal" className="tm-mark-input" style={isError ? { border: '2px solid #dc2626', background: '#fef2f2' } : undefined} aria-label={ariaLabel} placeholder={placeholder} disabled={disabled} value={value ?? ''} onChange={event => onChange(normalize(event.target.value))} />;
+  return <input type="text" inputMode="decimal" className={`tm-mark-input${isError ? ' tm-is-error' : ''}`} aria-label={ariaLabel} placeholder={placeholder} disabled={disabled} value={value ?? ''} onChange={event => onChange(normalize(event.target.value))} />;
 }
 
 function RubricsPreview({ discourse }: { discourse?: Discourse }) {
@@ -393,7 +394,7 @@ function RubricsPreview({ discourse }: { discourse?: Discourse }) {
     <div className="tm-rubric-section">
       <strong className="tm-rubric-heading">மதிப்பீட்டுக் குறிப்புகள்</strong>
       <div className="tm-rubric-preview">
-        <div style={{ borderTop: 'none', paddingTop: 0, fontWeight: 700, color: '#0f5132' }}><span>{discourse.name}</span></div>
+        <div className="tm-rubric-discourse-name"><span>{discourse.name}</span></div>
         {discourse.rubrics.map((rubric, index) => <div key={`${rubric.point}-${index}`}><span>{rubric.point}</span><b>{formatMobileMark(rubric.marks)}{[1, 2].includes(Number(rubric.marks)) ? '' : ' Mark'}</b></div>)}
       </div>
     </div>
@@ -459,9 +460,12 @@ interface TeacherMobileAppProps {
   onUpdateUser: (user: User) => void;
   workspaceNav?: TeacherWorkspaceNavState;
   onWorkspaceNavChange?: (next: TeacherWorkspaceNavState) => void;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
 }
 
-export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange }: TeacherMobileAppProps) {
+export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange, theme = 'light', onToggleTheme }: TeacherMobileAppProps) {
+  const isDark = theme === 'dark';
   const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
   const [screen, setScreen] = useState<Screen>('exams');
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
@@ -2470,7 +2474,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
       {mode === 'paragraph' && paragraphBlocks.length > 1 ? (
         <div className="tm-paragraph-multi" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {paragraphBlocks.map((pBlock: any, pIdx: number) => (
-            <div key={pBlock.id || pIdx} className="tm-paragraph-block" style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '8px' }}>
+            <div key={pBlock.id || pIdx} className="tm-paragraph-block">
               <div className="tm-paragraph-editor-row">
                 <div className="tm-field-label" style={{ flex: '1 1 0%', minWidth: 0, margin: 0 }} role="group" aria-label={`விடை ${pIdx + 1}`}>
                   <RichTextEditor key={`${activeItem.id}-${optionB ? 'b' : 'a'}-ans-para-${pBlock.id || pIdx}`} pasteTarget="answer" value={stripLeadingNbsp(pBlock.content || '')} disabled={!answerInputReady} placeholder={`விடை ${pIdx + 1} இங்கே எழுதவும்…`} onChange={value => saveMultiParagraph(paragraphBlocks.map((entry: any, i: number) => i === pIdx ? { ...entry, content: value } : entry))} onCheck={onAnswerCheck} checkBusy={answerCheckBusy} onCopy={onAnswerCopy} onPaste={onAnswerPaste}/>
@@ -2593,7 +2597,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
         {screen === 'exams' && (
           <div className="tm-home-page">
             <header className="tm-home-header">
-              <div className="tm-profile-row"><div className="tm-avatar">{(user.name || user.username || 'T').slice(0, 1).toUpperCase()}</div><div><p className="tm-eyebrow">TEACHER WORKSPACE</p><h1><span className="tm-greeting-prefix">வணக்கம்,</span><span className="tm-greeting-name" style={getUserNameStyle(user)}>{user.name || user.username}</span></h1></div><div className="tm-home-actions"><button className="tm-icon-button" onClick={() => setScreen('profile')} aria-label="சுயவிவரப் பக்கத்திற்குச் செல்லவும்"><UserRound size={19}/></button><button className="tm-icon-button tm-logout-button" onClick={onLogout} aria-label="வெளியேறவும்"><LogOut size={19}/></button></div></div>
+              <div className="tm-profile-row"><div className="tm-avatar">{(user.name || user.username || 'T').slice(0, 1).toUpperCase()}</div><div><p className="tm-eyebrow">TEACHER WORKSPACE</p><h1><span className="tm-greeting-prefix">வணக்கம்,</span><span className="tm-greeting-name" style={getUserNameStyle(user)}>{user.name || user.username}</span></h1></div><div className="tm-home-actions">{onToggleTheme && (<button type="button" className="tm-icon-button tm-theme-toggle" onClick={onToggleTheme} aria-label={isDark ? 'லைட் தீம்' : 'டார்க் தீம்'} title={isDark ? 'லைட் தீம்' : 'டார்க் தீம்'}>{isDark ? <Sun size={19}/> : <Moon size={19}/>}</button>)}<button className="tm-icon-button tm-logout-button" onClick={onLogout} aria-label="வெளியேறவும்"><LogOut size={19}/></button></div></div>
               <p className="tm-subtext">உங்கள் தேர்வுகளைத் தேர்ந்தெடுக்கவும்</p>
               <div className="tm-search-box"><Search size={18}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="தேர்வு, பாடம், வகுப்பு தேடவும்" /></div>
               <div className="tm-stats-row"><div><strong>{blueprints.length}</strong><span>தேர்வுகள்</span></div><div><strong>{blueprints.filter(bp => bp.isAnswerKeyConfirmed).length}</strong><span>வினாத்தாள் உறுதி</span></div><div><strong>{blueprints.reduce((sum, bp) => sum + bp.items.length, 0)}</strong><span>வினா பதிவுகள்</span></div></div>
@@ -2634,9 +2638,9 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                             {bp.isAnswerKeyConfirmed && <span className="tm-status tm-status-done"><CheckCircle2 size={12}/> உறுதி</span>}
                           </div>
                           <div className="mt-1.5 space-y-1">
-                            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                            <div className="tm-exam-progress-meta flex items-center justify-between text-[11px] font-bold text-slate-600">
                               <span>வினா: {completedQns} / {totalQns}</span>
-                              <span className="text-blue-700">{completedPct}%</span>
+                              <span className="tm-exam-progress-pct text-blue-700">{completedPct}%</span>
                             </div>
                             <div className="tm-progress-track"><span style={{ width: `${completedPct}%` }}/></div>
                           </div>
@@ -2662,18 +2666,19 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
           </div>
         )}
 
-        {screen === 'profile' && <div className="tm-profile-screen"><div className="tm-profile-head"><strong>Profile Page</strong></div><UserProfile user={user} hideHeader onUpdate={(updated) => { onUpdateUser(updated); setProfileIsIncomplete(profileFields.some(field => !updated[field] || String(updated[field]).trim() === '')); if (!profileFields.some(field => !updated[field] || String(updated[field]).trim() === '')) setScreen(blueprint ? 'exam-home' : 'exams'); }} onBack={() => { if (!profileIsIncomplete) setScreen(blueprint ? 'exam-home' : 'exams'); }} /></div>}
+        {screen === 'profile' && <div className="tm-profile-screen"><div className="tm-profile-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}><strong>Profile Page</strong>{onToggleTheme && (<button type="button" className="tm-icon-button tm-theme-toggle" onClick={onToggleTheme} aria-label={isDark ? 'லைட் தீம்' : 'டார்க் தீம்'} title={isDark ? 'லைட் தீம்' : 'டார்க் தீம்'}>{isDark ? <Sun size={18}/> : <Moon size={18}/>}</button>)}</div><UserProfile user={user} hideHeader onUpdate={(updated) => { onUpdateUser(updated); setProfileIsIncomplete(profileFields.some(field => !updated[field] || String(updated[field]).trim() === '')); if (!profileFields.some(field => !updated[field] || String(updated[field]).trim() === '')) setScreen(blueprint ? 'exam-home' : 'exams'); }} onBack={() => { if (!profileIsIncomplete) setScreen(blueprint ? 'exam-home' : 'exams'); }} /></div>}
 
         {(screen === 'exams' || screen === 'profile' || screen === 'textbook') && (
           <nav
             aria-label="Teacher bottom menu"
+            className="tm-bottom-nav"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
               alignItems: 'stretch',
               padding: '0 8px calc(6px + env(safe-area-inset-bottom, 0px))',
-              background: '#ffffff',
-              borderTop: '1px solid #e2e8f0',
+              background: isDark ? '#1c2029' : '#ffffff',
+              borderTop: isDark ? '1px solid #2e3440' : '1px solid #e2e8f0',
               flexShrink: 0,
               zIndex: 25,
             }}
@@ -2690,9 +2695,9 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 gap: '2px',
                 padding: '6px 0 4px',
                 border: 'none',
-                borderTop: screen === 'exams' ? '3px solid #4f46e5' : '3px solid transparent',
-                background: screen === 'exams' ? '#eef2ff' : 'transparent',
-                color: '#4f46e5',
+                borderTop: screen === 'exams' ? (isDark ? '3px solid #818cf8' : '3px solid #4f46e5') : '3px solid transparent',
+                background: screen === 'exams' ? (isDark ? 'rgba(99, 102, 241, 0.16)' : '#eef2ff') : 'transparent',
+                color: isDark ? '#a5b4fc' : '#4f46e5',
                 fontSize: '11px',
                 fontWeight: screen === 'exams' ? 700 : 600,
                 cursor: 'pointer',
@@ -2713,9 +2718,9 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 gap: '2px',
                 padding: '6px 0 4px',
                 border: 'none',
-                borderTop: screen === 'profile' ? '3px solid #0d9488' : '3px solid transparent',
-                background: screen === 'profile' ? '#f0fdfa' : 'transparent',
-                color: '#0d9488',
+                borderTop: screen === 'profile' ? (isDark ? '3px solid #2dd4bf' : '3px solid #0d9488') : '3px solid transparent',
+                background: screen === 'profile' ? (isDark ? 'rgba(20, 184, 166, 0.16)' : '#f0fdfa') : 'transparent',
+                color: isDark ? '#5eead4' : '#0d9488',
                 fontSize: '11px',
                 fontWeight: screen === 'profile' ? 700 : 600,
                 cursor: 'pointer',
@@ -2736,9 +2741,9 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 gap: '2px',
                 padding: '6px 0 4px',
                 border: 'none',
-                borderTop: screen === 'textbook' ? '3px solid #e11d48' : '3px solid transparent',
-                background: screen === 'textbook' ? '#fff1f2' : 'transparent',
-                color: '#e11d48',
+                borderTop: screen === 'textbook' ? (isDark ? '3px solid #fb7185' : '3px solid #e11d48') : '3px solid transparent',
+                background: screen === 'textbook' ? (isDark ? 'rgba(244, 63, 94, 0.16)' : '#fff1f2') : 'transparent',
+                color: isDark ? '#fda4af' : '#e11d48',
                 fontSize: '11px',
                 fontWeight: screen === 'textbook' ? 700 : 600,
                 cursor: 'pointer',
@@ -2858,8 +2863,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                     {!blueprint.isLocked && (
                       <button
                         type="button"
-                        className="tm-info-button"
-                        style={{ padding: '6px 8px', color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2', flexShrink: 0 }}
+                        className="tm-info-button tm-danger-icon-btn"
+                        style={{ padding: '6px 8px', flexShrink: 0 }}
                         title="தற்போதைய வினாவை முழுமையாக ரீசெட் செய்"
                         aria-label="வினா ரீசெட்"
                         onClick={async () => {
@@ -2939,10 +2944,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                           aria-checked={isAutoEnabled(activeItem.id, false)}
                           data-testid="qp-auto-toggle"
                           onClick={() => toggleAutoMode(activeItem, false)}
-                          className="tm-info-button"
-                          style={isAutoEnabled(activeItem.id, false)
-                            ? { background: '#4f46e5', color: '#fff', borderColor: '#4f46e5', whiteSpace: 'nowrap' }
-                            : { background: '#f1f5f9', color: '#475569', borderColor: '#cbd5e1', whiteSpace: 'nowrap' }}
+                          className={`tm-info-button tm-auto-toggle-btn ${isAutoEnabled(activeItem.id, false) ? 'is-on' : 'is-off'}`}
+                          style={{ whiteSpace: 'nowrap' }}
                           title="ஆட்டோ (Auto) முறையை இயக்க / நிறுத்த"
                         >
                           <Sparkles size={14} /> AI: {isAutoEnabled(activeItem.id, false) ? 'ON' : 'OFF'}
@@ -2967,7 +2970,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 {autoFillBusyKey === getAutoKey(activeItem.id, false) && (
                   <div
                     data-testid="qp-auto-loading"
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', marginBottom: '10px', borderRadius: '8px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#4338ca', fontSize: '12px', fontWeight: 700 }}
+                    className="tm-ai-loading-banner"
                   >
                     <LoaderCircle size={14} className="animate-spin" />
                     <span>AI வினா-விடை தயாராகிறது...</span>
@@ -2976,7 +2979,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                 {blueprint.isLocked ? <p className="tm-lock-note"><LockKeyhole size={15}/> இந்தத் தேர்வு பூட்டப்பட்டுள்ளது.</p> : <>
                   <div className={activeItem.hasInternalChoice ? 'tm-choice-side tm-choice-side-a' : ''}>{activeItem.hasInternalChoice && <strong>வினா A</strong>}{renderQuestionMetadata(false)}{renderQuestionBody(false)}</div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px', marginBottom: '4px' }}>
-                    <button type="button" data-testid="qp-preview-btn" className="tm-info-button" style={{ background: '#eef2ff', color: '#4338ca', borderColor: '#c7d2fe', whiteSpace: 'nowrap' }} onClick={() => setShowPreviewModal(true)}><Eye size={15}/> பிரிவியூ</button>
+                    <button type="button" data-testid="qp-preview-btn" className="tm-info-button tm-preview-button" style={{ whiteSpace: 'nowrap' }} onClick={() => setShowPreviewModal(true)}><Eye size={15}/> பிரிவியூ</button>
                   </div>
                   {activeItem.marksPerQuestion > 2 && (activeItem.marksPerQuestionB ?? activeItem.marksPerQuestion) > 2 && (() => {
                     const otherChoiceExists = !activeItem.hasInternalChoice && blueprint.items.some(
@@ -3002,7 +3005,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                         type="button"
                         title="விடையை மட்டும் நீக்குக"
                         aria-label="விடையை மட்டும் நீக்குக"
-                        style={{ width: '28px', height: '28px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
+                        className="tm-danger-icon-btn"
+                        style={{ width: '28px', height: '28px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
                         onClick={async () => {
                           const res = await Swal.fire({
                             title: 'விடையை மட்டும் நீக்கவா?',
@@ -3124,7 +3128,8 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                       {showAnswerInput && answerBusy && (
                         <div
                           data-testid="qp-auto-answer-loading"
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', marginBottom: '8px', borderRadius: '8px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#4338ca', fontSize: '12px', fontWeight: 700 }}
+                          className="tm-ai-loading-banner"
+                          style={{ marginBottom: '8px' }}
                         >
                           <LoaderCircle size={14} className="animate-spin" />
                           <span>AI வினா-விடை தயாராகிறது...</span>
@@ -3156,7 +3161,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
                             <div className="tm-rubric-section">
                               <strong className="tm-rubric-heading">மதிப்பீட்டுக் குறிப்புகள்</strong>
                               <div className="tm-rubric-preview">
-                                <div style={{ borderTop: 'none', paddingTop: 0, fontWeight: 700, color: '#0f5132' }}><span>{selectedDiscourse.name}</span></div>
+                                <div className="tm-rubric-discourse-name"><span>{selectedDiscourse.name}</span></div>
                                 <div><span>இந்த Discourse-க்கு மதிப்பீட்டுக் குறிப்புகள் சேர்க்கப்படவில்லை.</span></div>
                               </div>
                             </div>
@@ -3260,7 +3265,7 @@ export default function TeacherMobileApp({ user, onLogout, onUpdateUser, workspa
               </div>
 
               {shareToast && (
-                <div style={{ flexShrink: 0, padding: '10px 14px', borderRadius: '14px', fontSize: '12.5px', fontWeight: 700, background: shareToast.type === 'success' ? '#dcfce7' : '#fee2e2', color: shareToast.type === 'success' ? '#166534' : '#991b1b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div className={`tm-share-toast ${shareToast.type === 'success' ? 'is-success' : 'is-error'}`}>
                   <CheckCircle2 size={16} />
                   <span>{shareToast.text}</span>
                 </div>
@@ -3395,9 +3400,9 @@ function MCQEditor({ item, optionB = false, kind, disabled = false, onChange, on
       {mc.options.length > 2 && <button className="tm-remove-option" disabled={disabled} onClick={() => { const removed = mc.options[mc.options.length - 1]; const options = mc.options.slice(0, -1); const ids = selectedIds.filter(id => id !== removed.id); onChange({ ...mc, options, correctOptionId: mc.correctOptionId === removed.id ? (ids[0] || '') : mc.correctOptionId, correctOptionIds: ids }); }}>கடைசி தேர்வை நீக்கு</button>}
     </div>
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginTop: '6px' }}>
-      <div style={{ display: 'inline-flex', gap: '3px', background: '#e2e8f0', padding: '2px', borderRadius: '8px' }}>
-        <button type="button" disabled={disabled} onClick={() => onChange({ ...mc, optionsPerLine: 1 })} style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '10px', fontWeight: 700, background: mc.optionsPerLine === 1 ? '#4f46e5' : 'transparent', color: mc.optionsPerLine === 1 ? '#ffffff' : '#475569', border: 'none', cursor: 'pointer', transition: 'background-color .15s, color .15s' }}>வரிக்கு 1 வீதம்</button>
-        <button type="button" disabled={disabled} onClick={() => onChange({ ...mc, optionsPerLine: 2 })} style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '10px', fontWeight: 700, background: (mc.optionsPerLine || 2) === 2 ? '#4f46e5' : 'transparent', color: (mc.optionsPerLine || 2) === 2 ? '#ffffff' : '#475569', border: 'none', cursor: 'pointer', transition: 'background-color .15s, color .15s' }}>வரிக்கு 2 வீதம்</button>
+      <div className="tm-mcq-layout-toggle">
+        <button type="button" disabled={disabled} onClick={() => onChange({ ...mc, optionsPerLine: 1 })} className={`tm-mcq-layout-btn${mc.optionsPerLine === 1 ? ' active' : ''}`}>வரிக்கு 1 வீதம்</button>
+        <button type="button" disabled={disabled} onClick={() => onChange({ ...mc, optionsPerLine: 2 })} className={`tm-mcq-layout-btn${(mc.optionsPerLine || 2) === 2 ? ' active' : ''}`}>வரிக்கு 2 வீதம்</button>
       </div>
     </div>
   </div>;
@@ -3427,7 +3432,7 @@ function MatchEditor({ item, optionB = false, disabled = false, onChange }: { it
       {(() => {
         const unmappedCount = data.leftItems.filter(left => !data.answerMappings.find(m => m.leftId === left.id && data.rightItems.some(r => r.id === m.rightId))).length;
         return unmappedCount > 0 ? (
-          <div style={{ marginBottom: '8px', padding: '6px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '11px', fontWeight: 700 }}>
+          <div className="tm-match-warning">
             ⚠️ {unmappedCount} வரிசைக்கு பொருத்தம் தேர்வு செய்யப்படவில்லை.
           </div>
         ) : null;
@@ -3441,7 +3446,7 @@ function MatchEditor({ item, optionB = false, disabled = false, onChange }: { it
             <select
               disabled={disabled}
               value={mappedRightId}
-              style={isMissing ? { borderColor: '#ef4444', backgroundColor: '#fef2f2' } : undefined}
+              className={isMissing ? 'tm-is-missing' : undefined}
               onChange={e => onChange({ ...data, answerMappings: [...data.answerMappings.filter(m => m.leftId !== left.id), ...(e.target.value ? [{ leftId: left.id, rightId: e.target.value }] : [])] })}
             >
               <option value="">பொருத்தம் தேர்வு செய்க</option>
@@ -3761,7 +3766,7 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       disabled={disabled}
       placeholder={placeholder}
       className="tm-rich-content"
-      style={{ minHeight: enableTableAndImage ? 84 : 64, height: 'auto', padding: enableTableAndImage ? '9px 12px' : '10px 12px', outline: 0, color: '#242a37', fontFamily: "'TAU-Paalai', sans-serif", fontSize: 14, fontWeight: 400, fontStyle: 'normal', textDecoration: 'none', lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+      style={{ minHeight: enableTableAndImage ? 84 : 64, height: 'auto', padding: enableTableAndImage ? '9px 12px' : '10px 12px', outline: 0, fontFamily: "'TAU-Paalai', sans-serif", fontSize: 14, fontWeight: 400, fontStyle: 'normal', textDecoration: 'none', lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
       onChange={html => emitChange(html)}
       onInput={refreshFormats}
       onKeyUp={refreshFormats}
@@ -3840,11 +3845,11 @@ function RichTextEditor({ value, disabled, placeholder, onChange, listIconsOnly 
       data-paste-target={pasteTarget}
     />
     {(pasteTarget === 'question' || pasteTarget === 'answer') && questionHighlights.length > 0 && (
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '5px 8px', borderTop: '1px solid #fecaca', background: '#fff5f5', fontSize: '11px', lineHeight: 1.35 }}>
+      <div className="tm-grammar-warnings">
         {questionHighlights.map((item, idx) => (
-          <span key={`${item.snippet}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '1px 6px', borderRadius: '6px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', fontWeight: 700 }} title={item.reason}>
+          <span key={`${item.snippet}-${idx}`} className="tm-grammar-chip" title={item.reason}>
             <span>“{item.snippet}”</span>
-            <span style={{ fontWeight: 500, color: '#b91c1c' }}>— {item.reason}</span>
+            <span className="tm-grammar-reason">— {item.reason}</span>
           </span>
         ))}
       </div>

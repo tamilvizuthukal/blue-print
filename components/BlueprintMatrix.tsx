@@ -114,21 +114,21 @@ const KL_TARGETS: Record<KnowledgeLevel, number> = {
 };
 
 const KL_COLORS: Record<KnowledgeLevel, { bg: string; border: string; text: string; badge: string }> = {
-  [KnowledgeLevel.BASIC]: { bg: 'bg-green-50', border: 'border-l-green-500', text: 'text-green-700', badge: 'bg-green-100 text-green-800' },
-  [KnowledgeLevel.AVERAGE]: { bg: 'bg-yellow-50', border: 'border-l-yellow-500', text: 'text-yellow-700', badge: 'bg-yellow-100 text-yellow-800' },
-  [KnowledgeLevel.PROFOUND]: { bg: 'bg-red-50', border: 'border-l-red-500', text: 'text-red-700', badge: 'bg-red-100 text-red-800' },
+  [KnowledgeLevel.BASIC]: { bg: 'bg-green-50 dark:bg-emerald-950/40', border: 'border-l-green-500', text: 'text-green-700 dark:text-emerald-300', badge: 'bg-green-100 text-green-800 border-green-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700/70' },
+  [KnowledgeLevel.AVERAGE]: { bg: 'bg-yellow-50 dark:bg-amber-950/40', border: 'border-l-yellow-500', text: 'text-yellow-700 dark:text-amber-300', badge: 'bg-yellow-100 text-yellow-800 border-yellow-300 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-700/70' },
+  [KnowledgeLevel.PROFOUND]: { bg: 'bg-red-50 dark:bg-rose-950/40', border: 'border-l-red-500', text: 'text-red-700 dark:text-rose-300', badge: 'bg-red-100 text-red-800 border-red-300 dark:bg-rose-950/80 dark:text-rose-300 dark:border-rose-700/70' },
 };
 
 const MARK_COLORS: Record<number, string> = {
-  1: 'bg-blue-50 border-blue-300 text-blue-950',
-  2: 'bg-emerald-50 border-emerald-300 text-emerald-950',
-  3: 'bg-amber-50 border-amber-300 text-amber-950',
-  4: 'bg-indigo-50 border-indigo-300 text-indigo-950',
-  5: 'bg-rose-50 border-rose-300 text-rose-950',
-  6: 'bg-teal-50 border-teal-300 text-teal-950',
-  7: 'bg-purple-50 border-purple-300 text-purple-950',
-  8: 'bg-fuchsia-50 border-fuchsia-300 text-fuchsia-950',
-  10: 'bg-pink-50 border-pink-300 text-pink-950',
+  1: 'bg-blue-50 border-blue-300 text-blue-950 dark:bg-blue-950/55 dark:border-blue-600/60 dark:text-blue-100',
+  2: 'bg-emerald-50 border-emerald-300 text-emerald-950 dark:bg-emerald-950/55 dark:border-emerald-600/60 dark:text-emerald-100',
+  3: 'bg-amber-50 border-amber-300 text-amber-950 dark:bg-amber-950/55 dark:border-amber-600/60 dark:text-amber-100',
+  4: 'bg-indigo-50 border-indigo-300 text-indigo-950 dark:bg-indigo-950/55 dark:border-indigo-500/60 dark:text-indigo-100',
+  5: 'bg-rose-50 border-rose-300 text-rose-950 dark:bg-rose-950/55 dark:border-rose-600/60 dark:text-rose-100',
+  6: 'bg-teal-50 border-teal-300 text-teal-950 dark:bg-teal-950/55 dark:border-teal-600/60 dark:text-teal-100',
+  7: 'bg-purple-50 border-purple-300 text-purple-950 dark:bg-purple-950/55 dark:border-purple-500/60 dark:text-purple-100',
+  8: 'bg-fuchsia-50 border-fuchsia-300 text-fuchsia-950 dark:bg-fuchsia-950/55 dark:border-fuchsia-500/60 dark:text-fuchsia-100',
+  10: 'bg-pink-50 border-pink-300 text-pink-950 dark:bg-pink-950/55 dark:border-pink-500/60 dark:text-pink-100',
 };
 
 const KL_BOTTOM_COLORS: Record<KnowledgeLevel, string> = {
@@ -1679,7 +1679,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
   const activeCP = renderAsOptionB ? (item.cognitiveProcessB || item.cognitiveProcess) : item.cognitiveProcess;
   const activeFormat = renderAsOptionB ? (item.itemFormatB || item.itemFormat) : item.itemFormat;
   const itemTime = Number(item.time) || getDefaultQuestionTime(item.marksPerQuestion, item.questionCount);
-  const markColor = MARK_COLORS[item.marksPerQuestion] || 'bg-gray-100 border-gray-400 text-gray-900';
+  const markColor = MARK_COLORS[item.marksPerQuestion] || 'bg-gray-100 border-gray-400 text-gray-900 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100';
   const cardRef = React.useRef<HTMLDivElement>(null);
 
   const allowedCPs = isLanguageSubject(curriculum.subject) ? getAllowedCPs() : Object.values(CognitiveProcess);
@@ -1899,7 +1899,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
                   onTouchPointerDown(e, item, renderAsOptionB, true);
                 }}
                 style={{ touchAction: 'none' }}
-                className="shrink-0 text-slate-400 hover:text-indigo-600 cursor-grab active:cursor-grabbing -ml-0.5 pr-0.5 py-0.5"
+                className="shrink-0 text-slate-400 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-300 cursor-grab active:cursor-grabbing -ml-0.5 pr-0.5 py-0.5"
                 title="இழுத்து நகர்த்தவும் (Drag)"
               >
                 <GripVertical size={11} />
@@ -1907,7 +1907,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
             )}
             {!readOnly && !renderAsOptionB ? (
               <>
-                <span className="lg:hidden truncate text-[9px] font-extrabold leading-none">
+                <span className="lg:hidden truncate text-[9px] font-extrabold leading-none dark:text-white">
                   {item.qNo || qNumber || `${item.questionCount}Q`}
                 </span>
                 <input
@@ -1916,12 +1916,12 @@ const ItemCard: React.FC<ItemCardProps> = ({
                   onClick={e => e.stopPropagation()}
                   onDoubleClick={e => e.stopPropagation()}
                   onChange={(e) => onUpdate?.(item.id, 'qNo', e.target.value)}
-                  className="hidden lg:inline-block w-12 bg-white/50 border border-transparent hover:border-gray-300 focus:bg-white focus:outline-none focus:border-blue-500 text-[11px] font-bold truncate rounded px-0.5"
+                  className="hidden lg:inline-block w-12 bg-white/50 dark:bg-slate-800/80 border border-transparent hover:border-gray-300 dark:hover:border-slate-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:border-blue-500 text-[11px] font-bold dark:text-white truncate rounded px-0.5"
                   title="Edit Question Number"
                 />
               </>
             ) : (
-              <span className="truncate text-[9px] lg:text-[11px] font-extrabold leading-none">
+              <span className="truncate text-[9px] lg:text-[11px] font-extrabold leading-none dark:text-white">
                 {item.qNo || qNumber || `${item.questionCount}Q`}
               </span>
             )}
@@ -1934,7 +1934,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
-            <span className="text-[8px] lg:text-[9px] opacity-80 font-bold leading-none">
+            <span className="text-[8px] lg:text-[9px] opacity-80 dark:opacity-95 font-bold leading-none dark:text-slate-100">
               {formatMatrixMark(item.totalMarks)}M
             </span>
             {!readOnly && (
@@ -1944,7 +1944,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
                   e.stopPropagation();
                   onEdit();
                 }}
-                className={`p-0.5 rounded bg-white/80 hover:bg-indigo-600 hover:text-white text-indigo-700 transition-all ${
+                className={`p-0.5 rounded bg-white/80 hover:bg-indigo-600 hover:text-white text-indigo-700 dark:bg-slate-700/90 dark:text-indigo-200 dark:hover:bg-indigo-500 dark:hover:text-white transition-all ${
                   isActive ? 'opacity-100' : 'opacity-70 lg:opacity-0 lg:group-hover/item:opacity-100'
                 }`}
                 title="திருத்து (Edit)"
@@ -1956,10 +1956,10 @@ const ItemCard: React.FC<ItemCardProps> = ({
         </div>
 
         {/* Bottom Row: Compact KL / CP / Format */}
-        <div className="flex justify-between items-center mt-0.5 gap-0.5 text-[7px] lg:text-[8px] leading-none min-w-0">
-          <span className="font-bold opacity-80 truncate">{activeLevel.substring(0, 3).toUpperCase()}</span>
-          <span className="opacity-70 font-semibold truncate">{activeCP.split(' ')[0]}</span>
-          <span className="opacity-85 font-bold truncate">{String(activeFormat).split(' ')[0]}</span>
+        <div className="flex justify-between items-center mt-0.5 gap-0.5 text-[7px] lg:text-[8px] leading-none min-w-0 dark:text-slate-200">
+          <span className="font-bold opacity-80 dark:opacity-95 truncate">{activeLevel.substring(0, 3).toUpperCase()}</span>
+          <span className="opacity-70 dark:opacity-90 font-semibold truncate">{activeCP.split(' ')[0]}</span>
+          <span className="opacity-85 dark:opacity-95 font-bold truncate">{String(activeFormat).split(' ')[0]}</span>
         </div>
 
         {!readOnly && !renderAsOptionB && (
@@ -1982,7 +1982,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
           onDragStart={e => { e.stopPropagation(); onDragStart(e, item, true); }}
           onDragEnd={onDragEnd}
           style={{ touchAction: 'manipulation', WebkitUserSelect: 'none', userSelect: 'none' }}
-          className={`pb-1.5 pt-1 px-1 lg:p-1.5 rounded-md border shadow-xs w-full min-w-0 relative transition-all border-dashed bg-fuchsia-50 border-fuchsia-400 overflow-hidden select-none group/or ${
+          className={`pb-1.5 pt-1 px-1 lg:p-1.5 rounded-md border shadow-xs w-full min-w-0 relative transition-all border-dashed bg-fuchsia-50 border-fuchsia-400 dark:bg-fuchsia-950/55 dark:border-fuchsia-500/70 overflow-hidden select-none group/or ${
             !readOnly ? 'cursor-pointer hover:shadow-md active:scale-[0.98]' : 'cursor-default'
           }`}
           onPointerDown={e => onTouchPointerDown(e, item, true, false)}
@@ -1998,7 +1998,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
         >
           <div className={`absolute bottom-0 left-0 w-full h-1 ${KL_BOTTOM_COLORS[item.knowledgeLevelB || item.knowledgeLevel]} opacity-90`} />
 
-          <div className="font-bold flex justify-between items-center gap-0.5 text-fuchsia-900 w-full min-w-0">
+          <div className="font-bold flex justify-between items-center gap-0.5 text-fuchsia-900 dark:text-fuchsia-100 w-full min-w-0">
             <div className="flex items-center gap-0.5 min-w-0 flex-1">
               {!readOnly && (
                 <span
@@ -2007,26 +2007,26 @@ const ItemCard: React.FC<ItemCardProps> = ({
                     onTouchPointerDown(e, item, true, true);
                   }}
                   style={{ touchAction: 'none' }}
-                  className="shrink-0 text-fuchsia-400 hover:text-fuchsia-700 cursor-grab active:cursor-grabbing -ml-0.5 pr-0.5 py-0.5"
+                  className="shrink-0 text-fuchsia-400 hover:text-fuchsia-700 dark:text-fuchsia-300 dark:hover:text-fuchsia-100 cursor-grab active:cursor-grabbing -ml-0.5 pr-0.5 py-0.5"
                   title="ஆ வினாவை இழுத்து நகர்த்தவும்"
                 >
                   <GripVertical size={11} />
                 </span>
               )}
-              <span className="truncate text-[9px] lg:text-[11px] font-extrabold leading-none">
+              <span className="truncate text-[9px] lg:text-[11px] font-extrabold leading-none dark:text-white">
                 {item.qNo || qNumber || `${item.questionCount}Q`}
               </span>
               <span className="bg-fuchsia-600 text-white px-0.5 rounded text-[7px] font-bold shrink-0 leading-tight">ஆ</span>
             </div>
-            <span className="text-[8px] lg:text-[9px] opacity-80 shrink-0 font-bold leading-none">
+            <span className="text-[8px] lg:text-[9px] opacity-80 dark:opacity-95 shrink-0 font-bold leading-none dark:text-fuchsia-100">
               {formatMatrixMark(item.totalMarks)}M
             </span>
           </div>
 
-          <div className="flex justify-between items-center mt-0.5 gap-0.5 text-[7px] lg:text-[8px] leading-none text-fuchsia-800">
-            <span className="font-bold opacity-80 truncate">{(item.knowledgeLevelB || item.knowledgeLevel).substring(0, 3).toUpperCase()}</span>
-            <span className="opacity-70 font-semibold truncate">{(item.cognitiveProcessB || item.cognitiveProcess).split(' ')[0]}</span>
-            <span className="opacity-85 font-bold truncate">{String(item.itemFormatB || item.itemFormat).split(' ')[0]}</span>
+          <div className="flex justify-between items-center mt-0.5 gap-0.5 text-[7px] lg:text-[8px] leading-none text-fuchsia-800 dark:text-fuchsia-200">
+            <span className="font-bold opacity-80 dark:opacity-95 truncate">{(item.knowledgeLevelB || item.knowledgeLevel).substring(0, 3).toUpperCase()}</span>
+            <span className="opacity-70 dark:opacity-90 font-semibold truncate">{(item.cognitiveProcessB || item.cognitiveProcess).split(' ')[0]}</span>
+            <span className="opacity-85 dark:opacity-95 font-bold truncate">{String(item.itemFormatB || item.itemFormat).split(' ')[0]}</span>
           </div>
 
           {!readOnly && (
@@ -2574,7 +2574,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
   const showResetAndConfirm = !isConfirmed;
 
   return (
-    <div className="no-print flex flex-wrap items-center justify-between gap-1.5 bg-slate-50/90 px-2.5 py-1.5 rounded-xl border border-slate-200/80 shadow-xs">
+    <div className="no-print flex flex-wrap items-center justify-between gap-1.5 bg-slate-50/90 dark:bg-slate-800/95 px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 shadow-xs">
       {/* Left Side: Compact pill action buttons (Reset, Save, Confirm, Back) */}
       <div className="flex flex-wrap items-center justify-start gap-1.5">
         {showActions && (
@@ -2584,7 +2584,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
                 type="button"
                 onClick={() => onRegenerate?.()}
                 disabled={!onRegenerate}
-                className="bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 rounded-full font-bold hover:bg-amber-100 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
+                className="bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700/70 dark:hover:bg-amber-900/70 px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw size={11} /> Reset
               </button>
@@ -2593,7 +2593,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
               type="button"
               onClick={() => onSave?.()}
               disabled={isSaving || !onSave}
-              className="bg-emerald-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-emerald-700 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
+              className="bg-emerald-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
             >
               {isSaving ? <RefreshCw size={11} className="animate-spin" /> : <Save size={11} />} {isSaving ? 'Saving' : 'Save'}
             </button>
@@ -2602,7 +2602,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
                 type="button"
                 onClick={() => onConfirm?.()}
                 disabled={!onConfirm}
-                className="bg-blue-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-blue-700 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
+                className="bg-blue-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle size={11} /> Confirm
               </button>
@@ -2614,7 +2614,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
           <button
             type="button"
             onClick={onOpenLog}
-            className="bg-slate-800 text-white px-2.5 py-1 rounded-full font-bold hover:bg-slate-900 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer"
+            className="bg-slate-800 text-white px-2.5 py-1 rounded-full font-bold hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 dark:border dark:border-slate-600 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer"
           >
             <FileText size={11} /> Log
           </button>
@@ -2624,7 +2624,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="bg-white text-gray-600 hover:text-gray-800 border border-gray-200 px-2.5 py-1 rounded-full font-semibold hover:bg-gray-100 inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer"
+            className="bg-white text-gray-600 hover:text-gray-800 border border-gray-200 hover:bg-gray-100 dark:bg-slate-700/80 dark:text-slate-100 dark:hover:text-white dark:border-slate-600 dark:hover:bg-slate-600 px-2.5 py-1 rounded-full font-semibold inline-flex items-center gap-1 transition-all text-[10px] cursor-pointer"
           >
             <ArrowLeft size={11} /> Back
           </button>
@@ -2642,7 +2642,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
                 disabled={!canUndo}
                 title="Undo"
                 aria-label="Undo"
-                className="p-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
+                className="p-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-700/80 dark:border-slate-600 dark:text-slate-100 dark:hover:bg-slate-600 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
               >
                 <Undo2 size={12} />
               </button>
@@ -2652,7 +2652,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
                 disabled={!canRedo}
                 title="Redo"
                 aria-label="Redo"
-                className="p-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
+                className="p-1 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-700/80 dark:border-slate-600 dark:text-slate-100 dark:hover:bg-slate-600 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-all"
               >
                 <Redo2 size={12} />
               </button>
@@ -2666,7 +2666,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
             return (
               <div
                 key={kl}
-                className={`px-1.5 py-0.5 rounded-full border font-bold text-[9px] leading-tight ${ok && marks > 0 ? c.badge : 'bg-white text-gray-500 border-gray-200'}`}
+                className={`px-1.5 py-0.5 rounded-full border font-bold text-[9px] leading-tight ${ok && marks > 0 ? c.badge : 'bg-white text-gray-500 border-gray-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600'}`}
               >
                 {kl.substring(0, 3).toUpperCase()}: {marks}/{target}M
               </div>
@@ -2898,6 +2898,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   const [editingOptionBId, setEditingOptionBId] = useState<string | null>(null);
   const [activeOptionGroupId, setActiveOptionGroupId] = useState<string | null>(null);
   const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
+  const [draggingSectionId, setDraggingSectionId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [touchGhost, setTouchGhost] = useState<{ x: number; y: number; label: string; isOptionB: boolean } | null>(null);
   const [showLogModal, setShowLogModal] = useState(false);
@@ -3033,6 +3034,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
 
   const touchDragRef = useRef<{
     itemId: string;
+    sectionId: string;
     isOptionB: boolean;
     label: string;
     startX: number;
@@ -3063,6 +3065,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
         if (touchDragRef.current.timerId) window.clearTimeout(touchDragRef.current.timerId);
         touchDragRef.current = null;
         setDraggingItemId(null);
+        setDraggingSectionId(null);
         setDropTarget(null);
         setTouchGhost(null);
       }
@@ -3262,24 +3265,37 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     e.dataTransfer.setData('isOptionB', isOptionB ? 'true' : 'false');
     e.dataTransfer.effectAllowed = 'move';
     setDraggingItemId(isOptionB ? `${item.id}:b` : item.id);
+    setDraggingSectionId(item.sectionId);
   }, [readOnly]);
 
   const handleDragEnd = useCallback(() => {
     setDraggingItemId(null);
+    setDraggingSectionId(null);
     setDropTarget(null);
     setTouchGhost(null);
   }, []);
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
+  const handleDragOver = useCallback((e: React.DragEvent, targetSectionId?: string) => {
     if (readOnly) return;
+    // Allow vertical movement within the same mark section only; block horizontal cross-mark drops
+    if (draggingSectionId && targetSectionId && draggingSectionId !== targetSectionId) {
+      e.dataTransfer.dropEffect = 'none';
+      setDropTarget(null);
+      return;
+    }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-  }, [readOnly]);
+  }, [readOnly, draggingSectionId]);
 
   const executeItemDrop = useCallback((itemId: string, isOptionB: boolean, unitId: string, subUnitId: string, sectionId: string) => {
     if (readOnly || !itemId) return;
     const item = blueprint.items.find(i => i.id === itemId);
     if (!item) return;
+
+    // Strictly prevent horizontal movement across mark columns: snap back to original position
+    if (item.sectionId && item.sectionId !== sectionId) {
+      return;
+    }
 
     const dropCheck = validateMatrixDrop({
       item,
@@ -3316,6 +3332,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     const isOptionB = e.dataTransfer.getData('isOptionB') === 'true';
     setDropTarget(null);
     setDraggingItemId(null);
+    setDraggingSectionId(null);
     executeItemDrop(itemId, isOptionB, unitId, subUnitId, sectionId);
   }, [readOnly, executeItemDrop]);
 
@@ -3328,6 +3345,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
     const qLabel = `${item.qNo || questionNumbersMap.get(item.id) || `${item.questionCount}Q`}${isOptionB ? ' (ஆ)' : ''} · ${formatMatrixMark(item.totalMarks)}M`;
     const entry: NonNullable<typeof touchDragRef.current> = {
       itemId: item.id,
+      sectionId: item.sectionId,
       isOptionB,
       label: qLabel,
       startX: e.clientX,
@@ -3342,7 +3360,8 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       if (touchDragRef.current !== entry) return;
       entry.activated = true;
       setDraggingItemId(isOptionB ? `${item.id}:b` : item.id);
-      setTouchGhost({ x: entry.currentX, y: entry.currentY, label: entry.label, isOptionB });
+      setDraggingSectionId(item.sectionId);
+      setTouchGhost({ x: entry.startX, y: entry.currentY, label: entry.label, isOptionB });
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         try { navigator.vibrate(25); } catch {}
       }
@@ -3399,7 +3418,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       if (event.cancelable) event.preventDefault();
 
       setTouchGhost({
-        x: event.clientX,
+        x: drag.startX,
         y: event.clientY,
         label: drag.label,
         isOptionB: drag.isOptionB,
@@ -3412,18 +3431,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       } else if (event.clientY > window.innerHeight - edgeThreshold) {
         window.scrollBy(0, scrollStep);
       }
-      const scrollContainer = document.getElementById('matrix-scroll-container');
-      if (scrollContainer) {
-        const rect = scrollContainer.getBoundingClientRect();
-        if (event.clientX < rect.left + edgeThreshold) {
-          scrollContainer.scrollBy(-scrollStep, 0);
-        } else if (event.clientX > rect.right - edgeThreshold) {
-          scrollContainer.scrollBy(scrollStep, 0);
-        }
-      }
 
-      const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-matrix-cell]');
-      setDropTarget(cell?.dataset.matrixCell || null);
+      const cell = document.elementFromPoint(drag.startX, event.clientY)?.closest<HTMLElement>('[data-matrix-cell]');
+      const cellKey = cell?.dataset.matrixCell || null;
+      const cellSectionId = cellKey ? cellKey.split(':')[2] : null;
+      setDropTarget(cellKey && cellSectionId === drag.sectionId ? cellKey : null);
     };
 
     const finishTouchDrag = (event: PointerEvent) => {
@@ -3433,13 +3445,14 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
       touchDragRef.current = null;
 
       if (drag.activated && drag.moved) {
-        const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-matrix-cell]');
+        const cell = document.elementFromPoint(drag.startX, event.clientY)?.closest<HTMLElement>('[data-matrix-cell]');
         const [unitId, subUnitId, sectionId] = (cell?.dataset.matrixCell || '').split(':');
-        if (unitId && subUnitId && sectionId) {
+        if (unitId && subUnitId && sectionId && sectionId === drag.sectionId) {
           executeItemDrop(drag.itemId, drag.isOptionB, unitId, subUnitId, sectionId);
         }
       }
       setDraggingItemId(null);
+      setDraggingSectionId(null);
       setDropTarget(null);
       setTouchGhost(null);
     };
@@ -3534,7 +3547,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
   };
 
   return (
-    <div ref={rootWrapperRef} className="flex flex-col space-y-2 sm:space-y-3 text-black w-full min-w-0">
+    <div ref={rootWrapperRef} className="bm-dark-scope flex flex-col space-y-2 sm:space-y-3 text-black dark:text-slate-100 w-full min-w-0">
       {/* Floating Ghost Indicator during Touch Drag */}
       {touchGhost && createPortal(
         <div
@@ -3622,23 +3635,23 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                         <React.Fragment key={unit.id}>
                           {/* Horizontal 1-Line Unit Header Row */}
                           <tr
-                            className="bg-indigo-50"
+                            className="bg-indigo-50 dark:bg-[#232942]"
                             onClick={() => showFullSubUnitName(`Unit ${unit.unitNumber} (${unitPct}%)`, unit.name)}
                           >
                             <td
-                              className="sticky left-0 z-10 bg-indigo-50 border-t-[1.5px] border-b border-indigo-200 px-1.5 py-0.5 shadow-[2px_0_5px_rgba(15,23,42,0.08)] cursor-pointer overflow-hidden"
+                              className="sticky left-0 z-10 bg-indigo-50 dark:bg-[#232942] border-t-[1.5px] border-b border-indigo-200 dark:border-indigo-700/60 px-1.5 py-0.5 shadow-[2px_0_5px_rgba(15,23,42,0.08)] cursor-pointer overflow-hidden"
                               style={{ width: '138px', minWidth: '138px', maxWidth: '138px', overflow: 'hidden' }}
                               title={`${unit.unitNumber}. ${unit.name} (${unitPct}%)`}
                             >
                               <div className="flex items-center justify-between gap-1 w-full overflow-hidden">
                                 <span
-                                  className="font-bold text-indigo-950 leading-tight whitespace-nowrap overflow-hidden text-ellipsis block flex-1 min-w-0 tamil-font"
+                                  className="font-bold text-indigo-950 dark:text-white leading-tight whitespace-nowrap overflow-hidden text-ellipsis block flex-1 min-w-0 tamil-font"
                                   style={{ fontSize: '13px' }}
                                 >
                                   {unit.unitNumber}. {unit.name}
                                 </span>
                                 <span
-                                  className="font-bold text-red-700 bg-red-100 border border-red-200 rounded px-1 leading-4 shrink-0"
+                                  className="font-bold text-red-700 bg-red-100 border border-red-200 dark:text-rose-200 dark:bg-rose-950/80 dark:border-rose-700/60 rounded px-1 leading-4 shrink-0"
                                   style={{ fontSize: '9.5px' }}
                                 >
                                   {unitPct}%
@@ -3648,7 +3661,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                             {sections.map(s => (
                               <td
                                 key={`u-hdr-${unit.id}-${s.id}`}
-                                className="bg-indigo-50/70 border-t-[1.5px] border-b border-r border-indigo-100"
+                                className="bg-indigo-50/70 dark:bg-[#232942]/80 border-t-[1.5px] border-b border-r border-indigo-100 dark:border-slate-700"
                               />
                             ))}
                           </tr>
@@ -3661,11 +3674,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                               <tr
                                 key={subUnit.id}
                                 data-subunit-row={subUnit.id}
-                                className={highlightedSubUnitId === subUnit.id ? 'bg-amber-100/90' : 'bg-white'}
+                                className={highlightedSubUnitId === subUnit.id ? 'bg-amber-100/90 dark:bg-amber-950/60' : 'bg-white dark:bg-[#1f242d]'}
                               >
                                 <td
-                                  className={`sticky left-0 z-10 border-b border-r border-slate-200 px-1.5 py-1 align-middle shadow-[2px_0_5px_rgba(15,23,42,0.08)] cursor-pointer overflow-hidden ${
-                                    highlightedSubUnitId === subUnit.id ? 'bg-amber-100' : 'bg-white'
+                                  className={`sticky left-0 z-10 border-b border-r border-slate-200 dark:border-slate-700 px-1.5 py-1 align-middle shadow-[2px_0_5px_rgba(15,23,42,0.08)] cursor-pointer overflow-hidden ${
+                                    highlightedSubUnitId === subUnit.id ? 'bg-amber-100 dark:bg-amber-950/90' : 'bg-white dark:bg-[#1f242d]'
                                   }`}
                                   style={{ width: '138px', minWidth: '138px', maxWidth: '138px', overflow: 'hidden' }}
                                   title={`${subUnit.name} (${subTotal}M · ${subPct}%)`}
@@ -3673,14 +3686,14 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                 >
                                   <div className="flex flex-col justify-center gap-1 w-full min-w-0 overflow-hidden">
                                     <span
-                                      className="font-semibold text-slate-900 leading-tight whitespace-nowrap overflow-hidden text-ellipsis block w-full tamil-font"
+                                      className="font-semibold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap overflow-hidden text-ellipsis block w-full tamil-font"
                                       style={{ fontSize: '13px' }}
                                     >
                                       {subUnit.name}
                                     </span>
                                     <div className="flex items-center justify-between leading-none w-full" style={{ fontSize: '9.5px' }}>
-                                      <span className="font-bold text-slate-800">{subTotal > 0 ? `${subTotal}M` : '–'}</span>
-                                      {subTotal > 0 && <span className="font-bold text-red-600">{subPct}%</span>}
+                                      <span className="font-bold text-slate-800 dark:text-slate-200">{subTotal > 0 ? `${subTotal}M` : '–'}</span>
+                                      {subTotal > 0 && <span className="font-bold text-red-600 dark:text-rose-300">{subPct}%</span>}
                                     </div>
                                   </div>
                                 </td>
@@ -3695,15 +3708,17 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                       key={section.id}
                                       data-matrix-cell={cellKey}
                                       className={`border-b border-r border-slate-200 p-1 align-top transition-colors ${
-                                        isDropActive
+                                        isDropActive && (!draggingSectionId || draggingSectionId === section.id)
                                           ? 'bg-indigo-100/90 ring-2 ring-inset ring-indigo-500'
-                                          : draggingItemId
+                                          : draggingItemId && draggingSectionId === section.id
                                             ? 'bg-indigo-50/30'
                                             : ''
                                       }`}
                                       onDragOver={e => {
-                                        handleDragOver(e);
-                                        setDropTarget(cellKey);
+                                        handleDragOver(e, section.id);
+                                        if (!draggingSectionId || draggingSectionId === section.id) {
+                                          setDropTarget(cellKey);
+                                        }
                                       }}
                                       onDragLeave={() => setDropTarget(current => (current === cellKey ? null : current))}
                                       onDrop={e => handleDrop(e, unit.id, subUnit.id, section.id)}
@@ -3796,12 +3811,12 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                           })}
 
                           {/* Unit Total Row */}
-                          <tr className="bg-slate-50 text-indigo-700 font-bold text-[10px]">
+                          <tr className="bg-slate-50 dark:bg-slate-800/80 text-indigo-700 dark:text-indigo-200 font-bold text-[10px]">
                             <td
-                              className="sticky left-0 z-10 bg-slate-100 border-b-[1.5px] border-r border-slate-300 px-1.5 py-0.5 shadow-[2px_0_5px_rgba(15,23,42,0.08)]"
+                              className="sticky left-0 z-10 bg-slate-100 dark:bg-slate-800 border-b-[1.5px] border-r border-slate-300 dark:border-slate-700 px-1.5 py-0.5 shadow-[2px_0_5px_rgba(15,23,42,0.08)]"
                               style={{ width: '138px', minWidth: '138px', maxWidth: '138px' }}
                             >
-                              <div className="flex items-center justify-between text-slate-700 text-[8px]">
+                              <div className="flex items-center justify-between text-slate-700 dark:text-slate-200 text-[8px]">
                                 <span>U{unit.unitNumber} Total</span>
                                 <span className="bg-amber-400 text-slate-900 rounded px-1 py-0.5 font-extrabold text-[8px] leading-none">
                                   {unitTotal}M
@@ -3902,7 +3917,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                             {sIdx === 0 && (
                               <td
                                 rowSpan={unit.subUnits.length}
-                                className="border border-slate-200 p-0.5 text-center font-black text-slate-500 bg-slate-50/40 align-middle text-[8px] sm:text-[10px]"
+                                className="border border-slate-200 dark:border-slate-700 p-0.5 text-center font-black text-slate-500 dark:text-slate-300 bg-slate-50/40 dark:bg-slate-800/50 align-middle text-[8px] sm:text-[10px]"
                               >
                                 {unit.unitNumber}
                               </td>
@@ -3912,13 +3927,13 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                 rowSpan={unit.subUnits.length}
                                 title={`${unit.name} (${unitPct}%)`}
                                 onClick={() => showFullSubUnitName(`Unit ${unit.unitNumber} (${unitPct}%)`, unit.name)}
-                                className="border border-slate-200 p-0.5 text-center bg-white align-middle cursor-pointer overflow-hidden"
+                                className="border border-slate-200 dark:border-slate-700 p-0.5 text-center bg-white dark:bg-[#1f242d] align-middle cursor-pointer overflow-hidden"
                               >
                                 <div className="flex flex-col items-center justify-center gap-0.5 w-full overflow-hidden">
-                                  <div className="font-bold sm:font-black text-indigo-800 [writing-mode:vertical-rl] rotate-180 max-h-[76px] sm:max-h-[88px] overflow-hidden text-ellipsis whitespace-nowrap text-[9px] sm:text-[10.5px] leading-none tracking-tight">
+                                  <div className="font-bold sm:font-black text-indigo-800 dark:text-indigo-200 [writing-mode:vertical-rl] rotate-180 max-h-[76px] sm:max-h-[88px] overflow-hidden text-ellipsis whitespace-nowrap text-[9px] sm:text-[10.5px] leading-none tracking-tight">
                                     {unit.name}
                                   </div>
-                                  <div className="[writing-mode:vertical-rl] rotate-180 text-[10px] sm:text-[11px] font-black text-red-700 bg-red-50 border border-red-200 px-0.5 py-1 rounded leading-none shrink-0">
+                                  <div className="[writing-mode:vertical-rl] rotate-180 text-[10px] sm:text-[11px] font-black text-red-700 bg-red-50 border border-red-200 dark:text-rose-200 dark:bg-rose-950/80 dark:border-rose-700/60 px-0.5 py-1 rounded leading-none shrink-0">
                                     {unitPct}%
                                   </div>
                                 </div>
@@ -3929,11 +3944,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                             <td
                               title={subUnit.name}
                               onClick={() => showFullSubUnitName(unit.name, subUnit.name)}
-                              className="border border-slate-200 px-1 py-0.5 sm:p-1 align-middle bg-white/70 cursor-pointer overflow-hidden"
+                              className="border border-slate-200 dark:border-slate-700 px-1 py-0.5 sm:p-1 align-middle bg-white/70 dark:bg-[#1f242d] cursor-pointer overflow-hidden"
                             >
                               <div className="flex flex-col gap-0.5 min-w-0">
                                 <div
-                                  className="text-slate-700 font-semibold !text-[12px] leading-[1.2] tamil-font overflow-hidden"
+                                  className="text-slate-700 dark:text-slate-100 font-semibold !text-[12px] leading-[1.2] tamil-font overflow-hidden"
                                   style={{
                                     display: '-webkit-box',
                                     WebkitLineClamp: 2,
@@ -3946,13 +3961,13 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                 </div>
                                 {subTotal > 0 && (
                                   <div className="flex items-center gap-1 w-full">
-                                    <div className="flex-1 h-1 bg-indigo-100 rounded-full overflow-hidden hidden sm:block">
+                                    <div className="flex-1 h-1 bg-indigo-100 dark:bg-slate-700 rounded-full overflow-hidden hidden sm:block">
                                       <div
                                         className="h-full bg-indigo-500 rounded-full"
                                         style={{ width: `${Math.min(subPct, 100)}%` }}
                                       />
                                     </div>
-                                    <span className="text-[10px] sm:text-[11px] font-black px-1.5 py-0.5 rounded leading-tight shrink-0 text-red-700 bg-red-50 border border-red-200">
+                                    <span className="text-[10px] sm:text-[11px] font-black px-1.5 py-0.5 rounded leading-tight shrink-0 text-red-700 bg-red-50 border border-red-200 dark:text-rose-200 dark:bg-rose-950/80 dark:border-rose-700/60">
                                       {subPct}%
                                     </span>
                                   </div>
@@ -3961,7 +3976,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                             </td>
 
                             {/* Sub-unit marks total */}
-                            <td className="border border-slate-200 p-0.5 text-center font-black bg-amber-50/40 text-slate-700 text-[9px] sm:text-[10px]">
+                            <td className="border border-slate-200 dark:border-slate-700 p-0.5 text-center font-black bg-amber-50/40 dark:bg-amber-950/30 text-slate-700 dark:text-amber-200 text-[9px] sm:text-[10px]">
                               {subTotal || '-'}
                             </td>
 
@@ -3976,15 +3991,17 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                                   key={section.id}
                                   data-matrix-cell={cellKey}
                                   className={`border border-slate-200 p-0.5 align-top relative group/cell transition-colors ${
-                                    isDropActive
+                                    isDropActive && (!draggingSectionId || draggingSectionId === section.id)
                                       ? 'bg-indigo-100/90 ring-2 ring-inset ring-indigo-500'
-                                      : draggingItemId
-                                        ? 'hover:bg-indigo-50/50'
+                                      : draggingItemId && draggingSectionId === section.id
+                                        ? 'hover:bg-indigo-50/50 bg-indigo-50/20'
                                         : ''
                                   }`}
                                   onDragOver={e => {
-                                    handleDragOver(e);
-                                    setDropTarget(cellKey);
+                                    handleDragOver(e, section.id);
+                                    if (!draggingSectionId || draggingSectionId === section.id) {
+                                      setDropTarget(cellKey);
+                                    }
                                   }}
                                   onDragLeave={() => setDropTarget(current => (current === cellKey ? null : current))}
                                   onDrop={e => handleDrop(e, unit.id, subUnit.id, section.id)}
@@ -4077,11 +4094,11 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                       })}
 
                       {/* Unit Total Row */}
-                      <tr className="bg-indigo-50/70 text-indigo-900 font-black text-center text-[8.5px] sm:text-[9px]">
-                        <td colSpan={3} className="border border-indigo-100 px-1.5 py-0.5 text-right uppercase tracking-wider italic opacity-75">
+                      <tr className="bg-indigo-50/70 dark:bg-[#232942] text-indigo-900 dark:text-indigo-100 font-black text-center text-[8.5px] sm:text-[9px]">
+                        <td colSpan={3} className="border border-indigo-100 dark:border-slate-700 px-1.5 py-0.5 text-right uppercase tracking-wider italic opacity-75 dark:opacity-90">
                           Unit {unit.unitNumber} Total:
                         </td>
-                        <td className="border border-indigo-100 p-0.5 bg-amber-400 text-black font-black">
+                        <td className="border border-indigo-100 dark:border-slate-700 p-0.5 bg-amber-400 text-black font-black">
                           {unitTotal}
                         </td>
                         {sections.map(s => {
@@ -4089,7 +4106,7 @@ export const BlueprintMatrix: React.FC<BlueprintMatrixProps> = ({
                             .filter(i => i.unitId === unit.id && i.sectionId === s.id)
                             .reduce((acc, i) => acc + i.questionCount, 0);
                           return (
-                            <td key={s.id} className="border border-indigo-100 p-0.5 text-indigo-600">
+                            <td key={s.id} className="border border-indigo-100 dark:border-slate-700 p-0.5 text-indigo-600 dark:text-indigo-200">
                               {count || ''}
                             </td>
                           );

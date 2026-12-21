@@ -3,6 +3,7 @@ import { User } from '../types';
 
 interface ScreenCaptureShieldProps {
     user: User | null;
+    showWatermark?: boolean;
 }
 
 const isEditableTarget = (target: EventTarget | null): boolean => {
@@ -18,7 +19,7 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
  * - Disables context menu and drag on protected content
  * - Displays a clear user-identifying deterrent watermark
  */
-const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user }) => {
+const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user, showWatermark = false }) => {
     const isDev = (import.meta as any).env?.DEV;
 
     useEffect(() => {
@@ -90,7 +91,7 @@ const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user }) => {
         };
     }, [isDev]);
 
-    if (isDev) return null;
+    if (isDev || !showWatermark) return null;
 
     const watermarkText = user
         ? `${user.name || user.username}${user.pen ? ` · PEN:${user.pen}` : ''}`
@@ -102,7 +103,7 @@ const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user }) => {
         <div
             aria-hidden="true"
             className="fixed inset-0 z-[9990] pointer-events-none select-none overflow-hidden no-print"
-            style={{ opacity: 0.11 }}
+            style={{ opacity: 0.22 }}
         >
             <div
                 className="w-[200%] h-[200%] -ml-[50%] -mt-[50%] flex flex-wrap items-center justify-center gap-24"
@@ -111,7 +112,7 @@ const ScreenCaptureShield: React.FC<ScreenCaptureShieldProps> = ({ user }) => {
                 {Array.from({ length: 24 }, (_, idx) => (
                     <span
                         key={idx}
-                        className="text-sm sm:text-base font-extrabold tracking-widest text-slate-900 whitespace-nowrap"
+                        className="text-sm sm:text-base font-extrabold tracking-widest text-slate-950 dark:text-slate-100 whitespace-nowrap"
                     >
                         {watermarkText}
                     </span>

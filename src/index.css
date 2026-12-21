@@ -1,4 +1,19 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Global dark mode base overrides for non-print views */
+html.dark body {
+  background-color: #181b22;
+  color: #e5e7eb;
+}
+
+@media print {
+  html.dark,
+  html.dark body {
+    background-color: #ffffff !important;
+    color: #111827 !important;
+  }
+}
 
 /* index.css - Main application styles */
 html,
@@ -578,3 +593,385 @@ textarea.tamil-font {
 .sq-word-sun text { font-size: 14px; }
 @media (max-width: 640px) { .sq-match { grid-template-columns: 1fr; gap: 1rem; } }
 @media print { .sq-match, .sq-profile, .sq-word-sun { break-inside: avoid; page-break-inside: avoid; } }
+
+/* ─── Scoped Dark Mode for Teacher Views (Weightage, Matrix, Profile, UniversalView) ─── */
+html.dark .wc-dark-scope,
+html.dark .bm-dark-scope,
+html.dark .ubv-dark-scope,
+html.dark .profile-container {
+  color: #f1f5f9;
+}
+
+/* Shared white/slate surface overrides inside dark scopes */
+html.dark .wc-dark-scope .bg-white,
+html.dark .wc-dark-scope .bg-white\/70,
+html.dark .bm-dark-scope .bg-white,
+html.dark .bm-dark-scope .bg-white\/70,
+html.dark .bm-dark-scope .bg-white\/80,
+html.dark .bm-dark-scope .bg-white\/85,
+html.dark .ubv-dark-scope .bg-white,
+html.dark .ubv-dark-scope .bg-white\/90,
+html.dark .profile-container .bg-white {
+  background-color: #1f242d !important;
+}
+
+html.dark .bm-dark-scope .bg-white\/50 {
+  background-color: rgba(30, 41, 59, 0.75) !important;
+}
+
+html.dark .wc-dark-scope .bg-slate-50,
+html.dark .wc-dark-scope .bg-slate-50\/70,
+html.dark .wc-dark-scope .bg-slate-50\/80,
+html.dark .wc-dark-scope .bg-gray-50,
+html.dark .bm-dark-scope .bg-slate-50,
+html.dark .bm-dark-scope .bg-slate-50\/40,
+html.dark .bm-dark-scope .bg-slate-50\/60,
+html.dark .bm-dark-scope .bg-slate-50\/70,
+html.dark .bm-dark-scope .bg-slate-50\/80,
+html.dark .bm-dark-scope .bg-slate-50\/90,
+html.dark .bm-dark-scope .bg-gray-50,
+html.dark .bm-dark-scope .bg-gray-50\/50,
+html.dark .ubv-dark-scope .bg-slate-50,
+html.dark .ubv-dark-scope .bg-gray-50,
+html.dark .profile-container .bg-slate-50,
+html.dark .profile-container .bg-gray-50 {
+  background-color: #282e39 !important;
+}
+
+html.dark .wc-dark-scope .bg-slate-100,
+html.dark .wc-dark-scope .bg-slate-200,
+html.dark .bm-dark-scope .bg-slate-100,
+html.dark .bm-dark-scope .bg-slate-200,
+html.dark .bm-dark-scope .bg-slate-200\/70,
+html.dark .bm-dark-scope .bg-slate-200\/80,
+html.dark .bm-dark-scope .bg-gray-100,
+html.dark .bm-dark-scope .bg-gray-200,
+html.dark .ubv-dark-scope .bg-slate-100,
+html.dark .profile-container .bg-slate-100 {
+  background-color: #252b36 !important;
+}
+
+html.dark .bm-dark-scope .bg-amber-50,
+html.dark .bm-dark-scope .bg-amber-50\/40,
+html.dark .bm-dark-scope .bg-amber-50\/70,
+html.dark .bm-dark-scope .bg-amber-100,
+html.dark .bm-dark-scope .bg-amber-100\/90,
+html.dark .bm-dark-scope .bg-yellow-50,
+html.dark .bm-dark-scope .bg-yellow-100,
+html.dark .bm-dark-scope .bg-orange-50,
+html.dark .bm-dark-scope .bg-orange-100,
+html.dark .wc-dark-scope .bg-amber-50,
+html.dark .wc-dark-scope .bg-amber-100,
+html.dark .ubv-dark-scope .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+html.dark .bm-dark-scope .bg-emerald-50,
+html.dark .bm-dark-scope .bg-emerald-50\/80,
+html.dark .bm-dark-scope .bg-green-50,
+html.dark .bm-dark-scope .bg-green-100,
+html.dark .wc-dark-scope .bg-emerald-50,
+html.dark .wc-dark-scope .bg-emerald-50\/70,
+html.dark .profile-container .bg-green-50 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+
+html.dark .bm-dark-scope .bg-rose-50,
+html.dark .bm-dark-scope .bg-red-50,
+html.dark .bm-dark-scope .bg-red-100,
+html.dark .wc-dark-scope .bg-rose-50,
+html.dark .wc-dark-scope .bg-rose-50\/30,
+html.dark .wc-dark-scope .bg-rose-50\/70,
+html.dark .wc-dark-scope .bg-rose-50\/80,
+html.dark .wc-dark-scope .bg-rose-100,
+html.dark .profile-container .bg-red-50 {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+}
+
+html.dark .bm-dark-scope .bg-blue-50,
+html.dark .bm-dark-scope .bg-blue-100,
+html.dark .bm-dark-scope .bg-sky-50\/70,
+html.dark .wc-dark-scope .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.16) !important;
+}
+
+html.dark .bm-dark-scope .bg-teal-50 {
+  background-color: rgba(20, 184, 166, 0.16) !important;
+}
+
+html.dark .bm-dark-scope .bg-purple-50,
+html.dark .bm-dark-scope .bg-purple-50\/40,
+html.dark .bm-dark-scope .bg-purple-50\/60,
+html.dark .bm-dark-scope .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.16) !important;
+}
+
+html.dark .bm-dark-scope .bg-fuchsia-50,
+html.dark .bm-dark-scope .bg-pink-50 {
+  background-color: rgba(217, 70, 239, 0.16) !important;
+}
+
+html.dark .wc-dark-scope .text-amber-700,
+html.dark .wc-dark-scope .text-amber-800,
+html.dark .bm-dark-scope .text-amber-600,
+html.dark .bm-dark-scope .text-amber-700,
+html.dark .bm-dark-scope .text-amber-800,
+html.dark .bm-dark-scope .text-amber-900,
+html.dark .bm-dark-scope .text-amber-950,
+html.dark .bm-dark-scope .text-yellow-700,
+html.dark .bm-dark-scope .text-yellow-800,
+html.dark .bm-dark-scope .text-orange-600,
+html.dark .bm-dark-scope .text-orange-700,
+html.dark .ubv-dark-scope .text-amber-800 {
+  color: #fcd34d !important;
+}
+
+html.dark .wc-dark-scope .text-emerald-700,
+html.dark .wc-dark-scope .text-emerald-800,
+html.dark .bm-dark-scope .text-emerald-600,
+html.dark .bm-dark-scope .text-emerald-700,
+html.dark .bm-dark-scope .text-emerald-800,
+html.dark .bm-dark-scope .text-emerald-900,
+html.dark .bm-dark-scope .text-emerald-950,
+html.dark .bm-dark-scope .text-green-600,
+html.dark .bm-dark-scope .text-green-700,
+html.dark .bm-dark-scope .text-green-800,
+html.dark .bm-dark-scope .text-teal-950,
+html.dark .profile-container .text-green-700 {
+  color: #6ee7b7 !important;
+}
+
+html.dark .wc-dark-scope .text-rose-700,
+html.dark .wc-dark-scope .text-rose-800,
+html.dark .bm-dark-scope .text-rose-700,
+html.dark .bm-dark-scope .text-rose-800,
+html.dark .bm-dark-scope .text-rose-950,
+html.dark .bm-dark-scope .text-red-600,
+html.dark .bm-dark-scope .text-red-700,
+html.dark .bm-dark-scope .text-red-800,
+html.dark .profile-container .text-red-700 {
+  color: #fda4af !important;
+}
+
+html.dark .bm-dark-scope .text-blue-600,
+html.dark .bm-dark-scope .text-blue-700,
+html.dark .bm-dark-scope .text-blue-800,
+html.dark .bm-dark-scope .text-blue-950,
+html.dark .bm-dark-scope .text-sky-900,
+html.dark .bm-dark-scope .text-sky-950 {
+  color: #93c5fd !important;
+}
+
+html.dark .bm-dark-scope .text-purple-700,
+html.dark .bm-dark-scope .text-purple-950,
+html.dark .bm-dark-scope .text-fuchsia-700,
+html.dark .bm-dark-scope .text-fuchsia-800,
+html.dark .bm-dark-scope .text-fuchsia-900,
+html.dark .bm-dark-scope .text-fuchsia-950,
+html.dark .bm-dark-scope .text-pink-950 {
+  color: #f0abfc !important;
+}
+
+html.dark .wc-dark-scope .bg-indigo-50,
+html.dark .wc-dark-scope .bg-indigo-50\/60,
+html.dark .bm-dark-scope .bg-indigo-50,
+html.dark .bm-dark-scope .bg-indigo-50\/20,
+html.dark .bm-dark-scope .bg-indigo-50\/30,
+html.dark .bm-dark-scope .bg-indigo-50\/50,
+html.dark .bm-dark-scope .bg-indigo-50\/70,
+html.dark .bm-dark-scope .bg-indigo-100,
+html.dark .bm-dark-scope .bg-indigo-100\/90,
+html.dark .ubv-dark-scope .bg-indigo-50 {
+  background-color: rgba(79, 70, 229, 0.22) !important;
+}
+
+html.dark .wc-dark-scope .border-slate-100,
+html.dark .wc-dark-scope .border-slate-200,
+html.dark .wc-dark-scope .border-slate-200\/80,
+html.dark .wc-dark-scope .border-slate-300,
+html.dark .wc-dark-scope .border-gray-200,
+html.dark .bm-dark-scope .border-slate-100,
+html.dark .bm-dark-scope .border-slate-200,
+html.dark .bm-dark-scope .border-slate-200\/80,
+html.dark .bm-dark-scope .border-slate-200\/90,
+html.dark .bm-dark-scope .border-slate-300,
+html.dark .bm-dark-scope .border-slate-400,
+html.dark .bm-dark-scope .border-gray-100,
+html.dark .bm-dark-scope .border-gray-200,
+html.dark .bm-dark-scope .border-gray-300,
+html.dark .bm-dark-scope .border-gray-400,
+html.dark .ubv-dark-scope .border-gray-100,
+html.dark .ubv-dark-scope .border-slate-200,
+html.dark .profile-container .border-slate-200,
+html.dark .profile-container .border-gray-200 {
+  border-color: #334155 !important;
+}
+
+html.dark .wc-dark-scope .border-indigo-100,
+html.dark .wc-dark-scope .border-indigo-200,
+html.dark .bm-dark-scope .border-indigo-100,
+html.dark .bm-dark-scope .border-indigo-200,
+html.dark .bm-dark-scope .border-indigo-300,
+html.dark .ubv-dark-scope .border-indigo-100 {
+  border-color: rgba(99, 102, 241, 0.4) !important;
+}
+
+html.dark .wc-dark-scope .border-amber-200,
+html.dark .wc-dark-scope .border-amber-300,
+html.dark .bm-dark-scope .border-amber-200,
+html.dark .bm-dark-scope .border-amber-300,
+html.dark .bm-dark-scope .border-amber-400,
+html.dark .bm-dark-scope .border-orange-100,
+html.dark .bm-dark-scope .border-orange-200,
+html.dark .bm-dark-scope .border-orange-300,
+html.dark .ubv-dark-scope .border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.4) !important;
+}
+
+html.dark .wc-dark-scope .border-emerald-200,
+html.dark .bm-dark-scope .border-emerald-200,
+html.dark .bm-dark-scope .border-emerald-300,
+html.dark .bm-dark-scope .border-green-200,
+html.dark .bm-dark-scope .border-green-300,
+html.dark .bm-dark-scope .border-teal-300,
+html.dark .profile-container .border-green-100 {
+  border-color: rgba(16, 185, 129, 0.4) !important;
+}
+
+html.dark .wc-dark-scope .border-rose-200,
+html.dark .wc-dark-scope .border-rose-200\/70,
+html.dark .wc-dark-scope .border-rose-300,
+html.dark .bm-dark-scope .border-rose-300,
+html.dark .bm-dark-scope .border-red-100,
+html.dark .bm-dark-scope .border-red-200,
+html.dark .bm-dark-scope .border-red-300,
+html.dark .profile-container .border-red-100 {
+  border-color: rgba(244, 63, 94, 0.4) !important;
+}
+
+html.dark .bm-dark-scope .border-blue-200,
+html.dark .bm-dark-scope .border-blue-300,
+html.dark .bm-dark-scope .border-sky-200 {
+  border-color: rgba(59, 130, 246, 0.4) !important;
+}
+
+html.dark .bm-dark-scope .border-purple-100,
+html.dark .bm-dark-scope .border-purple-200,
+html.dark .bm-dark-scope .border-purple-300,
+html.dark .bm-dark-scope .border-purple-400,
+html.dark .bm-dark-scope .border-fuchsia-200,
+html.dark .bm-dark-scope .border-fuchsia-300,
+html.dark .bm-dark-scope .border-fuchsia-400,
+html.dark .bm-dark-scope .border-pink-300 {
+  border-color: rgba(192, 132, 252, 0.4) !important;
+}
+
+/* Text contrast inside dark scopes */
+html.dark .wc-dark-scope .text-slate-900,
+html.dark .wc-dark-scope .text-slate-800,
+html.dark .wc-dark-scope .text-gray-900,
+html.dark .wc-dark-scope .text-gray-800,
+html.dark .bm-dark-scope .text-slate-900,
+html.dark .bm-dark-scope .text-slate-800,
+html.dark .bm-dark-scope .text-gray-900,
+html.dark .bm-dark-scope .text-gray-800,
+html.dark .ubv-dark-scope .text-slate-900,
+html.dark .ubv-dark-scope .text-slate-800,
+html.dark .profile-container .text-slate-900,
+html.dark .profile-container .text-slate-800,
+html.dark .profile-container .text-gray-900 {
+  color: #f8fafc !important;
+}
+
+html.dark .wc-dark-scope .text-slate-700,
+html.dark .wc-dark-scope .text-slate-600,
+html.dark .wc-dark-scope .text-gray-700,
+html.dark .wc-dark-scope .text-gray-600,
+html.dark .bm-dark-scope .text-slate-700,
+html.dark .bm-dark-scope .text-slate-600,
+html.dark .bm-dark-scope .text-gray-700,
+html.dark .bm-dark-scope .text-gray-600,
+html.dark .ubv-dark-scope .text-slate-700,
+html.dark .ubv-dark-scope .text-slate-600,
+html.dark .profile-container .text-slate-700,
+html.dark .profile-container .text-slate-600,
+html.dark .profile-container .text-gray-700 {
+  color: #e2e8f0 !important;
+}
+
+html.dark .wc-dark-scope .text-slate-500,
+html.dark .wc-dark-scope .text-slate-400,
+html.dark .bm-dark-scope .text-slate-500,
+html.dark .bm-dark-scope .text-slate-400,
+html.dark .bm-dark-scope .text-gray-500,
+html.dark .ubv-dark-scope .text-slate-500,
+html.dark .profile-container .text-slate-500,
+html.dark .profile-container .text-gray-500 {
+  color: #94a3b8 !important;
+}
+
+html.dark .wc-dark-scope .text-indigo-600,
+html.dark .wc-dark-scope .text-indigo-900,
+html.dark .wc-dark-scope .text-indigo-800,
+html.dark .wc-dark-scope .text-indigo-700,
+html.dark .bm-dark-scope .text-indigo-600,
+html.dark .bm-dark-scope .text-indigo-950,
+html.dark .bm-dark-scope .text-indigo-900,
+html.dark .bm-dark-scope .text-indigo-800,
+html.dark .bm-dark-scope .text-indigo-700,
+html.dark .ubv-dark-scope .text-indigo-700 {
+  color: #c7d2fe !important;
+}
+
+html.dark .wc-dark-scope input,
+html.dark .wc-dark-scope select,
+html.dark .bm-dark-scope input,
+html.dark .bm-dark-scope select,
+html.dark .profile-container input,
+html.dark .profile-container select,
+html.dark .profile-container textarea {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+/* Blueprint Matrix sticky headers & item cards */
+html.dark .bm-dark-scope table thead th {
+  background-color: #252b36 !important;
+  color: #e5e7eb !important;
+  border-color: #343b48 !important;
+}
+
+html.dark .bm-dark-scope table tbody td {
+  border-color: #293548 !important;
+}
+
+/* Desktop UniversalBlueprintView Exam Home feature cards */
+html.dark .ubv-dark-scope .tm-feature-card {
+  background: #111827;
+  border-color: #1e293b;
+  color: #f1f5f9;
+}
+
+html.dark .ubv-dark-scope .tm-feature-card:disabled {
+  background: #0f172a;
+  border-color: #1e293b;
+}
+
+html.dark .ubv-dark-scope .tm-feature-card small {
+  color: #94a3b8;
+}
+
+html.dark .ubv-dark-scope .tm-feature-locked {
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+html.dark .ubv-dark-scope .tm-quick-summary {
+  background: #111827;
+  border-color: #1e293b;
+}
+
+html.dark .ubv-dark-scope .tm-quick-summary > div + div {
+  border-left-color: #1e293b;
+}

@@ -13,8 +13,9 @@ import {
 import {
     Trash2, Plus, Download, LogOut, FileText,
     Settings, Edit2, Edit3, Save, UserCircle, LayoutDashboard, ChevronLeft, List, CheckCircle, RefreshCw, Clock,
-    Share2, Lock, ChevronDown, ChevronUp, Sparkles, BookOpen, GraduationCap, Filter, Loader2
+    Share2, Lock, ChevronDown, ChevronUp, Sparkles, BookOpen, GraduationCap, Filter, Loader2, Sun, Moon
 } from 'lucide-react';
+import type { ThemeMode } from '../utils/theme';
 import { useExport } from '@/hooks/useExport';
 import { ensureBlueprintItemsHaveQNo } from '../utils/reportCalculations';
 import { validateUnitWeightages } from '../utils/weightageValidation';
@@ -40,6 +41,8 @@ interface UserDashboardProps {
     onUpdateUser: (user: User) => void;
     workspaceNav?: TeacherWorkspaceNavState;
     onWorkspaceNavChange?: React.Dispatch<React.SetStateAction<TeacherWorkspaceNavState>>;
+    theme?: ThemeMode;
+    onToggleTheme?: () => void;
 }
 
 // ─── Expanded Gradient palette ───────────────────────────────────────────────
@@ -110,7 +113,8 @@ const getClassBadgeInfo = (classLevel: ClassLevel | string) => {
     };
 };
 
-const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange }) => {
+const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateUser, workspaceNav, onWorkspaceNavChange, theme = 'light', onToggleTheme }) => {
+    const isDark = theme === 'dark';
     const { handleDownloadPDF: exportPDF, handleDownloadWord: exportWord } = useExport();
     const [view, setView] = useState<'list' | 'create' | 'edit' | 'profile'>('list');
     const [showTextbookOverlay, setShowTextbookOverlay] = useState(false);
@@ -876,6 +880,41 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                     --ap-display: 'Syne', sans-serif;
                 }
 
+                html.dark {
+                    --ap-bg: #181b22;
+                    --ap-surface: #1f242d;
+                    --ap-surface2: #282e39;
+                    --ap-border: rgba(156, 163, 175, 0.18);
+                    --ap-text: #e5e7eb;
+                    --ap-muted: #9ca3af;
+                    --ap-accent: #60a5fa;
+                    --ap-accent-light: rgba(96, 165, 250, 0.15);
+                }
+
+                html.dark .ud-header {
+                    background: rgba(28, 32, 41, 0.92);
+                    border-bottom-color: rgba(156, 163, 175, 0.18);
+                }
+
+                html.dark .ud-user-chip:hover {
+                    background: #282e39;
+                }
+
+                html.dark .ud-card,
+                html.dark .ud-stat-card,
+                html.dark .ud-select-sm,
+                html.dark .ud-tabs,
+                html.dark .ud-empty {
+                    background: #1f242d;
+                    border-color: rgba(156, 163, 175, 0.18);
+                    color: #e5e7eb;
+                }
+
+                html.dark .ud-tab.active {
+                    background: #282e39;
+                    color: #f3f4f6;
+                }
+
                 .ud-root {
                     min-height: 100vh;
                     background-color: var(--ap-bg);
@@ -1557,6 +1596,31 @@ const UserDashboard: React.FC<UserDashboardProps> = ({ user, onLogout, onUpdateU
                             <BookOpen size={15} />
                             <span>பாடநூல்</span>
                         </button>
+                        {onToggleTheme && (
+                            <button
+                                type="button"
+                                onClick={onToggleTheme}
+                                className="ud-theme-btn"
+                                title={isDark ? 'லைட் தீம் (Light Mode)' : 'டார்க் தீம் (Dark Mode)'}
+                                aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    padding: '0.45rem 0.75rem',
+                                    borderRadius: '10px',
+                                    fontSize: '0.8rem',
+                                    fontWeight: 700,
+                                    border: isDark ? '1px solid #334155' : '1px solid #e2e8f0',
+                                    background: isDark ? '#1e293b' : '#ffffff',
+                                    color: isDark ? '#fde047' : '#334155',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                {isDark ? <Sun size={15} /> : <Moon size={15} />}
+                                <span>{isDark ? 'Light' : 'Dark'}</span>
+                            </button>
+                        )}
                         <button className="ud-logout-btn" onClick={onLogout} title="Logout">
                             <LogOut size={16} />
                         </button>
