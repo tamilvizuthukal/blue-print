@@ -164,7 +164,10 @@ const TAMIL_MONTHS = new Set([
 
 const HUMAN_OR_DEITY_NOUNS = new Set([
   'தங்கை', 'அண்ணன்', 'தம்பி', 'அக்கா', 'தந்தை', 'மகன்', 'மகள்',
+  'மனைவி', 'கணவன்', 'சகோதரி', 'சகோதரன்', 'தோழி', 'நண்பன்',
+  'பாட்டி', 'தாத்தா', 'மாமா', 'அத்தை', 'மாணவி', 'தலைவி', 'அரசி', 'அரசன்',
   'ஆசிரியர்', 'தலைவர்', 'அமைச்சர்', 'மாணவர்', 'நண்பர்', 'தக்கோர்',
+  'கவிமணி', 'மகாகவி', 'பாவேந்தர்', 'புரட்சிக்கவி', 'கலைஞர்', 'பேரறிஞர்', 'மூதறிஞர்',
   'கண்ணகி', 'காளி', 'வள்ளி', 'கூனி', 'முருகன்', 'சிவன்',
 ]);
 
@@ -2046,6 +2049,7 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
       // - For neuter verbs: if a bare inanimate noun directly precedes the verb (head noun of genitive NP like "தமிழர் பண்பாடு சிறந்தது"), prefer it.
       let subjectIdx = -1;
       let subjectGnp: GenderNumberPerson | null = null;
+      let hasEarlierNeuterSubject = false;
       for (const idx of clauseIndices) {
         if (idx === verbIdx) continue;
         const tok = morphList[idx];
@@ -2068,12 +2072,22 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
             break;
           }
         } else {
-          if (gnp) {
+          // Neuter verb (e.g., 'வளர்த்தது'): if an explicit neuter topic/subject already appeared
+          // earlier in the clause (e.g., "இந்தச் செவ்வாழை ... நாம் உழைத்து வளர்த்தது"),
+          // an embedded human pronoun belongs to the relative/participial clause, not the outer predicate.
+          if (gnp === 'neuter_sg' || gnp === 'neuter_pl') {
             subjectIdx = idx;
             subjectGnp = gnp;
+            hasEarlierNeuterSubject = true;
+          } else if (gnp) {
+            if (!hasEarlierNeuterSubject) {
+              subjectIdx = idx;
+              subjectGnp = gnp;
+            }
           } else if (tok.pos === 'noun' && !tok.caseNumber && !tok.isVerbLike) {
             subjectIdx = idx;
             subjectGnp = tok.baseWord.endsWith('கள்') ? 'neuter_pl' : 'neuter_sg';
+            hasEarlierNeuterSubject = true;
           }
         }
       }

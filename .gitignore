@@ -46,3 +46,7 @@ scratch/
 
 # Backup
 babckup
+
+# Local extracted datasets & benchmarks
+git source/_extracted/
+benchmarks/

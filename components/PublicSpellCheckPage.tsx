@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Sun, Moon, Sparkles, Loader2, AlertCircle, HelpCircle, CheckCircle, BookOpen, X } from 'lucide-react';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import {
@@ -52,16 +52,86 @@ const extractPlainText = (html: string): string => {
     return lines.join('').replace(/\n{3,}/g, '\n\n').trim();
 };
 
+const DRAFT_STORAGE_KEY = 'tv_public_spellcheck_draft';
+const DARK_STORAGE_KEY = 'tv_public_spellcheck_dark';
+const ANALYSIS_STORAGE_KEY = 'tv_public_spellcheck_analysis';
+
 const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) => {
-    const [text, setText] = useState('');
-    const [isDarkMode, setIsDarkMode] = useState(false);
+    const [text, setText] = useState<string>(() => {
+        try {
+            return typeof window !== 'undefined' ? window.localStorage.getItem(DRAFT_STORAGE_KEY) || '' : '';
+        } catch {
+            return '';
+        }
+    });
+    const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+        try {
+            return typeof window !== 'undefined' ? window.localStorage.getItem(DARK_STORAGE_KEY) === '1' : false;
+        } catch {
+            return false;
+        }
+    });
 
     // Local project analysis state (Spell Check + Grammar Rules)
     const [localLoading, setLocalLoading] = useState(false);
-    const [localIssues, setLocalIssues] = useState<LocalIssueItem[]>([]);
+    const [localIssues, setLocalIssues] = useState<LocalIssueItem[]>(() => {
+        try {
+            if (typeof window === 'undefined') return [];
+            const raw = window.sessionStorage.getItem(ANALYSIS_STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : null;
+            return Array.isArray(parsed?.issues) ? parsed.issues : [];
+        } catch {
+            return [];
+        }
+    });
     const [localError, setLocalError] = useState<string | null>(null);
-    const [hasLocalAnalyzed, setHasLocalAnalyzed] = useState(false);
+    const [hasLocalAnalyzed, setHasLocalAnalyzed] = useState<boolean>(() => {
+        try {
+            if (typeof window === 'undefined') return false;
+            const raw = window.sessionStorage.getItem(ANALYSIS_STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : null;
+            return Boolean(parsed?.hasAnalyzed);
+        } catch {
+            return false;
+        }
+    });
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+    const [expandedExplanations, setExpandedExplanations] = useState<Record<number, boolean>>({});
+
+    useEffect(() => {
+        try {
+            if (text) {
+                window.localStorage.setItem(DRAFT_STORAGE_KEY, text);
+            } else {
+                window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+            }
+        } catch {
+            // Ignore storage quota errors
+        }
+    }, [text]);
+
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(DARK_STORAGE_KEY, isDarkMode ? '1' : '0');
+        } catch {
+            // Ignore storage errors
+        }
+    }, [isDarkMode]);
+
+    useEffect(() => {
+        try {
+            if (hasLocalAnalyzed) {
+                window.sessionStorage.setItem(
+                    ANALYSIS_STORAGE_KEY,
+                    JSON.stringify({ hasAnalyzed: true, issues: localIssues })
+                );
+            } else {
+                window.sessionStorage.removeItem(ANALYSIS_STORAGE_KEY);
+            }
+        } catch {
+            // Ignore storage errors
+        }
+    }, [hasLocalAnalyzed, localIssues]);
 
     const editorContainerRef = useRef<HTMLDivElement>(null);
     const lastJumpRef = useRef<{ word: string; matchIndex: number }>({ word: '', matchIndex: -1 });
@@ -172,10 +242,17 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
         setLocalError(null);
         setLocalIssues([]);
         try {
-            const [spellRes, grammarSettings, snapshot] = await Promise.all([
+            const [spellRes, grammarSettings, snapshot, hybridRes] = await Promise.all([
                 checkTamilSpelling(cleanText),
                 getGrammarRules().catch(() => null),
                 getSystemWordsSnapshot().catch(() => null),
+                fetch('/api/proofread/check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: cleanText, mode: 'document', use_ai: true }),
+                })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .catch(() => null),
             ]);
 
             const ruleStates: Record<string, boolean> = {};
@@ -216,6 +293,33 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                             ? 'இலக்கணப் பிழை (ஒற்று மிகாது)'
                             : 'இலக்கணப் பிழை',
                 });
+            }
+
+            if (hybridRes && Array.isArray(hybridRes.changes)) {
+                for (const ch of hybridRes.changes) {
+                    const orig = String(ch?.original || '').trim();
+                    const sugg = String(ch?.suggestion || '').trim();
+                    if (!orig || !sugg || orig === sugg) continue;
+                    if (correctGrammarSet.has(orig)) continue;
+                    const alreadyMatched = issues.some(
+                        (it) =>
+                            (it.original === orig || it.original.replace(/[.,!?;:]+$/, '') === orig) &&
+                            it.suggestions.includes(sugg)
+                    );
+                    if (alreadyMatched) continue;
+                    issues.push({
+                        kind: ch.category === 'spelling' ? 'spelling' : 'grammar',
+                        original: orig,
+                        suggestions: [sugg],
+                        explanation: ch.explanation || 'இலக்கணப் பிழைத் திருத்தம்.',
+                        ruleLabel:
+                            ch.category === 'subject_verb_agreement'
+                                ? 'திணை, பால், எண், இட இயைபு'
+                                : ch.category === 'spelling'
+                                    ? 'எழுத்துப்பிழை'
+                                    : 'இலக்கணப் பிழை',
+                    });
+                }
             }
 
             const misspelledWords = Array.from(new Set(Array.isArray(spellRes) ? spellRes : [])).filter(
@@ -472,11 +576,30 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                                             </div>
                                         </div>
                                     )}
-                                    {item.explanation && (
-                                        <p className={`text-[11px] leading-relaxed ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                                            {item.explanation}
-                                        </p>
-                                    )}
+                                    {item.explanation && (() => {
+                                        const cleanedExp = item.explanation
+                                            .replace(/\s*\((?:VA|VD)_Rule_\d+\)\s*:?\s*/gi, ' ')
+                                            .replace(/சந்திப் பிழை திருத்தம்\s*:?\s*/g, '')
+                                            .trim();
+                                        const isExpanded = Boolean(expandedExplanations[idx]);
+                                        const isLong = cleanedExp.length > 110 || cleanedExp.split('\n').length > 2;
+                                        return (
+                                            <div>
+                                                <p className={`text-[11px] leading-relaxed whitespace-pre-line ${isExpanded ? '' : 'line-clamp-3'} ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                                                    {cleanedExp}
+                                                </p>
+                                                {isLong && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setExpandedExplanations((prev) => ({ ...prev, [idx]: !isExpanded }))}
+                                                        className="mt-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                                                    >
+                                                        {isExpanded ? 'சுருக்கு' : 'மேலும்...'}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                             </div>
                         ))}
@@ -487,7 +610,10 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
     );
 
     return (
-        <div className={`h-screen max-h-screen flex flex-col font-sans antialiased overflow-hidden transition-colors duration-200 ${isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'}`}>
+        <div
+            style={{ fontFamily: "'Anek Tamil', sans-serif" }}
+            className={`h-screen max-h-screen flex flex-col antialiased overflow-hidden transition-colors duration-200 ${isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'}`}
+        >
             {/* Sticky Headerbar */}
             <header className={`sticky top-0 z-50 backdrop-blur-md border-b shadow-sm px-4 py-3 flex items-center justify-between gap-2 shrink-0 transition-colors duration-200 ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white/90 border-slate-200/80'}`}>
                 <div className="flex items-center gap-1 min-w-0 md:contents">
@@ -560,6 +686,7 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                             isDarkMode={isDarkMode}
                             showAIAnalysisButton={true}
                             onAIAnalysis={handleAnalyzeAll}
+                            editorFontFamily="'Anek Tamil', sans-serif"
                         />
                     </div>
                 </div>

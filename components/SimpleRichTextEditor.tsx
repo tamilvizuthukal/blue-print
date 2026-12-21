@@ -13,7 +13,7 @@ const SANITIZE_CONFIG = {
     ADD_ATTR: ['style', 'class', 'src', 'alt', 'width', 'height', 'border', 'padding', 'margin', 'id', 'contenteditable'],
 };
 
-const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = false, onToggleStructured, hideAIButtons = false, hideFormatButton = false, isDarkMode = false, showAIAnalysisButton = false, onAIAnalysis, autoGrow = false }: any) => {
+const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = false, onToggleStructured, hideAIButtons = false, hideFormatButton = false, isDarkMode = false, showAIAnalysisButton = false, onAIAnalysis, autoGrow = false, editorFontFamily }: any) => {
     const ref = useRef<HTMLDivElement>(null);
     const [activeImage, setActiveImage] = useState<HTMLImageElement | null>(null);
     const [contextMenu, setContextMenu] = useState<{ x: number, y: number, visible: boolean, target: any }>({ x: 0, y: 0, visible: false, target: null });
@@ -844,7 +844,8 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
                 value={sanitizedValue}
                 onChange={(nextVal: string) => onChange(stripLeadingNbspHtml(nextVal))}
                 placeholder={placeholder}
-                className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-5' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-[12px] font-['TAU-Paalai',serif] prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
+                className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-5' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-[12px] ${editorFontFamily ? '' : "font-['TAU-Paalai',serif]"} prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
+                style={editorFontFamily ? { fontFamily: editorFontFamily, fontSize: '16px' } : undefined}
                 onKeyDown={handleKeyDown}
                 onContextMenu={handleContextMenu}
                 onPaste={handlePaste}

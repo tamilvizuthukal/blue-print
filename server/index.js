@@ -814,6 +814,24 @@ aiRouter.post('/spell-check', async (req, res, next) => {
     return res.status(400).json({ error: 'Text is required' });
   }
 
+  const cleanInput = String(text).replace(/<[^>]+>/g, ' ').replace(/\u00a0/g, ' ').trim();
+  const hybridProofreader = require('./hybridProofreader');
+
+  const runHybridFallback = async () => {
+    const hybrid = await hybridProofreader.proofreadText(cleanInput || String(text), {
+      mode: 'document',
+      useAi: false,
+    });
+    const issues = (hybrid.changes || []).map((ch) => ({
+      source: ch.original,
+      suggestion: ch.suggestion,
+      type: ch.category === 'spelling' ? 'spelling' : 'grammar',
+      confidence: (ch.confidence || 0) >= 0.8 ? 'high' : 'medium',
+      explanation: ch.explanation || 'இலக்கணப் பிழைத் திருத்தம்.',
+    }));
+    return { issues, source: 'hybrid_fallback' };
+  };
+
   try {
     const prompt = `
 You are an expert Tamil proofreader. Analyze the given Tamil text for spelling mistakes, grammar issues, and uncertain phrases.
@@ -844,19 +862,30 @@ JSON schema:
 }
 
 Input text:
-${text}
+${cleanInput || text}
 `;
 
     const responseText = await callOllama(prompt, true, 0.2);
     try {
       const parsed = JSON.parse(responseText);
-      res.json(parsed);
+      if (parsed && Array.isArray(parsed.issues) && parsed.issues.length > 0) {
+        return res.json(parsed);
+      }
+      const fallback = await runHybridFallback();
+      return res.json(fallback);
     } catch (e) {
-      console.error('Failed to parse Ollama JSON response:', responseText);
-      res.status(500).json({ error: 'Invalid JSON response from local model', raw: responseText });
+      console.warn('Ollama JSON parse failed, falling back to hybridProofreader:', e.message);
+      const fallback = await runHybridFallback();
+      return res.json(fallback);
     }
   } catch (err) {
-    handleAiError(err, res);
+    console.warn('Ollama unavailable for /api/ai/spell-check, falling back to hybridProofreader:', err.message);
+    try {
+      const fallback = await runHybridFallback();
+      return res.json(fallback);
+    } catch (fallbackErr) {
+      return handleAiError(fallbackErr, res);
+    }
   }
 });
 
@@ -1125,6 +1154,85 @@ app.post(['/dictionary/bulk-add', '/api/dictionary/bulk-add'], auth, adminAuth, 
     res.json(result);
   } catch (error) {
     res.status(400).json({ error: error.message });
+  }
+});
+
+// --- SQLite Spell Corpus Admin CRUD Routes (proxied to Python NLP service) ---
+async function proxyCorpusRequest(pathAndQuery, init = {}) {
+  const { getNlpServiceUrl } = require('./nlpBridge');
+  const baseUrl = getNlpServiceUrl();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('NLP service timeout')), 8000);
+  try {
+    const resp = await fetch(`${baseUrl}${pathAndQuery}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init.headers || {}) },
+      signal: controller.signal,
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, status: resp.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.get(['/corpus/stats', '/api/corpus/stats'], auth, adminAuth, async (req, res) => {
+  try {
+    const out = await proxyCorpusRequest('/corpus/stats', { method: 'GET' });
+    return res.status(out.status).json(out.data);
+  } catch (err) {
+    return res.status(503).json({ available: false, error: 'Python NLP service offline (127.0.0.1:8001)' });
+  }
+});
+
+app.get(['/corpus/entries', '/api/corpus/entries'], auth, adminAuth, async (req, res) => {
+  try {
+    const qs = new URLSearchParams({
+      q: String(req.query.q || ''),
+      error_type: String(req.query.error_type || ''),
+      source_file: String(req.query.source_file || ''),
+      page: String(req.query.page || 1),
+      limit: String(req.query.limit || 50),
+    }).toString();
+    const out = await proxyCorpusRequest(`/corpus/entries?${qs}`, { method: 'GET' });
+    return res.status(out.status).json(out.data);
+  } catch (err) {
+    return res.status(503).json({ entries: [], error: 'Python NLP service offline (127.0.0.1:8001)' });
+  }
+});
+
+app.post(['/corpus/entries', '/api/corpus/entries'], auth, adminAuth, async (req, res) => {
+  try {
+    const out = await proxyCorpusRequest('/corpus/entries', {
+      method: 'POST',
+      body: JSON.stringify(req.body || {}),
+    });
+    return res.status(out.status).json(out.data);
+  } catch (err) {
+    return res.status(503).json({ error: 'Python NLP service offline (127.0.0.1:8001)' });
+  }
+});
+
+app.put(['/corpus/entries/:id', '/api/corpus/entries/:id'], auth, adminAuth, async (req, res) => {
+  try {
+    const id = encodeURIComponent(req.params.id);
+    const out = await proxyCorpusRequest(`/corpus/entries/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(req.body || {}),
+    });
+    return res.status(out.status).json(out.data);
+  } catch (err) {
+    return res.status(503).json({ error: 'Python NLP service offline (127.0.0.1:8001)' });
+  }
+});
+
+app.delete(['/corpus/entries/:id', '/api/corpus/entries/:id'], auth, adminAuth, async (req, res) => {
+  try {
+    const id = encodeURIComponent(req.params.id);
+    const out = await proxyCorpusRequest(`/corpus/entries/${id}`, { method: 'DELETE' });
+    return res.status(out.status).json(out.data);
+  } catch (err) {
+    return res.status(503).json({ error: 'Python NLP service offline (127.0.0.1:8001)' });
   }
 });
 
@@ -1564,7 +1672,7 @@ const seedGrammarRules = async () => {
       { id: 'rule_41', category: 'general', ruleCode: 'general_error_2', ruleName: 'அவர்கள் வந்தான்', description: 'பலர்பால் எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 50 },
       { id: 'rule_42', category: 'general', ruleCode: 'general_error_3', ruleName: 'அது சென்றார்கள்', description: 'அஃறிணை ஒருமை எழுவாய்க்குப் பின் உயர்திணை பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 51 },
       { id: 'rule_43', category: 'general', ruleCode: 'general_error_4', ruleName: 'மாணவர்கள் வந்தான்', description: 'உயர்திணை பன்மை எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 52 },
-      { id: 'rule_52', category: 'general', ruleCode: 'marabu_vazhuu', ruleName: 'மரபுப் பிழை & வழூஉச்சொல் திருத்தம்', description: 'வழூஉச்சொற்கள் மற்றும் மரபுப் பிழைகளைத் திருத்துதல். எ.கா: சுவற்றில் → சுவரில், முயர்ச்சி → முயற்சி, பதட்டம் → பதற்றம், அருகாமையில் → அருகில்.', isEnabled: true, priority: 53 },
+      { id: 'rule_54', category: 'general', ruleCode: 'marabu_vazhuu', ruleName: 'மரபுப் பிழை & வழூஉச்சொல் திருத்தம்', description: 'வழூஉச்சொற்கள் மற்றும் மரபுப் பிழைகளைத் திருத்துதல். எ.கா: சுவற்றில் → சுவரில், முயர்ச்சி → முயற்சி, பதட்டம் → பதற்றம், அருகாமையில் → அருகில்.', isEnabled: true, priority: 53 },
       { id: 'rule_53', category: 'general', ruleCode: 'literary_author_skip', ruleName: 'கவிதை, கதை, நூல் & ஆசிரியர் பெயர்கள் — ஒற்றுப்பிழை தவிர்ப்பு', description: 'கவிதை, கதை, நூல் தலைப்புகள் மற்றும் ஆசிரியர் பெயர்கள் வரும் இடங்களில் வல்லின ஒற்றுப்பிழை சரிபார்ப்பைத் தவிர்த்தல்.', isEnabled: true, priority: 54 }
     ];
 
@@ -2229,6 +2337,10 @@ app.delete(['/managed-exams/:id', '/api/managed-exams/:id'], auth, adminAuth, as
     res.json({ success: true });
   } catch (err) { next(err); }
 });
+
+// --- Proofread Hybrid API Routes (Phase 7) ---
+const { createProofreadRouter } = require('./proofreadRoutes');
+app.use(['/proofread', '/api/proofread'], createProofreadRouter());
 
 // --- Grammar Rules Routes ---
 app.get(['/grammar-rules', '/api/grammar-rules'], async (req, res, next) => {

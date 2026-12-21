@@ -752,7 +752,13 @@ export const deleteDictionaryWord = async (word: string): Promise<{ success: boo
     headers: getAuthHeaders(),
     body: JSON.stringify({ word })
   });
-  return await handleResponse(res);
+  const data = await handleResponse(res);
+  if (data?.success && data?.deleted && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tamil-dictionary-updated', {
+      detail: { action: 'delete', word: data.word || word }
+    }));
+  }
+  return data;
 };
 
 export const importDictionaryWords = async (words: string[], isCustom: boolean): Promise<{ success: boolean, count: number, skipped?: number }> => {
@@ -1505,7 +1511,13 @@ export const addTamilWord = async (word: string): Promise<{ success: boolean; wo
     headers: getAuthHeaders(),
     body: JSON.stringify({ word })
   });
-  return await handleResponse(res);
+  const data = await handleResponse(res);
+  if (data?.success && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tamil-dictionary-updated', {
+      detail: { action: 'add', word: data.word || word }
+    }));
+  }
+  return data;
 };
 
 export const getSpellingSuggestions = async (word: string): Promise<string[]> => {
@@ -1514,6 +1526,85 @@ export const getSpellingSuggestions = async (word: string): Promise<string[]> =>
   });
   const data = await handleResponse(res);
   return data.suggestions || [];
+};
+
+export interface SqliteCorpusEntry {
+  id: number;
+  source_file: string;
+  error_type: string;
+  edit_dist: number;
+  err_text: string;
+  corr_text: string;
+}
+
+export interface SqliteCorpusStats {
+  available: boolean;
+  db_path?: string;
+  size_mb?: number;
+  total_rows?: number;
+  error?: string;
+}
+
+export const getSqliteCorpusStats = async (): Promise<SqliteCorpusStats> => {
+  const res = await fetch(`${API_URL}/corpus/stats`, { headers: getAuthHeaders() });
+  return await handleResponse(res);
+};
+
+export const searchSqliteCorpus = async (params: {
+  q?: string;
+  error_type?: string;
+  source_file?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ entries: SqliteCorpusEntry[]; page: number; limit: number; has_more: boolean }> => {
+  const qs = new URLSearchParams({
+    q: params.q || '',
+    error_type: params.error_type || '',
+    source_file: params.source_file || '',
+    page: String(params.page || 1),
+    limit: String(params.limit || 50),
+  });
+  const res = await fetch(`${API_URL}/corpus/entries?${qs.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  return await handleResponse(res);
+};
+
+export const addSqliteCorpusEntry = async (payload: {
+  err_text: string;
+  corr_text: string;
+  error_type?: string;
+  edit_dist?: number;
+  source_file?: string;
+}): Promise<{ success: boolean; added: boolean; entry: SqliteCorpusEntry }> => {
+  const res = await fetch(`${API_URL}/corpus/entries`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return await handleResponse(res);
+};
+
+export const updateSqliteCorpusEntry = async (
+  id: number,
+  payload: { err_text: string; corr_text: string; error_type?: string; edit_dist?: number }
+): Promise<{ success: boolean; updated: boolean; entry?: SqliteCorpusEntry }> => {
+  const res = await fetch(`${API_URL}/corpus/entries/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return await handleResponse(res);
+};
+
+export const deleteSqliteCorpusEntry = async (
+  id: number
+): Promise<{ success: boolean; deleted: boolean; id: number }> => {
+  const res = await fetch(`${API_URL}/corpus/entries/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return await handleResponse(res);
 };
 
 let cachedGrammarSettings: GrammarSettingsResponse | null = null;

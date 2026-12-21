@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Swal from 'sweetalert2';
 import {
     Search, Plus, Edit2, Trash2, Download, Upload, X, Filter, FileText, Check, AlertCircle, ChevronLeft, ChevronRight, HelpCircle, Settings,
-    MoreVertical, ListFilter
+    MoreVertical, ListFilter, Database
 } from 'lucide-react';
 import { DictionaryWord } from '../types';
 import {
@@ -11,6 +11,7 @@ import {
 import { TableRowSkeleton } from './LoadingSkeleton';
 import { AdminGrammarRulesManager } from './AdminGrammarRulesManager';
 import BulkDatasetAnalyzer from './BulkDatasetAnalyzer';
+import SqliteCorpusManager from './SqliteCorpusManager';
 
 const AdminDictionaryManager = () => {
     // State management
@@ -24,7 +25,7 @@ const AdminDictionaryManager = () => {
     const [matchCase, setMatchCase] = useState(false);
     const [matchWholeWord, setMatchWholeWord] = useState(false);
     const [useRegex, setUseRegex] = useState(false);
-    const [view, setView] = useState<'list' | 'grammar-rules' | 'bulk-dataset'>('list');
+    const [view, setView] = useState<'list' | 'grammar-rules' | 'bulk-dataset' | 'sqlite-corpus'>('list');
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
@@ -366,6 +367,10 @@ const AdminDictionaryManager = () => {
         return <BulkDatasetAnalyzer onBack={() => setView('list')} />;
     }
 
+    if (view === 'sqlite-corpus') {
+        return <SqliteCorpusManager onBack={() => setView('list')} />;
+    }
+
     return (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
             {/* Header section */}
@@ -424,6 +429,13 @@ const AdminDictionaryManager = () => {
                             >
                                 <ListFilter size={16} className="text-gray-500" />
                                 Bulk Dataset
+                            </button>
+                            <button
+                                onClick={() => { setIsMenuOpen(false); setView('sqlite-corpus'); }}
+                                className="w-full text-left px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-indigo-50/55 hover:text-indigo-600 flex items-center gap-2.5 transition"
+                            >
+                                <Database size={16} className="text-indigo-500" />
+                                SQLite Corpus (10.15M)
                             </button>
                         </div>
                     )}

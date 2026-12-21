@@ -500,3 +500,22 @@ test('வல்லினம் மிகா: இயற்பெயர் + ப�
   assert.equal(bookLikeErr[1].status, 'grammar-del');
   assert.equal(bookLikeErr[1].suggestion, 'விளக்கு');
 });
+
+test('அஃறிணை எழுவாய் + உட்பொதிந்த தன்மைப் பெயர் + வினையாலணையும் பெயர் (வளர்த்தது) தவறாகத் திருத்தப்படாது', () => {
+  const res = runTamilGrammarCheck('இந்தச் செவ்வாழை நம்மக் கொல்லையிலே நாம் உழைத்து வளர்த்தது.');
+  assert.ok(
+    res.every((r) => r.status === 'correct'),
+    `Expected no errors, got: ${JSON.stringify(res.filter((r) => r.status !== 'correct'))}`
+  );
+});
+
+test('பட்டம்/உறவுப் பெயர் + இயற்பெயர் (மிகாது) மற்றும் சென்னைப் பச்சையப்பன் / குழந்தைகளைப் பார்த்தான் (மிகும்)', () => {
+  const kavimani = runTamilGrammarCheck('கவிமணி தேசிக விநாயகம் பிள்ளை');
+  assert.ok(kavimani.every((r) => r.status === 'correct'));
+
+  const kuppi = runTamilGrammarCheck('செங்கோடனின் மனைவி குப்பிக்கு ஏற்பட்டது');
+  assert.ok(kuppi.every((r) => r.status === 'correct'));
+
+  assertMigum('சென்னை பச்சையப்பன் கல்லூரியில்', 'சென்னைப்');
+  assertMigum('குழந்தைகளை பார்த்தான்', 'குழந்தைகளைப்', 'case_2_migum');
+});

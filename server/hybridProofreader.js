@@ -11,7 +11,8 @@ const oovProtection = require('./oovProtection');
 
 const RULE_VERSION = 'rust-wasm-rules-v2+contextual-v1';
 const HYBRID_MODEL_VERSION = 'hybrid-10layer-v2+mt5-optional';
-const NON_TAMIL_INDIC_RE = /[\u0900-\u097F\u0980-\u0CFF]/;
+// Matches non-Tamil Indic scripts (Devanagari..Oriya, Telugu..Malayalam) while preserving Tamil (U+0B80..U+0BFF)
+const NON_TAMIL_INDIC_RE = /[\u0900-\u0B7F\u0C00-\u0D7F]/;
 
 function rankAndCalibrateCandidates(candidates) {
   const ranked = candidates.map((ch) => {
@@ -19,7 +20,8 @@ function rankAndCalibrateCandidates(candidates) {
     const isDeterministic =
       ch.source_engine === 'rust_wasm' ||
       ch.source_engine === 'subject_verb' ||
-      ch.source_engine === 'contextual_grammar';
+      ch.source_engine === 'contextual_grammar' ||
+      ch.source_engine === 'python_sandhi';
     const corroborations = candidates.filter(
       (other) =>
         other !== ch &&
@@ -194,7 +196,7 @@ function mergeCandidates(ruleChanges, aiChanges) {
       confidence: typeof ai.confidence === 'number' ? ai.confidence : 0.0,
       explanation: ai.explanation || 'AI baseline suggestion',
       auto_apply: false,
-      source_engine: 'mt5_ai',
+      source_engine: ai.source_engine || 'mt5_ai',
     });
   }
   return merged.sort((a, b) => a.start - b.start);
@@ -300,10 +302,27 @@ async function proofreadText(text, options = {}) {
       aiStatus = 'used';
       aiModelVersion = aiRes.model_version || null;
       const rawAi = Array.isArray(aiRes.changes) ? aiRes.changes : [];
-      // Script-purity guard: reject AI hallucinations containing non-Tamil Indic scripts (e.g., Devanagari)
-      aiChanges = rawAi.filter(
-        (ch) => !NON_TAMIL_INDIC_RE.test(String(ch?.suggestion || ''))
-      );
+      // Script-purity, span-alignment, and OOV-entity guards for AI/Python NLP suggestions
+      aiChanges = rawAi.filter((ch) => {
+        if (!ch || typeof ch.suggestion !== 'string') return false;
+        if (NON_TAMIL_INDIC_RE.test(ch.suggestion)) return false;
+        const start = Number(ch.start);
+        const end = Number(ch.end);
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > inputText.length) {
+          return false;
+        }
+        if (inputText.slice(start, end) !== String(ch.original || '')) {
+          return false;
+        }
+        if (ch.category !== 'sandhi') {
+          const prot = oovProtection.classifyOovEntity(String(ch.original || ''), '', '');
+          if (prot.protected) return false;
+        }
+        return true;
+      }).map((ch) => ({
+        ...ch,
+        source_engine: ch.category === 'sandhi' ? 'python_sandhi' : 'mt5_ai',
+      }));
     } else {
       aiStatus = 'offline';
     }

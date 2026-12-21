@@ -73,11 +73,26 @@ const readStoredWorkspaceNav = (): TeacherWorkspaceNavState => {
     return { blueprintId: null, screen: 'exams' };
 };
 
+const SPELL_CHECK_STORAGE_KEY = 'tv_public_spell_check_open';
+
+const readInitialSpellCheckState = (): boolean => {
+    try {
+        if (typeof window === 'undefined') return false;
+        return (
+            window.location.hash === '#spell-check' ||
+            window.location.pathname === '/spell-check' ||
+            window.sessionStorage.getItem(SPELL_CHECK_STORAGE_KEY) === '1'
+        );
+    } catch {
+        return false;
+    }
+};
+
 const App = () => {
     const [currentUser, setCurrentUser] = useState<User | null>(null);
     const [initialized, setInitialized] = useState(false);
     const [initError, setInitError] = useState('');
-    const [showSpellCheckPage, setShowSpellCheckPage] = useState(false);
+    const [showSpellCheckPage, setShowSpellCheckPage] = useState<boolean>(readInitialSpellCheckState);
     const checkCompactViewport = () =>
         typeof window !== 'undefined' &&
         ((window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 900) ||
@@ -93,6 +108,24 @@ const App = () => {
             // Ignore storage errors
         }
     }, [workspaceNav]);
+
+    useEffect(() => {
+        try {
+            if (showSpellCheckPage) {
+                window.sessionStorage.setItem(SPELL_CHECK_STORAGE_KEY, '1');
+                if (window.location.hash !== '#spell-check') {
+                    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#spell-check`);
+                }
+            } else {
+                window.sessionStorage.removeItem(SPELL_CHECK_STORAGE_KEY);
+                if (window.location.hash === '#spell-check') {
+                    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+                }
+            }
+        } catch {
+            // Ignore storage/history errors
+        }
+    }, [showSpellCheckPage]);
 
     useEffect(() => {
         const media = window.matchMedia('(max-width: 1023px)');

@@ -54,10 +54,15 @@ async function ensureDbInitialized() {
   if (dbInitPromise) return dbInitPromise;
   
   dbInitPromise = (async () => {
-    await initDb();
-    isDbInitialized = true;
-    // Trigger background seeding of words from database models asynchronously
-    seedDictionary().catch(err => console.error('Dictionary background seeding failed:', err.message));
+    const loadedFromDb = await initDb();
+    if (loadedFromDb) {
+      isDbInitialized = true;
+      // Trigger background seeding of words from database models asynchronously
+      seedDictionary().catch(err => console.error('Dictionary background seeding failed:', err.message));
+    } else {
+      // Allow retry on subsequent request if MongoDB was not yet ready
+      dbInitPromise = null;
+    }
   })();
   
   return dbInitPromise;
@@ -116,6 +121,7 @@ async function initDb() {
     }).catch(() => {});
   } catch (err) {
     console.error('Failed to load words from MongoDB to cache:', err.message);
+    return false;
   }
 
   // Load system words (correct_grammar & alert) into in-memory caches
@@ -148,6 +154,7 @@ async function initDb() {
   } catch (err) {
     console.error('Failed to load custom sandhi rules from MongoDB to cache:', err.message);
   }
+  return true;
 }
 
 // Extract Tamil words from any text string
@@ -392,21 +399,23 @@ async function addWordToDictionary(word, isCustom = 1) {
   await ensureDbInitialized();
   if (!word || typeof word !== 'string') throw new Error('Invalid word');
   
-  const cleanWord = (word.match(/[\u0B80-\u0BFF]+/g) || []).join(' ').trim();
+  const cleanWord = (word.normalize('NFC').match(/[\u0B80-\u0BFF]+/g) || []).join(' ').trim().normalize('NFC');
   if (cleanWord.length <= 1) throw new Error('Word too short');
 
   const { DictionaryWord } = require('./models');
 
-  const doc = await DictionaryWord.findOneAndUpdate(
+  const existingDoc = await DictionaryWord.findOne({ word: cleanWord }).select('_id').lean();
+  await DictionaryWord.findOneAndUpdate(
     { word: cleanWord },
     { word: cleanWord, isCustom },
-    { upsert: true, new: true, rawResult: true }
+    { upsert: true, new: true }
   );
 
-  const wasAdded = doc.lastErrorObject ? !doc.lastErrorObject.updatedExisting : true;
+  const wasAdded = !existingDoc;
 
-  // Add to cache, WASM index, and Python index
+  // Add to cache, verifiedWordsCache, WASM index, and Python index
   dictionarySet.add(cleanWord);
+  verifiedWordsCache.add(cleanWord);
   if (isCustom === 1) {
     customWordsSet.add(cleanWord);
   }

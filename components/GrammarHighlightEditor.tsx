@@ -254,6 +254,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   const [alertWords, setAlertWords] = useState<Set<string>>(new Set());
   const [skippedGrammarWords, setSkippedGrammarWords] = useState<Set<string>>(new Set());
   const skippedGrammarWordsRef = useRef<Set<string>>(new Set());
+  const recentlyAddedWordsRef = useRef<Set<string>>(new Set());
+  const pendingSpellCheckRef = useRef<string | null>(null);
   const [customSandhiRules, setCustomSandhiRules] = useState<any[]>([]);
 
   useEffect(() => {
@@ -611,7 +613,11 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           wordIdx++;
 
           if (res) {
-            const isWordMisspelled = currentMisspelled.includes(res.cleaned);
+            const normCleaned = (res.cleaned || '').normalize('NFC');
+            const isRecentlyAdded = recentlyAddedWordsRef.current.has(normCleaned);
+            const isWordMisspelled = !isRecentlyAdded && currentMisspelled.some(
+              m => (m || '').normalize('NFC') === normCleaned
+            );
 
             // correct_grammar bypass: இந்த வார்த்தைகளை இலக்கணப் பிழையாக காட்டக்கூடாது
             const isCorrectGrammarWord = correctGrammarWords.has(res.original) || correctGrammarWords.has(res.cleaned);
@@ -747,18 +753,23 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     setIsChecking(true);
     spellingTimeout.current = setTimeout(async () => {
       if (isCheckingSpelling.current) {
-        setIsChecking(false);
+        pendingSpellCheckRef.current = cleanText;
         return;
       }
       isCheckingSpelling.current = true;
       try {
-        // Memory management: limit spelling check query size
-        let queryText = cleanText;
-        if (cleanText.length > 20000) {
-          queryText = cleanText.substring(0, 20000);
+        let nextText: string | null = cleanText;
+        while (nextText) {
+          pendingSpellCheckRef.current = null;
+          // Memory management: limit spelling check query size
+          const queryText = nextText.length > 20000 ? nextText.substring(0, 20000) : nextText;
+          const errors = await checkTamilSpelling(queryText);
+          const filteredErrors = (Array.isArray(errors) ? errors : []).filter(
+            w => !recentlyAddedWordsRef.current.has((w || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim())
+          );
+          setMisspelled(filteredErrors);
+          nextText = pendingSpellCheckRef.current;
         }
-        const errors = await checkTamilSpelling(queryText);
-        setMisspelled(errors);
       } catch (err) {
         console.error('Failed checking spelling against SQLite:', err);
       } finally {
@@ -825,6 +836,51 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     const isFocused = document.activeElement === editorRef.current;
     triggerHighlight(rawText, misspelled, !isFocused);
   }, [customSandhiRules, correctGrammarWords, alertWords, skippedGrammarWords, grammarRulesConfig]);
+
+  // Real-time sync when dictionary words are added/removed in any editor or manager
+  useEffect(() => {
+    const normalizeTok = (s: string) =>
+      (s || '')
+        .normalize('NFC')
+        .replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '')
+        .trim();
+
+    const handleDictUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: string; word?: string }>).detail;
+      if (!detail?.word || !editorRef.current) return;
+      const targetWord = normalizeTok(detail.word);
+      if (!targetWord) return;
+
+      if (detail.action === 'add') {
+        recentlyAddedWordsRef.current.add(targetWord);
+        const spans = Array.from(
+          editorRef.current.querySelectorAll('.tamil-spelling-highlight')
+        );
+        for (const sp of spans) {
+          const spWord = normalizeTok(sp.getAttribute('data-word') || sp.textContent || '');
+          if (spWord === targetWord) {
+            sp.replaceWith(document.createTextNode(sp.textContent || ''));
+          }
+        }
+        editorRef.current.normalize();
+        setMisspelled(prev => {
+          const next = prev.filter(w => normalizeTok(w) !== targetWord);
+          if (editorRef.current) {
+            const rawText = getRawTextFromElement(editorRef.current);
+            triggerHighlight(rawText, next, true);
+          }
+          return next;
+        });
+      } else if (detail.action === 'delete') {
+        recentlyAddedWordsRef.current.delete(targetWord);
+        const rawText = getRawTextFromElement(editorRef.current);
+        triggerSpellingCheck(rawText);
+      }
+    };
+
+    window.addEventListener('tamil-dictionary-updated', handleDictUpdate);
+    return () => window.removeEventListener('tamil-dictionary-updated', handleDictUpdate);
+  }, []);
 
   // Close tooltip when clicking outside
   useEffect(() => {
@@ -922,8 +978,33 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   const handleInput = (isComposingEvent = false) => {
     if (!editorRef.current) return;
     if (isComposingRef.current || isComposingEvent) return;
-    const rawHTML = editorRef.current.innerHTML;
+
+    // Prevent typing inside an existing highlight span from turning all subsequent text red
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      let anchor: Node | null = sel.anchorNode;
+      if (anchor && anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+      const highlightSpan = (anchor as HTMLElement | null)?.closest?.(
+        '.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-spelling-highlight, .tamil-alert-highlight'
+      );
+      if (highlightSpan && editorRef.current.contains(highlightSpan)) {
+        const dataWord = highlightSpan.getAttribute('data-word') || '';
+        if (highlightSpan.textContent !== dataWord) {
+          const caretOffset = getCaretCharacterOffsetWithin(editorRef.current);
+          const textNode = document.createTextNode(highlightSpan.textContent || '');
+          highlightSpan.replaceWith(textNode);
+          editorRef.current.normalize();
+          setCaretPosition(editorRef.current, caretOffset);
+        }
+      }
+    }
+
     const rawText = getRawTextFromElement(editorRef.current);
+
+    // Strip highlight spans before persisting HTML to parent state so stale red spans are never saved
+    const tempClone = editorRef.current.cloneNode(true) as HTMLElement;
+    stripHighlights(tempClone);
+    const rawHTML = tempClone.innerHTML;
     
     // Run spelling check on input (debounced)
     triggerSpellingCheck(rawText);
@@ -1316,6 +1397,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     try {
       const result = await deleteDictionaryWord(targetWord);
       if (result.success && result.deleted) {
+        const cleanDeleted = targetWord.normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+        recentlyAddedWordsRef.current.delete(cleanDeleted);
+        if (result.word) recentlyAddedWordsRef.current.delete(String(result.word).normalize('NFC').trim());
         if (editorRef.current) {
           const text = getRawTextFromElement(editorRef.current);
           const updatedMisspelled = await checkTamilSpelling(text);
@@ -1512,33 +1596,70 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     }
   };
 
-  // Action: Add word to SQLite spelling dictionary
+  // Action: Add word to spelling dictionary and clear all matching red highlights immediately
   const addToDictionary = async () => {
     const wordToAdd = tooltip.word;
     if (!wordToAdd || !editorRef.current) return;
 
+    const normalizeToken = (s: string) =>
+      (s || '')
+        .normalize('NFC')
+        .replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '')
+        .trim();
+
     try {
       const result = await addTamilWord(wordToAdd);
       if (result.success) {
-        const targetSpan = getLiveHighlightSpan();
-        if (targetSpan) {
-          const textNode = document.createTextNode(targetSpan.textContent || '');
-          targetSpan.replaceWith(textNode);
-          editorRef.current.normalize();
+        const cleanWord = normalizeToken(result.word || wordToAdd);
+        const cleanTooltip = normalizeToken(wordToAdd);
+        if (cleanWord) recentlyAddedWordsRef.current.add(cleanWord);
+        if (cleanTooltip) recentlyAddedWordsRef.current.add(cleanTooltip);
+
+        // Unwrap ALL matching spelling highlight spans in the editor (not just one)
+        const spellingSpans = Array.from(
+          editorRef.current.querySelectorAll('.tamil-spelling-highlight')
+        );
+        let unwrappedAny = false;
+        for (const sp of spellingSpans) {
+          const spWord = normalizeToken(sp.getAttribute('data-word') || sp.textContent || '');
+          if (spWord === cleanWord || spWord === cleanTooltip) {
+            const textNode = document.createTextNode(sp.textContent || '');
+            sp.replaceWith(textNode);
+            unwrappedAny = true;
+          }
         }
-        
-        // Remove both raw clicked word and cleaned backend word from local misspelled state to update highlights instantly
-        const cleanWord = result.word;
-        setMisspelled(prev => prev.filter(w => w !== wordToAdd && w !== cleanWord));
+        if (!unwrappedAny) {
+          const targetSpan = getLiveHighlightSpan();
+          if (targetSpan) {
+            const textNode = document.createTextNode(targetSpan.textContent || '');
+            targetSpan.replaceWith(textNode);
+          }
+        }
+        editorRef.current.normalize();
+
+        const nextMisspelled = misspelled.filter(w => {
+          const nw = normalizeToken(w);
+          return nw !== cleanWord && nw !== cleanTooltip && w !== wordToAdd && w !== result.word;
+        });
+
+        setMisspelled(nextMisspelled);
+        setActiveHighlightSpan(null);
         setTooltip(prev => ({ ...prev, visible: false }));
-        
+
+        // Immediately re-run highlight synchronously so red underline disappears even while focused
+        const rawText = getRawTextFromElement(editorRef.current);
+        triggerHighlight(rawText, nextMisspelled, true);
+
+        const isAlreadyPresent = result.added === false;
         Swal.fire({
           toast: true,
           position: 'top-end',
-          icon: 'success',
-          title: `"${cleanWord}" அகராதியில் சேர்க்கப்பட்டது.`,
+          icon: isAlreadyPresent ? 'info' : 'success',
+          title: isAlreadyPresent
+            ? `"${cleanWord || result.word}" ஏற்கனவே அகராதியில் உள்ளது.`
+            : `"${cleanWord || result.word}" அகராதியில் சேர்க்கப்பட்டது.`,
           showConfirmButton: false,
-          timer: 2000
+          timer: 2200
         });
       }
     } catch (err) {
