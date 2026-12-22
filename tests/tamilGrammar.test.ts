@@ -519,3 +519,39 @@ test('பட்டம்/உறவுப் பெயர் + இயற்பெ
   assertMigum('சென்னை பச்சையப்பன் கல்லூரியில்', 'சென்னைப்');
   assertMigum('குழந்தைகளை பார்த்தான்', 'குழந்தைகளைப்', 'case_2_migum');
 });
+
+test('உவம உருபு போல/போலிருக்கும் முன் வல்லினம் மிகாது: தோற்றத்தில் மலை போலிருக்கும் யானைகளாக', () => {
+  const valid = runTamilGrammarCheck('தோற்றத்தில் மலை போலிருக்கும் யானைகளாக');
+  assert.ok(
+    valid.every((r) => r.status === 'correct'),
+    `Expected no errors, got: ${JSON.stringify(valid.filter((r) => r.status !== 'correct'))}`
+  );
+
+  const invalid = runTamilGrammarCheck('தோற்றத்தில் மலைப் போலிருக்கும் யானைகளாக');
+  assert.equal(invalid[1].status, 'grammar-del');
+  assert.equal(invalid[1].suggestion, 'மலை');
+});
+
+test('நன்னூல் வினையெச்சம் (-ஆக, இகர ஈறு, செய வாய்பாடு) மற்றும் விடுதலைக் கீதங்களுக்கு', () => {
+  const validPhrases = [
+    'கொஞ்சம் விளக்கமாகச் சொல்.',
+    'நன்றாகப் புரிந்தது.',
+    'ஏற்றிக் கூறியிருப்பார்.',
+    'காணப் பொறுக்காத கதிரவன்',
+    'அடிமைப்பட்டவர்களின் விடுதலைக் கீதங்களுக்கு',
+  ];
+  for (const p of validPhrases) {
+    const res = runTamilGrammarCheck(p).filter((r) => r.status !== 'correct');
+    assert.equal(res.length, 0, `Expected no errors for: ${p}, got: ${JSON.stringify(res)}`);
+  }
+
+  const vRes = runTamilGrammarCheck('கொஞ்சம் விளக்கமாக சொல்.');
+  assert.equal(vRes[1].status, 'grammar-add');
+  assert.equal(vRes[1].suggestion, 'விளக்கமாகச்');
+  assertMigum('நன்றாக புரிந்தது.', 'நன்றாகப்');
+  assertMigum('ஏற்றி கூறியிருப்பார்.', 'ஏற்றிக்');
+  assertMigum('காண பொறுக்காத கதிரவன்', 'காணப்');
+  const gRes = runTamilGrammarCheck('அடிமைப்பட்டவர்களின் விடுதலை கீதங்களுக்கு');
+  assert.equal(gRes[1].status, 'grammar-add');
+  assert.equal(gRes[1].suggestion, 'விடுதலைக்');
+});

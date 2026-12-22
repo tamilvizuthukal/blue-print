@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileText, CheckCircle2, AlertTriangle } from 'lucide-react';
 import Swal from 'sweetalert2';
+import { ReportHeader } from './reports/ReportHeader';
 import { Blueprint, BlueprintItem, Curriculum, Unit, Discourse, ReportSettings, ExamTerm } from '../types';
 import { getTermTamilMap, sortBlueprintItems } from '../utils/reportCalculations';
 import { convertAnswerBlocksToHtml } from './UniversalAnswerBuilder';
@@ -934,13 +935,7 @@ const AnswerKeyView = ({ blueprint, curriculum, discourses = [], settings, isExp
 
     const Header = () => {
         if (isSSLC) {
-            return (
-                <div className="ak-hdr" style={{ pageBreakInside: 'avoid', breakInside: 'avoid', marginBottom: '10px', color: '#000', textAlign: 'center', borderTop: '1px solid #000', borderBottom: '1px solid #000', padding: '6px 0' }}>
-                    <h1 style={{ margin: 0, fontFamily: "'Times New Roman', serif", fontSize: '16pt', fontWeight: 'bold' }}>
-                        Proforma for Scoring Key &amp; Marking Scheme
-                    </h1>
-                </div>
-            );
+            return <ReportHeader blueprint={blueprint} sectionTitle="PROFORMA FOR SCORING KEY & MARKING SCHEME" />;
         }
 
         return (

@@ -101,8 +101,11 @@ async function initDb() {
       console.log(`Standard ${bulkOps.length} words seeded to MongoDB successfully.`);
     }
 
-    // Load only standard words (isCustom: 0) from MongoDB to cache to keep memory usage low
-    const standardDbWords = await DictionaryWord.find({ isCustom: 0 }).lean();
+    // Load only approved standard words (isCustom: 0) from MongoDB to cache
+    const standardDbWords = await DictionaryWord.find({
+      isCustom: 0,
+      status: { $ne: 'rejected' },
+    }).lean();
     console.log(`Loading ${standardDbWords.length} standard words from MongoDB to memory cache...`);
     
     for (const r of standardDbWords) {
@@ -395,7 +398,7 @@ async function checkSpellingOfText(text, options = {}) {
   return [...new Set(spellingErrors)];
 }
 
-async function addWordToDictionary(word, isCustom = 1) {
+async function addWordToDictionary(word, isCustom = 1, meta = {}) {
   await ensureDbInitialized();
   if (!word || typeof word !== 'string') throw new Error('Invalid word');
   
@@ -404,26 +407,40 @@ async function addWordToDictionary(word, isCustom = 1) {
 
   const { DictionaryWord } = require('./models');
 
+  const status = meta.status || 'approved';
+  const source = meta.source || (isCustom === 0 ? 'standard' : 'admin');
+  const approvalWeight = typeof meta.approvalWeight === 'number' ? meta.approvalWeight : (status === 'approved' ? 1.0 : 0.5);
+
   const existingDoc = await DictionaryWord.findOne({ word: cleanWord }).select('_id').lean();
   await DictionaryWord.findOneAndUpdate(
     { word: cleanWord },
-    { word: cleanWord, isCustom },
+    {
+      word: cleanWord,
+      isCustom,
+      status,
+      source,
+      approvalWeight,
+      ...(meta.submittedBy ? { submittedBy: meta.submittedBy } : {}),
+      ...(meta.submittedByRole ? { submittedByRole: meta.submittedByRole } : {}),
+    },
     { upsert: true, new: true }
   );
 
   const wasAdded = !existingDoc;
 
-  // Add to cache, verifiedWordsCache, WASM index, and Python index
-  dictionarySet.add(cleanWord);
-  verifiedWordsCache.add(cleanWord);
-  if (isCustom === 1) {
-    customWordsSet.add(cleanWord);
+  // Only add approved words to live caches, WASM index, and Python index
+  if (status === 'approved') {
+    dictionarySet.add(cleanWord);
+    verifiedWordsCache.add(cleanWord);
+    if (isCustom === 1) {
+      customWordsSet.add(cleanWord);
+    }
+    wasmBridge.addWords([cleanWord]);
+    pythonBridge.addWords([cleanWord]).catch(() => {});
   }
-  wasmBridge.addWords([cleanWord]);
-  pythonBridge.addWords([cleanWord]).catch(() => {});
 
-  console.log(`Added word to dictionary: "${cleanWord}" (isCustom: ${isCustom})`);
-  return { word: cleanWord, added: wasAdded };
+  console.log(`Added word to dictionary: "${cleanWord}" (isCustom: ${isCustom}, status: ${status}, weight: ${approvalWeight})`);
+  return { word: cleanWord, added: wasAdded, status, approvalWeight };
 }
 
 function escapeRegExp(string) {
@@ -938,10 +955,21 @@ async function getSpellingSuggestions(word) {
   const query = word.normalize('NFC').trim();
   if (query.length === 0) return [];
 
+  // 0. Deterministic phonotactic cluster & verb-suffix fix (e.g., கொன்டேண்/கொண்டேண் -> கொண்டேன்)
+  const phonoFix = query
+    .replace(/ன்(ட[\u0BBE-\u0BCD\u0BD7]?)/g, 'ண்$1')
+    .replace(/ண்(ற[\u0BBE-\u0BCD\u0BD7]?)/g, 'ன்$1')
+    .replace(/ன்(த[\u0BBE-\u0BCD\u0BD7]?)/g, 'ந்$1')
+    .replace(/ம்([க])/g, 'ங்$1')
+    .replace(/(ண்ட|ன்ற|ந்த|த்த|ட்ட|ய்த|கிற|கின்ற)ேண்$/g, '$1ேன்');
+
   // 1. Primary: Rust WASM trigram + phonetically-weighted Tamil edit distance
   if (wasmBridge.isReady()) {
     const wasmRes = wasmBridge.suggest(query, 5);
     if (wasmRes && Array.isArray(wasmRes.suggestions) && wasmRes.suggestions.length > 0) {
+      if (phonoFix !== query && !wasmRes.suggestions.includes(phonoFix)) {
+        return [phonoFix, ...wasmRes.suggestions].slice(0, 5);
+      }
       return wasmRes.suggestions;
     }
   }

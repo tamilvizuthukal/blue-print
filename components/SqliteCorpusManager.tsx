@@ -12,6 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Play,
+  Loader2,
 } from 'lucide-react';
 import {
   SqliteCorpusEntry,
@@ -20,6 +22,7 @@ import {
   deleteSqliteCorpusEntry,
   getSqliteCorpusStats,
   searchSqliteCorpus,
+  startNlpService,
   updateSqliteCorpusEntry,
 } from '../services/db';
 
@@ -53,6 +56,7 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
   const [entries, setEntries] = useState<SqliteCorpusEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [startingService, setStartingService] = useState(false);
 
   const [query, setQuery] = useState('');
   const [sourceFile, setSourceFile] = useState('');
@@ -96,6 +100,30 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
   useEffect(() => {
     loadData();
   }, [page, sourceFile]);
+
+  const handleStartService = async () => {
+    setStartingService(true);
+    try {
+      const res = await startNlpService();
+      await loadData();
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: res?.message || 'Python NLP சேவை தொடங்கப்பட்டது.',
+        showConfirmButton: false,
+        timer: 2500,
+      });
+    } catch (err: any) {
+      Swal.fire({
+        icon: 'error',
+        title: 'சேவையைத் தொடங்க முடியவில்லை',
+        text: err?.message || 'Python NLP சேவையைத் தொடங்குவதில் சிக்கல் ஏற்பட்டது.',
+      });
+    } finally {
+      setStartingService(false);
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,14 +266,25 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
       </div>
 
       {offlineError && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-amber-900">
-          <AlertCircle size={18} className="shrink-0 mt-0.5 text-amber-600" />
-          <div className="text-xs font-semibold space-y-1">
-            <p className="font-bold">{offlineError}</p>
-            <p>
-              இதை இயக்க: <code className="px-1.5 py-0.5 bg-amber-100 rounded">uvicorn nlp_service.app:app --host 127.0.0.1 --port 8001</code>
-            </p>
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900">
+          <div className="flex items-start gap-3">
+            <AlertCircle size={18} className="shrink-0 mt-0.5 text-amber-600" />
+            <div className="text-xs font-semibold space-y-1">
+              <p className="font-bold">{offlineError}</p>
+              <p>
+                இதை இயக்க: <code className="px-1.5 py-0.5 bg-amber-100 rounded">uvicorn nlp_service.app:app --host 127.0.0.1 --port 8001</code>
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={handleStartService}
+            disabled={startingService}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            {startingService ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            <span>{startingService ? 'தொடங்குகிறது...' : 'சேவையைத் தொடங்கு'}</span>
+          </button>
         </div>
       )}
 
@@ -276,7 +315,7 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="வாக்கியம் அல்லது சொல்லைத் தேடுக (எ.கா: ஆரம் ஒரு கருவி)..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm font-medium focus:border-indigo-500 focus:outline-none"
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <select
@@ -285,10 +324,10 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
             setSourceFile(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 bg-white focus:border-indigo-500 focus:outline-none"
+          className="px-3 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-900 dark:text-slate-100 bg-white dark:bg-slate-800 focus:border-indigo-500 focus:outline-none"
         >
           {SOURCE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
+            <option key={opt.value} value={opt.value} className="bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100">
               {opt.label}
             </option>
           ))}
@@ -298,7 +337,7 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
           value={errorType}
           onChange={(e) => setErrorType(e.target.value)}
           placeholder="Error Type (RWE_KN...)"
-          className="px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 w-full md:w-44 focus:border-indigo-500 focus:outline-none"
+          className="px-3 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500 w-full md:w-44 focus:border-indigo-500 focus:outline-none"
         />
         <button
           type="submit"
@@ -389,65 +428,65 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-gray-100 overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <h3 className="text-base font-black text-gray-900">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-gray-100 dark:border-slate-700 overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-slate-800">
+              <h3 className="text-base font-black text-gray-900 dark:text-slate-100">
                 {editingEntry ? `தரவைத் திருத்து (#${editingEntry.id})` : 'புதிய பிழைத்திருத்தத் தரவு சேர்'}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-gray-400 hover:text-gray-700"
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200"
               >
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={handleSave} className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">பிழை வாக்கியம் (Error Text)</label>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1">பிழை வாக்கியம் (Error Text)</label>
                 <textarea
                   rows={2}
                   required
                   value={errTextInput}
                   onChange={(e) => setErrTextInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
                   placeholder="எ.கா: ஆரம் ஒரு கருவி"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-1">சரியான வாக்கியம் (Corrected Text)</label>
+                <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1">சரியான வாக்கியம் (Corrected Text)</label>
                 <textarea
                   rows={2}
                   required
                   value={corrTextInput}
                   onChange={(e) => setCorrTextInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
                   placeholder="எ.கா: அரம் ஒரு கருவி"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Error Type</label>
+                  <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1">Error Type</label>
                   <select
                     value={errorTypeInput}
                     onChange={(e) => setErrorTypeInput(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold bg-white focus:border-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 text-xs font-bold bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   >
                     {ERROR_TYPE_OPTIONS.map((t) => (
-                      <option key={t} value={t}>
+                      <option key={t} value={t} className="bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100">
                         {t}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Edit Distance</label>
+                  <label className="block text-xs font-bold text-gray-600 dark:text-slate-300 mb-1">Edit Distance</label>
                   <input
                     type="number"
                     min={0}
                     max={50}
                     value={editDistInput}
                     onChange={(e) => setEditDistInput(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:border-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-gray-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -455,7 +494,7 @@ const SqliteCorpusManager: React.FC<SqliteCorpusManagerProps> = ({ onBack }) => 
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50"
+                  className="px-4 py-2 rounded-xl border border-gray-200 dark:border-slate-700 text-xs font-bold text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800"
                 >
                   ரத்து
                 </button>

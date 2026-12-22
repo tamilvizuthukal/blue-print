@@ -26,11 +26,13 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
 
     const sanitizedValue = stripLeadingNbspHtml(value || '');
     const { push: pushHistory, syncExternal: syncHistory, undo: undoHistory, redo: redoHistory, canUndo, canRedo } = useUndoRedoHistory(sanitizedValue);
+    const pasteInputHandledRef = useRef(false);
+    const latestEditorHtmlRef = useRef(sanitizedValue);
 
     // Sync external history changes only when not focused; GrammarHighlightEditor owns DOM sync
     useEffect(() => {
-        const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(sanitizedValue, SANITIZE_CONFIG));
         if (ref.current && document.activeElement !== ref.current) {
+            const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(sanitizedValue, SANITIZE_CONFIG));
             syncHistory(cleanHTML);
         }
     }, [sanitizedValue, syncHistory]);
@@ -201,18 +203,27 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
 
     const handlePaste = (e: React.ClipboardEvent) => {
         e.preventDefault();
+        pasteInputHandledRef.current = false;
         if (preservePasteFormat) {
             const html = e.clipboardData.getData('text/html');
             if (html) {
                 const cleanHtml = stripLeadingNbspHtml(DOMPurify.sanitize(html, SANITIZE_CONFIG));
                 document.execCommand('insertHTML', false, cleanHtml);
-                handleInput();
+                if (pasteInputHandledRef.current) {
+                    pushHistory(latestEditorHtmlRef.current);
+                } else {
+                    handleInput();
+                }
                 return;
             }
         }
         const text = stripLeadingNbspText(e.clipboardData.getData('text/plain'));
         document.execCommand('insertText', false, text);
-        handleInput();
+        if (pasteInputHandledRef.current) {
+            pushHistory(latestEditorHtmlRef.current);
+        } else {
+            handleInput();
+        }
     };
 
     const handleDoubleClick = (e: React.MouseEvent) => {
@@ -842,7 +853,12 @@ const SimpleRichTextEditor = ({ value, onChange, placeholder, isAnswerTab = fals
             <GrammarHighlightEditor
                 ref={ref}
                 value={sanitizedValue}
-                onChange={(nextVal: string) => onChange(stripLeadingNbspHtml(nextVal))}
+                onChange={(nextVal: string) => {
+                    const cleaned = stripLeadingNbspHtml(nextVal);
+                    latestEditorHtmlRef.current = cleaned;
+                    pasteInputHandledRef.current = true;
+                    onChange(cleaned);
+                }}
                 placeholder={placeholder}
                 className={`${autoGrow ? 'min-h-[1.75rem] h-auto flex-none overflow-visible p-2 leading-5' : 'p-4 min-h-[150px] flex-1 h-full overflow-y-auto'} outline-none text-[12px] ${editorFontFamily ? '' : "font-['TAU-Paalai',serif]"} prose max-w-none editor-content tamil-font ${isDarkMode ? 'text-slate-100 dark-editor' : 'text-slate-900'}`}
                 style={editorFontFamily ? { fontFamily: editorFontFamily, fontSize: '16px' } : undefined}

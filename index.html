@@ -18,7 +18,10 @@
     (function () {
       try {
         var saved = localStorage.getItem('tv_theme');
-        var isDark = saved !== 'light';
+        var rawUser = localStorage.getItem('currentUser');
+        var parsedUser = rawUser ? JSON.parse(rawUser) : null;
+        var isAdmin = parsedUser && (parsedUser.role === 'ADMIN' || parsedUser.role === 'WEBMASTER' || parsedUser.role === 'admin' || parsedUser.role === 'webmaster');
+        var isDark = isAdmin ? false : saved !== 'light';
         var color = isDark ? '#181b22' : '#ffffff';
         var root = document.documentElement;
         if (isDark) root.classList.add('dark');

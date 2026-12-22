@@ -49,6 +49,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
   const isReport1 = sectionTitle.includes("QUESTION PAPER DESIGN") || sectionTitle.includes("PART – III");
   const isReport2 = sectionTitle.includes("ITEM-WISE ANALYSIS");
   const isReport3 = sectionTitle.includes("UNIT WISE ANALYSIS") || sectionTitle.includes("BLUEPRINT MATRIX") || sectionTitle.includes("CONTENT AREA ANALYSIS");
+  const isAnswerKey = sectionTitle.includes("SCORING KEY") || sectionTitle.includes("ANSWER KEY");
   const report2Header = (blueprint as Blueprint & { report2Header?: {
     boardName?: string; examinationName?: string; examinationYear?: string;
     paperCode?: string; maximumTime?: string; timeAllotted?: string; sections?: string;
@@ -75,6 +76,17 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
         <>
           <div style={{ textAlign: 'center', color: '#000', fontSize: '15pt', fontWeight: 'bold', margin: '8px 0' }}>
             Question Paper Design
+          </div>
+          {/* Horizontal line under main title */}
+          <div style={{ borderTop: '1px solid #000000', margin: '8px 0' }} />
+        </>
+      )}
+
+      {/* Centered Main Title - Answer Key */}
+      {isAnswerKey && (
+        <>
+          <div style={{ textAlign: 'center', color: '#000', fontSize: '15pt', fontWeight: 'bold', margin: '8px 0' }}>
+            Proforma for Scoring Key &amp; Marking Scheme
           </div>
           {/* Horizontal line under main title */}
           <div style={{ borderTop: '1px solid #000000', margin: '8px 0' }} />
@@ -125,7 +137,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({ blueprint, sectionTi
         margin: '10px 0',
         fontFamily: "'Times New Roman', Times, serif"
       }}>
-        {isReport1 ? <>
+        {isReport1 || isAnswerKey ? <>
         <div style={{ display: 'flex', alignItems: 'baseline', whiteSpace: 'nowrap' }}>
           <span style={{ fontWeight: 'bold', width: '100px', flexShrink: 0 }}>Class</span><span style={{ width: '15px', flexShrink: 0 }}>:</span><span>{classVal}</span>
         </div>

@@ -7,7 +7,9 @@ const nlpBridge = require('./nlpBridge');
 const semanticGuard = require('./semanticGuard');
 const subjectVerbChecker = require('./subjectVerbChecker');
 const contextualGrammarEngine = require('./contextualGrammarEngine');
+const contextualReasoner = require('./contextualReasoner');
 const oovProtection = require('./oovProtection');
+const clauseAnalyzer = require('./clauseAnalyzer');
 
 const RULE_VERSION = 'rust-wasm-rules-v2+contextual-v1';
 const HYBRID_MODEL_VERSION = 'hybrid-10layer-v2+mt5-optional';
@@ -21,6 +23,9 @@ function rankAndCalibrateCandidates(candidates) {
       ch.source_engine === 'rust_wasm' ||
       ch.source_engine === 'subject_verb' ||
       ch.source_engine === 'contextual_grammar' ||
+      ch.source_engine === 'contextual_reasoner' ||
+      ch.source_engine === 'clause_analyzer' ||
+      ch.source_engine === 'learned_rule' ||
       ch.source_engine === 'python_sandhi';
     const corroborations = candidates.filter(
       (other) =>
@@ -249,6 +254,26 @@ async function proofreadText(text, options = {}) {
     }
   }
 
+  // Contextual Reasoner & Long-Sentence Clause Analyzer
+  for (const seg of splitSentencesWithOffsets(inputText)) {
+    const reasoned = contextualReasoner.reasonOverSentence(seg.text, seg.offset, {
+      learnedRules: options.learnedRules || [],
+    });
+    for (const ri of reasoned.issues) {
+      const overlaps = ruleChanges.some((rc) => ri.start < rc.end && ri.end > rc.start);
+      if (!overlaps) {
+        ruleChanges.push(ri);
+      }
+    }
+    const longAnalysis = clauseAnalyzer.analyzeLongSentence(seg.text, seg.offset);
+    for (const ci of longAnalysis.issues) {
+      const overlaps = ruleChanges.some((rc) => ci.start < rc.end && ci.end > rc.start);
+      if (!overlaps) {
+        ruleChanges.push(ci);
+      }
+    }
+  }
+
   // 2. Optional dictionary spelling check (only when explicitly enabled to avoid cold DB connect)
   const dictChanges = [];
   if (options.useDictionary === true && typeof dictionary.checkSpellingOfText === 'function') {
@@ -328,10 +353,16 @@ async function proofreadText(text, options = {}) {
     }
   }
 
-  // Layers 8, 9 & 10: Candidate Ranking, Confidence Calibration & Human Review Decision
-  const candidateChanges = rankAndCalibrateCandidates(
-    mergeCandidates([...ruleChanges, ...dictChanges], aiChanges)
+  // Layers 8, 9 & 10: Neuro-Symbolic Arbitration, Ranking & Calibration
+  const arbitrated = contextualReasoner.arbitrateCandidates(
+    inputText,
+    mergeCandidates([...ruleChanges, ...dictChanges], aiChanges),
+    {
+      feedbackWeights: options.feedbackWeights,
+      forceFormal: Boolean(options.checkStyle),
+    }
   );
+  const candidateChanges = rankAndCalibrateCandidates(arbitrated);
 
   // Layer 7: Semantic Guard: evaluate each candidate and abstain on semantic_risk
   const guardedList = candidateChanges.map((ch) =>
@@ -369,6 +400,8 @@ async function proofreadText(text, options = {}) {
       auto_apply: false,
       source_engine: ch.source_engine || 'rust_wasm',
       semantic_risk: Boolean(ch.semantic_risk),
+      error_code: ch.error_code || undefined,
+      reasoning_trace: ch.reasoning_trace || undefined,
     };
     if (ch.blocked_reason) {
       item.blocked_reason = ch.blocked_reason;

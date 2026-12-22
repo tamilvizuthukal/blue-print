@@ -153,6 +153,12 @@ async function main() {
     await runNodeSuite('Phase 15 Hybrid Engine Suite', ['tests/unit/phase15Hybrid.test.ts'])
   );
   suites.push(
+    await runNodeSuite('Clause & Recall Regression Suite', ['tests/unit/clauseAndRecall.test.ts'])
+  );
+  suites.push(
+    await runNodeSuite('Part C Dataset Schema Suite', ['tests/unit/datasetSchemaPartC.test.ts'])
+  );
+  suites.push(
     await runNodeSuite('Tamil Grammar Rules Suite', ['tests/tamilGrammar.test.ts'])
   );
 

@@ -14,15 +14,17 @@ export function getStoredTheme(): ThemeMode {
   }
 }
 
-export function applyTheme(theme: ThemeMode): void {
+export function applyTheme(theme: ThemeMode, persist = true): void {
   if (typeof document === 'undefined') return;
   const isDark = theme === 'dark';
   const themeColor = isDark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
 
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // Ignore storage errors
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   const root = document.documentElement;

@@ -155,8 +155,19 @@ const appSettingsSchema = new mongoose.Schema({
 
 const dictionaryWordSchema = new mongoose.Schema({
   word: { type: String, required: true, unique: true },
-  isCustom: { type: Number, default: 1 }
+  isCustom: { type: Number, default: 1 },
+  status: { type: String, enum: ['approved', 'pending', 'rejected'], default: 'approved' },
+  source: { type: String, enum: ['standard', 'admin', 'user', 'auto_extracted'], default: 'standard' },
+  approvalWeight: { type: Number, default: 1.0, min: 0, max: 1 },
+  occurrences: { type: Number, default: 1 },
+  submittedBy: { type: String, default: 'system' },
+  submittedByRole: { type: String, enum: ['ADMIN', 'USER', 'WEBMASTER', 'SYSTEM'], default: 'ADMIN' },
+  reviewedBy: { type: String, default: null },
+  reviewedAt: { type: Date, default: null },
+  rejectionReason: { type: String, default: '' },
+  morphologicalInfo: { type: mongoose.Schema.Types.Mixed, default: null }
 }, schemaOptions);
+dictionaryWordSchema.index({ status: 1, approvalWeight: -1 });
 
 // System Words: correct_grammar = இலக்கணப் பிழையாக காட்டாதது | alert = ஆரஞ்சு நிறம் காட்டுவது
 const systemWordSchema = new mongoose.Schema({
@@ -179,11 +190,44 @@ const customSandhiRuleSchema = new mongoose.Schema({
     enum: ['double', 'no-double'],
     required: true
   },
-  reason: { type: String, default: '' }
+  reason: { type: String, default: '' },
+  status: { type: String, enum: ['approved', 'pending', 'rejected'], default: 'approved' },
+  source: { type: String, enum: ['admin', 'user', 'auto_extracted'], default: 'admin' },
+  approvalWeight: { type: Number, default: 1.0, min: 0, max: 1 },
+  occurrences: { type: Number, default: 1 },
+  submittedBy: { type: String, default: 'admin' },
+  submittedByRole: { type: String, enum: ['ADMIN', 'USER', 'WEBMASTER', 'SYSTEM'], default: 'ADMIN' },
+  reviewedBy: { type: String, default: null },
+  reviewedAt: { type: Date, default: null }
 }, schemaOptions);
 
 // Compound index to guarantee uniqueness of the preceding + succeeding pair
 customSandhiRuleSchema.index({ precedingWord: 1, succeedingWord: 1 }, { unique: true });
+customSandhiRuleSchema.index({ status: 1, approvalWeight: -1 });
+
+// Learned / User-Submitted / Auto-Extracted Grammar Rules with Approval & Weight
+const learnedGrammarRuleSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  pattern: { type: String, required: true, trim: true },
+  suggestion: { type: String, required: true, trim: true },
+  category: { type: String, default: 'grammar' },
+  errorCode: { type: String, default: null },
+  contextWords: { type: [String], default: [] },
+  explanation: { type: String, default: '' },
+  status: { type: String, enum: ['approved', 'pending', 'rejected'], default: 'pending' },
+  source: { type: String, enum: ['admin', 'user', 'auto_extracted'], default: 'auto_extracted' },
+  approvalWeight: { type: Number, default: 0.5, min: 0, max: 1 },
+  occurrences: { type: Number, default: 1 },
+  acceptedCount: { type: Number, default: 0 },
+  rejectedCount: { type: Number, default: 0 },
+  submittedBy: { type: String, default: 'system' },
+  submittedByRole: { type: String, enum: ['ADMIN', 'USER', 'WEBMASTER', 'SYSTEM'], default: 'SYSTEM' },
+  reviewedBy: { type: String, default: null },
+  reviewedAt: { type: Date, default: null },
+  rejectionReason: { type: String, default: '' }
+}, schemaOptions);
+learnedGrammarRuleSchema.index({ pattern: 1, suggestion: 1 }, { unique: true });
+learnedGrammarRuleSchema.index({ status: 1, approvalWeight: -1 });
 
 const managedExamSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
@@ -210,6 +254,7 @@ module.exports = {
   GrammarSettings: mongoose.models.GrammarSettings || mongoose.model('GrammarSettings', grammarSettingsSchema),
   SystemWord: mongoose.models.SystemWord || mongoose.model('SystemWord', systemWordSchema),
   CustomSandhiRule: mongoose.models.CustomSandhiRule || mongoose.model('CustomSandhiRule', customSandhiRuleSchema),
+  LearnedGrammarRule: mongoose.models.LearnedGrammarRule || mongoose.model('LearnedGrammarRule', learnedGrammarRuleSchema),
   ManagedExam: mongoose.models.ManagedExam || mongoose.model('ManagedExam', managedExamSchema)
 };
 

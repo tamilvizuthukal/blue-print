@@ -748,7 +748,7 @@ const TextbookViewerInner: React.FC<TextbookViewerProps> = ({
   };
 
   return (
-    <div className={`flex flex-col bg-[#F6F5F0] text-slate-900 ${compactMobile ? 'h-full min-h-0' : 'h-[calc(100vh-76px)] rounded-2xl border border-slate-200 shadow-sm overflow-hidden'}`}>
+    <div className={`tv-dark-scope flex flex-col bg-[#F6F5F0] text-slate-900 ${compactMobile ? 'h-full min-h-0' : 'h-[calc(100vh-76px)] rounded-2xl border border-slate-200 shadow-sm overflow-hidden'}`}>
       <style>{`
         .hb-html-block .section-heading { font-family: 'TAU-Urai', serif; font-weight: 700; color: #312e81; border-bottom: 1px solid #e0e7ff; padding-bottom: 6px; margin: 10px 0 8px; font-size: 1.12em; }
         .hb-html-block .unit-banner-title { font-family: 'TAU-Urai', serif; font-weight: 800; color: #312e81; text-align: center; font-size: 1.28em; margin: 10px 0 6px; }

@@ -1268,7 +1268,14 @@ pub fn check_sentence_grammar_internal(
     let mut active_subject: Option<(usize, &str)> = None;
     for (i, prof) in grammar_profiles.iter().enumerate() {
         if let Some(ref s_agr) = prof.subject_agreement {
-            active_subject = Some((i, s_agr.as_str()));
+            let new_is_neuter = matches!(s_agr.as_str(), "3ns" | "3np");
+            let keep_existing_human = matches!(
+                active_subject,
+                Some((_, prev)) if !matches!(prev, "3ns" | "3np") && new_is_neuter
+            );
+            if !keep_existing_human {
+                active_subject = Some((i, s_agr.as_str()));
+            }
         } else if let Some(ref v_agr) = prof.verb_agreement {
             if let Some((subj_idx, s_agr)) = active_subject {
                 let v_is_1st_or_2nd = matches!(v_agr.as_str(), "1s" | "1p" | "2s" | "2p");

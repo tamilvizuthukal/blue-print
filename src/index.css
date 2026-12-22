@@ -975,3 +975,222 @@ html.dark .ubv-dark-scope .tm-quick-summary {
 html.dark .ubv-dark-scope .tm-quick-summary > div + div {
   border-left-color: #1e293b;
 }
+
+/* ─── Scoped Dark Mode for TextbookViewer (.tv-dark-scope) ─── */
+html.dark .tv-dark-scope {
+  background-color: #181b22 !important;
+  color: #e5e7eb !important;
+}
+
+html.dark .tv-dark-scope header,
+html.dark .tv-dark-scope aside {
+  background-color: #1c2029 !important;
+  border-color: #2e3440 !important;
+  color: #e5e7eb !important;
+}
+
+html.dark .tv-dark-scope .bg-white,
+html.dark .tv-dark-scope .bg-white\/80,
+html.dark .tv-dark-scope .bg-white\/95,
+html.dark .tv-dark-scope .bg-\[\#FFFDF9\] {
+  background-color: #1f242d !important;
+  border-color: #2e3440 !important;
+}
+
+html.dark .tv-dark-scope article [class*="bg-gradient-to-"] {
+  background-image: none !important;
+}
+
+html.dark .tv-dark-scope article > div:first-child > div:first-child {
+  background-image: linear-gradient(to right, #3730a3, #4338ca, #5b21b6) !important;
+}
+
+html.dark .tv-dark-scope .bg-slate-50,
+html.dark .tv-dark-scope .bg-slate-50\/50,
+html.dark .tv-dark-scope .bg-slate-50\/80,
+html.dark .tv-dark-scope .bg-slate-100,
+html.dark .tv-dark-scope .bg-slate-100\/90,
+html.dark .tv-dark-scope .bg-slate-200,
+html.dark .tv-dark-scope .bg-gray-50,
+html.dark .tv-dark-scope .bg-gray-100 {
+  background-color: #282e39 !important;
+  border-color: #3a4252 !important;
+}
+
+html.dark .tv-dark-scope input {
+  background-color: transparent !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark .tv-dark-scope select {
+  background-color: #282e39 !important;
+  border-color: #3a4252 !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark .tv-dark-scope input::placeholder {
+  color: #9ca3af !important;
+}
+
+html.dark .tv-dark-scope .bg-emerald-50,
+html.dark .tv-dark-scope .bg-emerald-50\/40,
+html.dark .tv-dark-scope .bg-emerald-50\/70,
+html.dark .tv-dark-scope .from-emerald-50,
+html.dark .tv-dark-scope .bg-teal-50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(52, 211, 153, 0.3) !important;
+}
+
+html.dark .tv-dark-scope .bg-rose-50,
+html.dark .tv-dark-scope .bg-rose-50\/35,
+html.dark .tv-dark-scope .bg-rose-50\/60,
+html.dark .tv-dark-scope .bg-pink-50 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(251, 113, 133, 0.35) !important;
+}
+
+html.dark .tv-dark-scope .bg-amber-50,
+html.dark .tv-dark-scope .bg-amber-50\/80,
+html.dark .tv-dark-scope .bg-amber-100\/80,
+html.dark .tv-dark-scope .from-amber-50,
+html.dark .tv-dark-scope .bg-yellow-50,
+html.dark .tv-dark-scope .bg-orange-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
+}
+
+html.dark .tv-dark-scope .bg-indigo-50,
+html.dark .tv-dark-scope .bg-indigo-50\/60,
+html.dark .tv-dark-scope .bg-indigo-50\/70,
+html.dark .tv-dark-scope .bg-indigo-50\/80,
+html.dark .tv-dark-scope .bg-indigo-100\/80,
+html.dark .tv-dark-scope .from-indigo-50\/90,
+html.dark .tv-dark-scope .bg-blue-50,
+html.dark .tv-dark-scope .bg-sky-50,
+html.dark .tv-dark-scope .from-sky-50\/90,
+html.dark .tv-dark-scope .bg-purple-50,
+html.dark .tv-dark-scope .bg-violet-50 {
+  background-color: rgba(99, 102, 241, 0.18) !important;
+  border-color: rgba(129, 140, 248, 0.32) !important;
+}
+
+html.dark .tv-dark-scope .text-amber-950,
+html.dark .tv-dark-scope .text-emerald-950,
+html.dark .tv-dark-scope .text-indigo-950,
+html.dark .tv-dark-scope .text-violet-950,
+html.dark .tv-dark-scope .text-sky-950,
+html.dark .tv-dark-scope .text-rose-950,
+html.dark .tv-dark-scope .text-slate-950 {
+  color: #f3f4f6 !important;
+}
+
+html.dark .tv-dark-scope .text-emerald-900 {
+  color: #e2f5ee !important;
+}
+
+html.dark .tv-dark-scope .text-emerald-800,
+html.dark .tv-dark-scope .text-emerald-700,
+html.dark .tv-dark-scope .text-emerald-600 {
+  color: #6ee7b7 !important;
+}
+
+html.dark .tv-dark-scope .text-rose-800,
+html.dark .tv-dark-scope .text-rose-700,
+html.dark .tv-dark-scope .text-rose-600 {
+  color: #fda4af !important;
+}
+
+html.dark .tv-dark-scope .text-amber-900,
+html.dark .tv-dark-scope .text-amber-800,
+html.dark .tv-dark-scope .text-amber-700,
+html.dark .tv-dark-scope .text-amber-600 {
+  color: #fcd34d !important;
+}
+
+html.dark .tv-dark-scope .text-sky-900,
+html.dark .tv-dark-scope .text-sky-800,
+html.dark .tv-dark-scope .text-sky-600 {
+  color: #7dd3fc !important;
+}
+
+html.dark .tv-dark-scope .bg-sky-100 {
+  background-color: rgba(14, 165, 233, 0.22) !important;
+}
+
+html.dark .tv-dark-scope .text-indigo-900,
+html.dark .tv-dark-scope .text-indigo-800,
+html.dark .tv-dark-scope .text-indigo-700,
+html.dark .tv-dark-scope .text-indigo-600,
+html.dark .tv-dark-scope .text-blue-700 {
+  color: #a5b4fc !important;
+}
+
+html.dark .tv-dark-scope .divide-slate-100 > :not(:first-child) {
+  border-color: #2e3440 !important;
+}
+
+html.dark .tv-dark-scope .border-slate-200,
+html.dark .tv-dark-scope .border-slate-200\/80,
+html.dark .tv-dark-scope .border-slate-200\/90,
+html.dark .tv-dark-scope .border-slate-300,
+html.dark .tv-dark-scope .border-indigo-100,
+html.dark .tv-dark-scope .border-indigo-200 {
+  border-color: #2e3440 !important;
+}
+
+html.dark .tv-dark-scope .text-sky-900 {
+  color: #7dd3fc !important;
+}
+
+html.dark .tv-dark-scope .hb-html-block .section-heading,
+html.dark .tv-dark-scope .hb-html-block .unit-banner-title,
+html.dark .tv-dark-scope .hb-html-block .centered-subcaption {
+  color: #a5b4fc !important;
+  border-color: #2e3440 !important;
+}
+
+html.dark .tv-dark-scope .text-slate-900,
+html.dark .tv-dark-scope .text-slate-800,
+html.dark .tv-dark-scope .text-gray-900,
+html.dark .tv-dark-scope .text-gray-800 {
+  color: #f3f4f6 !important;
+}
+
+html.dark .tv-dark-scope .text-slate-700,
+html.dark .tv-dark-scope .text-slate-600,
+html.dark .tv-dark-scope .text-gray-700,
+html.dark .tv-dark-scope .text-gray-600 {
+  color: #d1d5db !important;
+}
+
+html.dark .tv-dark-scope .text-slate-500,
+html.dark .tv-dark-scope .text-slate-400 {
+  color: #9ca3af !important;
+}
+
+html.dark .tv-dark-scope .text-emerald-800,
+html.dark .tv-dark-scope .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+html.dark .tv-dark-scope .text-rose-800,
+html.dark .tv-dark-scope .text-rose-700 {
+  color: #fda4af !important;
+}
+
+html.dark .tv-dark-scope .text-amber-800,
+html.dark .tv-dark-scope .text-amber-700 {
+  color: #fcd34d !important;
+}
+
+html.dark .tv-dark-scope .text-indigo-800,
+html.dark .tv-dark-scope .text-indigo-700,
+html.dark .tv-dark-scope .text-blue-700 {
+  color: #a5b4fc !important;
+}
+
+html.dark .tv-dark-scope .border-slate-200,
+html.dark .tv-dark-scope .border-slate-200\/90,
+html.dark .tv-dark-scope .border-slate-300 {
+  border-color: #2e3440 !important;
+}

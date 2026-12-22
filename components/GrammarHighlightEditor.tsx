@@ -305,6 +305,14 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   const isComposingRef = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
+  const lastEmittedValueRef = useRef<string | null>(null);
+  const spanDetailsMapRef = useRef<WeakMap<HTMLSpanElement, {
+    detailedReasons?: GrammarExplanation[];
+    posInfo?: WordPosInfo;
+    sandhiDecision?: 'migum' | 'migathu' | 'none';
+    ruleId?: string;
+    mergeWithNext?: boolean;
+  }>>(new WeakMap());
 
   // Caret save/restore utilities
   const getCaretCharacterOffsetWithin = (element: HTMLElement): number => {
@@ -497,6 +505,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   const stripHighlights = (element: HTMLElement) => {
     const highlights = element.querySelectorAll('.tamil-grammar-highlight, .tamil-spelling-highlight, .tamil-usage-highlight, .tamil-alert-highlight');
+    if (highlights.length === 0) return;
     highlights.forEach(span => {
       const textNode = document.createTextNode(span.textContent || '');
       span.replaceWith(textNode);
@@ -574,19 +583,28 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         walk(editorRef.current.childNodes[i]);
       }
 
-      // Memory Management: If text is extremely large, only run grammar check on a safe chunk size
+      // Memory Management: If text is extremely large, only run live inline highlight on a safe chunk size
       let checkedText = plainText;
-      if (plainText.length > 25000) {
-        checkedText = plainText.substring(0, 25000);
+      if (plainText.length > 15000) {
+        checkedText = plainText.substring(0, 15000);
       }
 
       // 3. Run spelling and grammar checks on the extracted plainText
       const grammarResults = runTamilGrammarCheck(checkedText, { ...grammarRulesConfig, customSandhiRules });
 
+      // Precompute normalized misspelled set for O(1) lookup per token
+      const misspelledSet = new Set<string>();
+      for (let i = 0; i < currentMisspelled.length; i++) {
+        if (currentMisspelled[i]) {
+          misspelledSet.add(currentMisspelled[i].normalize('NFC'));
+        }
+      }
+
       // 4. Tokenize plainText to map checks to exact character coordinates
       const tokens = checkedText.split(/([ \t\u00a0]+|\n|\r)/);
       let offset = 0;
       let wordIdx = 0;
+      const MAX_HIGHLIGHT_RANGES = 350;
 
       interface HighlightedRange {
         start: number;
@@ -604,7 +622,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       }
       const ranges: HighlightedRange[] = [];
 
-      tokens.forEach(token => {
+      for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
+        const token = tokens[tIdx];
         const tokenLen = token.length;
         if (token === '\n' || token === '\r' || /^[ \t\u00a0]+$/.test(token)) {
           // Skip whitespace/newlines
@@ -612,12 +631,10 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           const res = grammarResults[wordIdx];
           wordIdx++;
 
-          if (res) {
+          if (res && ranges.length < MAX_HIGHLIGHT_RANGES) {
             const normCleaned = (res.cleaned || '').normalize('NFC');
             const isRecentlyAdded = recentlyAddedWordsRef.current.has(normCleaned);
-            const isWordMisspelled = !isRecentlyAdded && currentMisspelled.some(
-              m => (m || '').normalize('NFC') === normCleaned
-            );
+            const isWordMisspelled = !isRecentlyAdded && misspelledSet.has(normCleaned);
 
             // correct_grammar bypass: இந்த வார்த்தைகளை இலக்கணப் பிழையாக காட்டக்கூடாது
             const isCorrectGrammarWord = correctGrammarWords.has(res.original) || correctGrammarWords.has(res.cleaned);
@@ -663,22 +680,32 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           }
         }
         offset += tokenLen;
-      });
+      }
 
-      // 5. Wrap parts of the mapped text nodes with custom spans (processing right-to-left)
-      mappings.forEach(mapping => {
+      // 5. Wrap parts of the mapped text nodes with custom spans (O(N + M) two-pointer sweep)
+      let rangePtr = 0;
+      const totalRanges = ranges.length;
+      for (let mIdx = 0; mIdx < mappings.length && rangePtr < totalRanges; mIdx++) {
+        const mapping = mappings[mIdx];
         const nodeStart = mapping.start;
         const nodeEnd = mapping.end;
 
-        const nodeRanges = ranges.filter(r => r.start >= nodeStart && r.end <= nodeEnd);
-        if (nodeRanges.length === 0) return;
+        while (rangePtr < totalRanges && ranges[rangePtr].end <= nodeStart) {
+          rangePtr++;
+        }
 
-        // Sort descending by start offset to prevent shift corruption during splitting
-        nodeRanges.sort((a, b) => b.start - a.start);
+        const nodeRanges: HighlightedRange[] = [];
+        while (rangePtr < totalRanges && ranges[rangePtr].start >= nodeStart && ranges[rangePtr].end <= nodeEnd) {
+          nodeRanges.push(ranges[rangePtr]);
+          rangePtr++;
+        }
+        if (nodeRanges.length === 0) continue;
 
+        // Process right-to-left within the node to prevent shift corruption during splitting
         const T = mapping.node;
 
-        nodeRanges.forEach(r => {
+        for (let rIdx = nodeRanges.length - 1; rIdx >= 0; rIdx--) {
+          const r = nodeRanges[rIdx];
           const relStart = r.start - nodeStart;
           const relEnd = r.end - nodeStart;
 
@@ -706,15 +733,13 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
               span.setAttribute('data-reasons', encodeURIComponent(r.reasons.join('|')));
             }
             if (r.detailedReasons || r.posInfo || r.sandhiDecision || r.ruleId || r.mergeWithNext) {
-              try {
-                span.setAttribute('data-details', encodeURIComponent(JSON.stringify({
-                  detailedReasons: r.detailedReasons,
-                  posInfo: r.posInfo,
-                  sandhiDecision: r.sandhiDecision,
-                  ruleId: r.ruleId,
-                  mergeWithNext: r.mergeWithNext
-                })));
-              } catch (_) {}
+              spanDetailsMapRef.current.set(span, {
+                detailedReasons: r.detailedReasons,
+                posInfo: r.posInfo,
+                sandhiDecision: r.sandhiDecision,
+                ruleId: r.ruleId,
+                mergeWithNext: r.mergeWithNext
+              });
             }
 
             middleNode.replaceWith(span);
@@ -722,8 +747,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           } catch (err) {
             console.warn('Failed to split text node for highlighting:', err);
           }
-        });
-      });
+        }
+      }
 
       // 6. Restore caret positioning perfectly
       if (isFocused) {
@@ -731,10 +756,10 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       }
     };
 
-    if (immediate) {
+    if (immediate && !isLargeText) {
       run();
     } else {
-      highlightTimeout.current = setTimeout(run, debounceDelay);
+      highlightTimeout.current = setTimeout(run, immediate ? 16 : debounceDelay);
     }
   };
 
@@ -799,6 +824,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   // Update editor when value changes externally (and not focused)
   useEffect(() => {
     if (editorRef.current && document.activeElement !== editorRef.current && !isComposingRef.current) {
+      if (value === lastEmittedValueRef.current) {
+        return;
+      }
       const cleanInput = stripLeadingNbspHtml(DOMPurify.sanitize(stripLeadingNbspHtml(value || ''), {
         ADD_TAGS: ['span', 'br', 'b', 'i', 'u', 'table', 'tbody', 'tr', 'td', 'th', 'p', 'ul', 'ol', 'li', 'img'],
         ADD_ATTR: ['class', 'style', 'data-word', 'data-index', 'data-type', 'data-suggestion', 'data-reasons', 'data-details', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'data-align', 'data-wrap']
@@ -1002,9 +1030,17 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     const rawText = getRawTextFromElement(editorRef.current);
 
     // Strip highlight spans before persisting HTML to parent state so stale red spans are never saved
-    const tempClone = editorRef.current.cloneNode(true) as HTMLElement;
-    stripHighlights(tempClone);
-    const rawHTML = tempClone.innerHTML;
+    const hasHighlights = Boolean(
+      editorRef.current.querySelector('.tamil-grammar-highlight, .tamil-spelling-highlight, .tamil-usage-highlight, .tamil-alert-highlight')
+    );
+    let rawHTML: string;
+    if (hasHighlights) {
+      const tempClone = editorRef.current.cloneNode(true) as HTMLElement;
+      stripHighlights(tempClone);
+      rawHTML = tempClone.innerHTML;
+    } else {
+      rawHTML = editorRef.current.innerHTML;
+    }
     
     // Run spelling check on input (debounced)
     triggerSpellingCheck(rawText);
@@ -1019,8 +1055,11 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     }));
     
     if (returnPlainText) {
-      onChange(stripLeadingNbspText(rawText));
+      const plainOut = stripLeadingNbspText(rawText);
+      lastEmittedValueRef.current = plainOut;
+      onChange(plainOut);
     } else {
+      lastEmittedValueRef.current = cleanHTML;
       onChange(cleanHTML);
     }
   };
@@ -1070,16 +1109,25 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       let sandhiDecision: 'migum' | 'migathu' | 'none' | undefined;
       let ruleId: string | undefined;
       let mergeWithNext: boolean | undefined;
-      const detailsRaw = target.getAttribute('data-details') || '';
-      if (detailsRaw) {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(detailsRaw));
-          detailedReasons = parsed.detailedReasons;
-          posInfo = parsed.posInfo;
-          sandhiDecision = parsed.sandhiDecision;
-          ruleId = parsed.ruleId;
-          mergeWithNext = parsed.mergeWithNext;
-        } catch (_) {}
+      const cachedDetails = spanDetailsMapRef.current.get(target as HTMLSpanElement);
+      if (cachedDetails) {
+        detailedReasons = cachedDetails.detailedReasons;
+        posInfo = cachedDetails.posInfo;
+        sandhiDecision = cachedDetails.sandhiDecision;
+        ruleId = cachedDetails.ruleId;
+        mergeWithNext = cachedDetails.mergeWithNext;
+      } else {
+        const detailsRaw = target.getAttribute('data-details') || '';
+        if (detailsRaw) {
+          try {
+            const parsed = JSON.parse(decodeURIComponent(detailsRaw));
+            detailedReasons = parsed.detailedReasons;
+            posInfo = parsed.posInfo;
+            sandhiDecision = parsed.sandhiDecision;
+            ruleId = parsed.ruleId;
+            mergeWithNext = parsed.mergeWithNext;
+          } catch (_) {}
+        }
       }
 
       setShowExplanation(false);

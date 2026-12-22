@@ -1176,6 +1176,68 @@ async function proxyCorpusRequest(pathAndQuery, init = {}) {
   }
 }
 
+let nlpServiceProc = null;
+
+app.post(['/corpus/start-service', '/api/corpus/start-service'], auth, adminAuth, async (req, res) => {
+  try {
+    const { checkHealth } = require('./nlpBridge');
+    const initialHealth = await checkHealth({ timeoutMs: 1200 });
+    if (initialHealth && initialHealth.ok) {
+      return res.json({ success: true, alreadyRunning: true, message: 'Python NLP சேவை ஏற்கனவே இயங்குகிறது.' });
+    }
+
+    if (!nlpServiceProc || nlpServiceProc.killed || nlpServiceProc.exitCode !== null) {
+      const { spawn } = require('child_process');
+      const path = require('path');
+      const pythonBin = process.env.PYTHON_BIN || 'python';
+      const projectRoot = path.resolve(__dirname, '..');
+      let stderrLog = '';
+
+      nlpServiceProc = spawn(
+        pythonBin,
+        ['-m', 'uvicorn', 'nlp_service.app:app', '--host', '127.0.0.1', '--port', '8001'],
+        {
+          cwd: projectRoot,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+          windowsHide: true,
+        }
+      );
+
+      nlpServiceProc.stderr?.on('data', (chunk) => {
+        if (stderrLog.length < 2000) stderrLog += chunk.toString();
+      });
+      nlpServiceProc.on('exit', () => {
+        nlpServiceProc = null;
+      });
+      nlpServiceProc._stderrLog = () => stderrLog;
+    }
+
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 500));
+      const health = await checkHealth({ timeoutMs: 1000 });
+      if (health && health.ok) {
+        return res.json({ success: true, started: true, message: 'Python NLP சேவை வெற்றிகரமாகத் தொடங்கப்பட்டது.' });
+      }
+      if (!nlpServiceProc) {
+        break;
+      }
+    }
+
+    const errDetail = typeof nlpServiceProc?._stderrLog === 'function' ? nlpServiceProc._stderrLog().trim() : '';
+    return res.status(500).json({
+      success: false,
+      error: errDetail || 'Python NLP சேவையைத் தொடங்க முடியவில்லை. uvicorn நிறுவப்பட்டுள்ளதா எனச் சரிபார்க்கவும்.',
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Python NLP சேவையைத் தொடங்க முடியவில்லை.',
+    });
+  }
+});
+
 app.get(['/corpus/stats', '/api/corpus/stats'], auth, adminAuth, async (req, res) => {
   try {
     const out = await proxyCorpusRequest('/corpus/stats', { method: 'GET' });
@@ -1623,10 +1685,11 @@ const seedGrammarRules = async () => {
       },
 
       // 2. ஒருமை / பன்மை (singular_plural)
-      { id: 'rule_9', category: 'singular_plural', ruleCode: 'singular_to_plural', ruleName: 'ஒருமை → பன்மை சரிபார்ப்பு', description: 'ஒருமை மற்றும் பன்மை எழுத்துக்கள் மற்றும் சொற்களின் சரிபார்ப்பு. எ.கா: மாணவர் → மாணவர்கள்.', isEnabled: true, priority: 18 },
-      { id: 'rule_10', category: 'singular_plural', ruleCode: 'plural_to_singular', ruleName: 'பன்மை → ஒருமை பொருத்தம்', description: 'பன்மை மற்றும் ஒருமை பொருத்தம் சரிபார்த்தல். எ.கா: பறவைகள் பறந்தன.', isEnabled: true, priority: 19 },
-      { id: 'rule_11', category: 'singular_plural', ruleCode: 'verb_agreement', ruleName: 'வினைச்சொல் பொருத்தம்', description: 'ஒருமை/பன்மைக்கேற்ப வினைச்சொல் முடிவின் பொருத்தம் சரிபார்த்தல். எ.கா: அவர்கள் வந்தார்கள் (வந்தான் அல்ல).', isEnabled: true, priority: 20 },
-      { id: 'rule_12', category: 'singular_plural', ruleCode: 'subject_predicate', ruleName: 'எழுவாய் - பயனிலை பொருத்தம்', description: 'எழுவாய்க்கும் பயனிலைக்கும் இடையே உள்ள எண் பொருத்தம் சரிபார்த்தல். எ.கா: அவன் படித்தான்.', isEnabled: true, priority: 21 },
+      { id: 'rule_gr_agree_01', category: 'singular_plural', ruleCode: 'GR_AGREE_01', ruleName: 'அஃறிணை எழுவாய்-பயனிலை இயைபு (GR_AGREE_01)', description: 'நிகழ்கால அஃறிணை ஒருமை (-கிறது / -கின்றது) மற்றும் பன்மை (-கின்றன) வினைமுற்று இயைபு. எ.கா: காடு விழித்துக்கொள்கிறது; பறவைகள் சலசலக்கின்றன.', isEnabled: true, priority: 17 },
+      { id: 'rule_9', category: 'singular_plural', ruleCode: 'singular_to_plural', ruleName: 'ஒருமை → பன்மை சரிபார்ப்பு', description: 'ஒருமை எழுவாய்க்கு (-கிறது/-கின்றது) மற்றும் பன்மை எழுவாய்க்கு (-கின்றன) ஏற்ற வினைமுற்று/சொல் சரிபார்ப்பு. எ.கா: காடு விழித்துக்கொள்கிறது; மாணவர் → மாணவர்கள்.', isEnabled: true, priority: 18 },
+      { id: 'rule_10', category: 'singular_plural', ruleCode: 'plural_to_singular', ruleName: 'பன்மை → ஒருமை பொருத்தம்', description: 'எழுவாயின் இறுதியில் "கள்" விகுதி இருந்தால் வினைமுற்று -கின்றன / -ந்தன என முடிதல். எ.கா: பறவைகள் சலசலக்கின்றன; பறவைகள் பறந்தன.', isEnabled: true, priority: 19 },
+      { id: 'rule_11', category: 'singular_plural', ruleCode: 'verb_agreement', ruleName: 'வினைச்சொல் பொருத்தம்', description: 'ஒருமை/பன்மைக்கேற்ப வினைச்சொல் முடிவின் பொருத்தம் சரிபார்த்தல். எ.கா: பறவைகள் சலசலக்கின்றன; அவர்கள் வந்தார்கள்.', isEnabled: true, priority: 20 },
+      { id: 'rule_12', category: 'singular_plural', ruleCode: 'subject_predicate', ruleName: 'எழுவாய் - பயனிலை பொருத்தம்', description: 'எழுவாய்க்கும் பயனிலைக்கும் இடையே உள்ள எண் பொருத்தம் சரிபார்த்தல். எ.கா: காடு விழித்துக்கொள்கிறது; அவன் படித்தான்.', isEnabled: true, priority: 21 },
 
       // 3. திணை (class)
       { id: 'rule_13', category: 'class', ruleCode: 'uyarthinai', ruleName: 'உயர்திணை', description: 'உயர்திணை (மனிதர்கள், தேவர்கள்) எழுவாய் மற்றும் வினைமுற்று பொருத்தம். எ.கா: ஆசிரியர் பாடம் நடத்தினார்.', isEnabled: true, priority: 22 },

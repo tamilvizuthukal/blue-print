@@ -916,6 +916,68 @@ const UserProfile: React.FC<UserProfileProps> = ({ user, onBack, onUpdate, hideH
                     border-radius: 0.75rem;
                     transition: all 0.2s;
                 }
+                /* Dark Mode Overrides for UserProfile */
+                html.dark .profile-container {
+                    background-color: #181b22;
+                    color: #e5e7eb;
+                }
+                html.dark .profile-back-btn {
+                    color: #9ca3af;
+                }
+                html.dark .profile-back-btn:hover {
+                    color: #93c5fd;
+                }
+                html.dark .profile-title {
+                    background: linear-gradient(135deg, #f3f4f6 0%, #93c5fd 100%);
+                    -webkit-background-clip: text;
+                    -webkit-text-fill-color: transparent;
+                }
+                html.dark .profile-subtitle {
+                    color: #9ca3af;
+                }
+                html.dark .profile-section {
+                    background: #1f242d;
+                    border-color: #2e3440;
+                    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+                }
+                html.dark .section-header {
+                    border-bottom-color: #2e3440;
+                }
+                html.dark .section-icon {
+                    color: #818cf8;
+                }
+                html.dark .section-header h2 {
+                    color: #f3f4f6;
+                }
+                html.dark .form-group label {
+                    color: #cbd5e1;
+                }
+                html.dark .form-group input,
+                html.dark .form-group select {
+                    background: #282e39;
+                    border-color: #3a4252;
+                    color: #f3f4f6;
+                }
+                html.dark .form-group input:focus,
+                html.dark .form-group select:focus {
+                    border-color: #60a5fa;
+                    background: #222733;
+                }
+                html.dark .form-group input::placeholder {
+                    color: #9ca3af;
+                }
+                html.dark .input-with-icon svg {
+                    color: #9ca3af;
+                }
+                html.dark .profile-actions {
+                    background: #1f242d;
+                    border-color: #2e3440;
+                }
+                html.dark .profile-actions button:first-child {
+                    background: #282e39;
+                    border-color: #3a4252;
+                    color: #e5e7eb;
+                }
             `}</style>
         </div>
     );

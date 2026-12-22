@@ -85,6 +85,7 @@ const RULE_CONFIG_MAP: Record<string, RuleConfigMeta> = {
   literary_author_skip: { dbCategory: 'general', dbRuleCode: 'literary_author_skip' },
   verb_agreement: { dbCategory: 'finite_verb', dbRuleCode: 'verb_agreement' },
   subject_predicate: { dbCategory: 'singular_plural', dbRuleCode: 'subject_predicate' },
+  GR_AGREE_01: { dbCategory: 'singular_plural', dbRuleCode: 'GR_AGREE_01' },
 };
 
 function isRuleEnabled(ruleCode: string, config?: any): boolean {
@@ -525,22 +526,22 @@ function evaluateSandhiPair(
     };
   }
 
-  // 3a-2. நூல் / பொருள் பெயரை அடுத்து 'போன்றவை', 'போன்றவற்றை', 'போன்ற', 'முதலியவை' வரும்போது
+  // 3a-2. நூல் / பொருள் பெயரை அடுத்து 'போன்றவை', 'போல', 'போலிருக்கும்', 'போல்', 'முதலியவை' போன்ற உவம உருபுகள் வரும்போது வல்லினம் மிகாது
   if (
     NEXT_IDAICHOL_MIGAATHU_WORDS.has(nextBase) ||
     /^(?:போன்ற|முதலிய|ஆகிய)(?:வை|ன|வற்றை|வற்றின்|வற்றிற்கு|வற்றுக்கு|வற்றால்|வற்றில்|வர்கள்|வர்களை)?$/.test(nextBase) ||
-    nextBase === 'போல'
+    /^(?:போல|போல்|போலி(?:ருக்கும்|ருந்த|ருந்தது|ருந்தன|ருக்கின்ற)|போலு(?:ள்ள|ம்)|போலா(?:ன|க))(?:வே|வும்)?$/.test(nextBase)
   ) {
     return {
       decision: 'migathu',
       explanation: makeExplanation(
         'next_idaichol_migaathu',
-        `'${nextBase}' இடைச்சொல் தொடர் (வல்லினம் மிகா இடம்)`,
+        `'${nextBase}' உவம உருபு / இடைச்சொல் தொடர் (வல்லினம் மிகா இடம்)`,
         'மிகா',
-        `'${prevBase}' என்ற பெயர்ச்சொல்லைத் தொடர்ந்து '${nextBase}' என்ற இடைச்சொல்/ஒப்புமைச் சொல் வரும்போது வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
+        `'${prevBase}' என்ற பெயர்ச்சொல்லைத் தொடர்ந்து '${nextBase}' என்ற உவம உருபு/இடைச்சொல் வரும்போது வல்லின ஒற்று (${sandhiConsonant}்) மிகாது.`,
         curr,
         next,
-        'பாவை விளக்கு போன்றவை, திருக்குறள் போன்ற'
+        'மலை போலிருக்கும், பாவை விளக்கு போன்றவை, திருக்குறள் போன்ற'
       ),
     };
   }
@@ -1390,6 +1391,8 @@ function inferSubjectGnp(m: MorphAnalysis): GenderNumberPerson | null {
 
 function inferVerbGnp(word: string): GenderNumberPerson | null {
   if (!word) return null;
+  // எதிர்மறை வினைமுற்று (எ.கா: தெரிவதில்லை, வருவதில்லை) ஒருமை-பன்மைக்குப் பொதுவானது
+  if (word.endsWith('இல்லை') || word.endsWith('தில்லை') || word.endsWith('வதில்லை')) return null;
   if (word.endsWith('றேன்') || word.endsWith('தேன்') || word.endsWith('னேன்') || word.endsWith('பேன்') || word.endsWith('வேன்') || word.endsWith('ேன்')) return '1st_sg';
   if (word.endsWith('றோம்') || word.endsWith('தோம்') || word.endsWith('னோம்') || word.endsWith('போம்') || word.endsWith('ோம்')) return '1st_pl';
   if (word.endsWith('றீர்கள்') || word.endsWith('தீர்கள்') || word.endsWith('னீர்கள்') || word.endsWith('பீர்கள்') || word.endsWith('வீர்கள்') || word.endsWith('ீர்கள்')) return '2nd_pl';
@@ -1409,38 +1412,42 @@ function inferVerbGnp(word: string): GenderNumberPerson | null {
 
 function correctVerbEnding(verb: string, targetType: GenderNumberPerson): string {
   const suffixes = [
-    { suffix: 'கிறார்கள்', len: 9 },
-    { suffix: 'கின்றன', len: 6 },
-    { suffix: 'க்கிறது', len: 7 },
-    { suffix: 'கிறது', len: 5 },
-    { suffix: 'ார்கள்', len: 6 },
-    { suffix: 'ீர்கள்', len: 6 },
-    { suffix: 'ந்தது', len: 5 },
-    { suffix: 'ந்தன', len: 4 },
-    { suffix: 'யது', len: 3 },
-    { suffix: 'ான்', len: 3 },
-    { suffix: 'ாள்', len: 3 },
-    { suffix: 'ார்', len: 3 },
-    { suffix: 'து', len: 2 },
-    { suffix: 'ேன்', len: 3 },
-    { suffix: 'ோம்', len: 3 },
-    { suffix: 'ாய்', len: 3 },
+    'க்கிறார்கள்',
+    'கிறார்கள்',
+    'க்கின்றன',
+    'கின்றன',
+    'க்கின்றது',
+    'கின்றது',
+    'க்கிறது',
+    'கிறது',
+    'ார்கள்',
+    'ீர்கள்',
+    'ந்தது',
+    'ந்தன',
+    'யது',
+    'ான்',
+    'ாள்',
+    'ார்',
+    'து',
+    'ேன்',
+    'ோம்',
+    'ாய்',
   ];
 
-  const matched = suffixes.find(s => verb.endsWith(s.suffix));
-  if (!matched) return verb;
+  const suffix = suffixes.find(s => verb.endsWith(s));
+  if (!suffix) return verb;
 
-  const base = verb.slice(0, -matched.len);
-  const suffix = matched.suffix;
+  const base = verb.slice(0, -suffix.length);
 
-  if (suffix.startsWith('கி')) {
+  if (suffix.startsWith('கி') || suffix.startsWith('க்கி')) {
     const k = suffix.includes('க்க') ? 'க்க' : 'க';
+    const sgEnding = suffix.includes('ன்ற') ? `${k}ின்றது` : `${k}ிறது`;
     const map: Record<GenderNumberPerson, string> = {
       male: `${k}ிறான்`,
       female: `${k}ிறாள்`,
       honorific_sg: `${k}ிறார்`,
       honorific_pl: `${k}ிறார்கள்`,
-      neuter_sg: `${k}ிறது`,
+      neuter_sg: sgEnding,
       neuter_pl: `${k}ின்றன`,
       '1st_sg': `${k}ிறேன்`,
       '1st_pl': `${k}ிறோம்`,
@@ -1888,6 +1895,46 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
       return item;
     }
 
+    // 0.7. 'ஒவ்வொரு' (each/every) + பன்மைப் பெயர்ச்சொல் பிழை (எ.கா: ஒவ்வொரு விலங்குகளுக்கும் -> ஒவ்வொரு விலங்குக்கும்)
+    if (
+      !isBoundary[i] &&
+      curr.baseWord === 'ஒவ்வொரு' &&
+      next &&
+      next.baseWord &&
+      isRuleEnabled('GR_AGREE_01', config)
+    ) {
+      const nw = next.baseWord;
+      let singularNoun = '';
+      if (nw.endsWith('களுக்கும்')) {
+        singularNoun = nw.slice(0, -'களுக்கும்'.length) + 'க்கும்';
+      } else if (nw.endsWith('களுக்காகவே')) {
+        singularNoun = nw.slice(0, -'களுக்காகவே'.length) + 'க்காகவே';
+      } else if (nw.endsWith('களுக்காக')) {
+        singularNoun = nw.slice(0, -'களுக்காக'.length) + 'க்காக';
+      } else if (nw.endsWith('கள்')) {
+        singularNoun = nw.slice(0, -'கள்'.length);
+      }
+      if (singularNoun && singularNoun !== nw && !nw.endsWith('ர்கள்') && !nw.endsWith('மார்கள்')) {
+        const exp: GrammarExplanation = {
+          ruleId: 'GR_AGREE_01',
+          ruleTitle: 'ஒவ்வொரு — ஒருமைப் பெயர்ச்சொல் விதி',
+          category: 'தொடர்',
+          explanation: `'ஒவ்வொரு' என்பது தனித்தனி ஒன்றைக் குறிக்கும் ஒருமைச் சொல்; எனவே '${nw}' என்பது '${singularNoun}' என ஒருமையில் வர வேண்டும்.`,
+          example: `ஒவ்வொரு ${singularNoun}`,
+          word1Pos: curr.posLabelTamil,
+          word2Pos: next.posLabelTamil,
+          confidence: 'certain',
+        };
+        item.status = 'grammar-error';
+        item.suggestion = `${curr.baseWord} ${singularNoun}`;
+        item.mergeWithNext = true;
+        item.ruleId = 'GR_AGREE_01';
+        item.detailedReasons!.push(exp);
+        item.reasons.push(exp.explanation);
+        return item;
+      }
+    }
+
     const skipLiterarySandhi =
       isGrammarRuleActive('literary_author_skip', 'none', config) &&
       isLiteraryTitleOrAuthor(rawWords, i, morphList);
@@ -2006,11 +2053,15 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
     return item;
   });
 
-  // 3. Subject-Verb Agreement (திணை, பால், எண், இட இயைபு) per clause/sentence
+  // 3. Subject-Verb Agreement (திணை, பால், எண், இட இயைபு) per sentence (do not split on commas)
   if (isGrammarRuleActive('verb_agreement', 'none', config)) {
     let clauseStart = 0;
     for (let i = 0; i < rawWords.length; i++) {
-      const atEnd = i === rawWords.length - 1 || isBoundary[i];
+      const atEnd =
+        i === rawWords.length - 1 ||
+        wordNewlines[i] ||
+        /[.?!;]$/.test(rawWords[i]) ||
+        /^[.?!;]/.test(rawWords[i + 1]);
       if (!atEnd) continue;
 
       const clauseIndices: number[] = [];
@@ -2030,7 +2081,7 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
         (verbMorph.pos === 'noun' &&
           !MALE_WORDS.has(verbMorph.baseWord) &&
           !FEMALE_WORDS.has(verbMorph.baseWord) &&
-          /(?:றான்|தான்|னான்|பான்|வான்|ன்றான்|ட்டான்|ந்தான்|றாள்|தாள்|னாள்|பாள்|வாள்|ன்றாள்|ட்டாள்|ந்தாள்|றேன்|தேன்|னேன்|பேன்|வேன்|றோம்|தோம்|னோம்|போம்|வோம்|றீர்கள்|தீர்கள்|னீர்கள்|பீர்கள்|வீர்கள்|றார்கள்|தார்கள்|னார்கள்|பார்கள்|வார்கள்|ந்தனர்)$/.test(
+          /(?:றான்|தான்|னான்|பான்|வான்|ன்றான்|ட்டான்|ந்தான்|றாள்|தாள்|னாள்|பாள்|வாள்|ன்றாள்|ட்டாள்|ந்தாள்|றேன்|தேன்|னேன்|பேன்|வேன்|றோம்|தோம்|னோம்|போம்|வோம்|றீர்கள்|தீர்கள்|னீர்கள்|பீர்கள்|வீர்கள்|றார்கள்|தார்கள்|னார்கள்|பார்கள்|வார்கள்|ந்தனர்|கிறது|கின்றது|கின்றன|ந்தது|ந்தன)$/.test(
             verbMorph.baseWord
           ));
       if (!isFiniteVerbCandidate || results[verbIdx].status !== 'correct') continue;
@@ -2050,9 +2101,11 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
       let subjectIdx = -1;
       let subjectGnp: GenderNumberPerson | null = null;
       let hasEarlierNeuterSubject = false;
+      const CASE_ENDINGS_RE = /(?:க்காகவே|க்காக|ஆகவே|உக்காக|உடன்|ஓடு|ஒடு|உக்கு|க்கு|யின்|னின்|இல்|ஆல்|உடைய|ஐ)$/;
       for (const idx of clauseIndices) {
         if (idx === verbIdx) continue;
         const tok = morphList[idx];
+        if (CASE_ENDINGS_RE.test(tok.baseWord)) continue;
         const gnp = inferSubjectGnp(tok);
         const isFirstOrSecondPronoun =
           gnp === '1st_sg' || gnp === '1st_pl' || gnp === '2nd_sg' || gnp === '2nd_pl';
@@ -2072,22 +2125,47 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
             break;
           }
         } else {
-          // Neuter verb (e.g., 'வளர்த்தது'): if an explicit neuter topic/subject already appeared
-          // earlier in the clause (e.g., "இந்தச் செவ்வாழை ... நாம் உழைத்து வளர்த்தது"),
-          // an embedded human pronoun belongs to the relative/participial clause, not the outer predicate.
-          if (gnp === 'neuter_sg' || gnp === 'neuter_pl') {
+          // Neuter verb: scan the full clause to find the true nominative subject.
+          // Distributive singular ('ஒவ்வொரு') forces neuter_sg; collective plural ('எல்லா', 'அனைத்து') forces neuter_pl.
+          // Once a neuter plural subject (e.g., 'மிருகங்கள்', 'விலங்குகள்', 'மரங்கள்', 'நதிகள்') is found,
+          // do NOT let a following object/complement noun (e.g., 'சோம்பல்', 'பெருமூச்சு', 'பங்கு') overwrite it.
+          if (tok.baseWord === 'ஒவ்வொரு') {
             subjectIdx = idx;
-            subjectGnp = gnp;
+            subjectGnp = 'neuter_sg';
             hasEarlierNeuterSubject = true;
+          } else if (tok.baseWord === 'எல்லா' || tok.baseWord === 'அனைத்து' || tok.baseWord === 'அனைத்தும்') {
+            subjectIdx = idx;
+            subjectGnp = 'neuter_pl';
+            hasEarlierNeuterSubject = true;
+          } else if (gnp === 'neuter_pl') {
+            if (!hasEarlierNeuterSubject || subjectGnp === 'neuter_sg') {
+              // Do not override explicit 'ஒவ்வொரு' singular subject
+              if (!(subjectIdx !== -1 && morphList[subjectIdx].baseWord === 'ஒவ்வொரு')) {
+                subjectIdx = idx;
+                subjectGnp = 'neuter_pl';
+                hasEarlierNeuterSubject = true;
+              }
+            }
+          } else if (gnp === 'neuter_sg') {
+            if (!hasEarlierNeuterSubject) {
+              subjectIdx = idx;
+              subjectGnp = 'neuter_sg';
+              hasEarlierNeuterSubject = true;
+            }
           } else if (gnp) {
             if (!hasEarlierNeuterSubject) {
               subjectIdx = idx;
               subjectGnp = gnp;
             }
           } else if (tok.pos === 'noun' && !tok.caseNumber && !tok.isVerbLike) {
-            subjectIdx = idx;
-            subjectGnp = tok.baseWord.endsWith('கள்') ? 'neuter_pl' : 'neuter_sg';
-            hasEarlierNeuterSubject = true;
+            const nounGnp: GenderNumberPerson = tok.baseWord.endsWith('கள்') ? 'neuter_pl' : 'neuter_sg';
+            if (!hasEarlierNeuterSubject || (subjectGnp === 'neuter_sg' && nounGnp === 'neuter_pl')) {
+              if (!(subjectIdx !== -1 && morphList[subjectIdx].baseWord === 'ஒவ்வொரு')) {
+                subjectIdx = idx;
+                subjectGnp = nounGnp;
+                hasEarlierNeuterSubject = true;
+              }
+            }
           }
         }
       }

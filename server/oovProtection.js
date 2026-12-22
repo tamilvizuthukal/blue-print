@@ -71,7 +71,8 @@ const TECHNICAL_SUFFIXES = [
 
 const GRANTHA_OR_LOAN_RE = /(?:க்ஷ|ஶ்ரீ|[ஜஷஸஹ]|ஃப|ஃப்|ஃஜ)/;
 const TAMIL_INITIAL_RE = /^([\u0B80-\u0BFF]{1,3}\.){1,4}[\u0B80-\u0BFF]{0,4}$/;
-const INVALID_TAMIL_CLUSTER_RE = /([\u0BBE-\u0BCD])\1|\u0BCD\u0BCD|^[\u0BBE-\u0BCD]|^[\u0B95-\u0BB9]\u0BCD/;
+// Invalid Tamil clusters & phonotactic/suffix violations (ன்ட, ண்ற, ன்த, ம்க/ம்ச/ம்த, verb -ஏண்)
+const INVALID_TAMIL_CLUSTER_RE = /([\u0BBE-\u0BCD])\1|\u0BCD\u0BCD|^[\u0BBE-\u0BCD]|^[\u0B95-\u0BB9]\u0BCD|ன்[டத]|ண்ற|ம்[கசத]|(?:ண்ட|ன்ற|ந்த|த்த|ட்ட|ய்த|கிற|கின்ற)ேண்$/;
 
 function stripTrailingCaseSuffix(word) {
   return String(word || '')

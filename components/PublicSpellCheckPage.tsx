@@ -21,6 +21,12 @@ interface LocalIssueItem {
     ruleLabel?: string;
 }
 
+const hasVisibleContent = (html: string): boolean => {
+    if (!html) return false;
+    if (/<img\b/i.test(html)) return true;
+    return html.replace(/<[^>]*>|&nbsp;|\u00a0/gi, '').trim().length > 0;
+};
+
 const extractPlainText = (html: string): string => {
     if (!html) return '';
     const parser = new DOMParser();
@@ -55,6 +61,7 @@ const extractPlainText = (html: string): string => {
 const DRAFT_STORAGE_KEY = 'tv_public_spellcheck_draft';
 const DARK_STORAGE_KEY = 'tv_public_spellcheck_dark';
 const ANALYSIS_STORAGE_KEY = 'tv_public_spellcheck_analysis';
+const PANEL_WIDTH_STORAGE_KEY = 'tv_public_spellcheck_panel_width';
 
 const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) => {
     const [text, setText] = useState<string>(() => {
@@ -97,17 +104,62 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
     });
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
     const [expandedExplanations, setExpandedExplanations] = useState<Record<number, boolean>>({});
+    const [panelWidth, setPanelWidth] = useState<number>(() => {
+        try {
+            if (typeof window === 'undefined') return 430;
+            const saved = Number(window.localStorage.getItem(PANEL_WIDTH_STORAGE_KEY));
+            return Number.isFinite(saved) && saved >= 280 && saved <= 760 ? saved : 430;
+        } catch {
+            return 430;
+        }
+    });
+    const [isResizingPanel, setIsResizingPanel] = useState(false);
+    const splitContainerRef = useRef<HTMLElement>(null);
 
     useEffect(() => {
         try {
-            if (text) {
-                window.localStorage.setItem(DRAFT_STORAGE_KEY, text);
-            } else {
-                window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-            }
+            window.localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(panelWidth));
         } catch {
-            // Ignore storage quota errors
+            // Ignore storage errors
         }
+    }, [panelWidth]);
+
+    const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        setIsResizingPanel(true);
+        const container = splitContainerRef.current;
+        if (!container) return;
+
+        const onPointerMove = (moveEvent: PointerEvent) => {
+            const rect = container.getBoundingClientRect();
+            const maxPanelWidth = Math.max(300, Math.min(760, rect.width - 320));
+            const nextWidth = Math.round(rect.right - moveEvent.clientX - 24);
+            setPanelWidth(Math.max(280, Math.min(maxPanelWidth, nextWidth)));
+        };
+
+        const onPointerUp = () => {
+            setIsResizingPanel(false);
+            window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
+        };
+
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+    };
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            try {
+                if (text) {
+                    window.localStorage.setItem(DRAFT_STORAGE_KEY, text);
+                } else {
+                    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+                }
+            } catch {
+                // Ignore storage quota errors
+            }
+        }, 600);
+        return () => window.clearTimeout(timer);
     }, [text]);
 
     useEffect(() => {
@@ -138,7 +190,7 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
 
     const handleTextChange = (nextHtml: string) => {
         setText(nextHtml);
-        if (!extractPlainText(nextHtml)) {
+        if (!hasVisibleContent(nextHtml)) {
             setLocalIssues([]);
             setHasLocalAnalyzed(false);
             setLocalError(null);
@@ -673,9 +725,12 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                 }
             `}</style>
             {/* Main Content Area - Split Panel Layout on Desktop, Editor-only on Mobile */}
-            <main className="flex-1 min-h-0 flex flex-col md:flex-row p-2 sm:p-4 md:p-6 gap-4 overflow-hidden w-full max-w-7xl mx-auto h-full">
+            <main
+                ref={splitContainerRef}
+                className={`flex-1 min-h-0 flex flex-col md:flex-row p-2 sm:p-4 md:p-6 gap-4 md:gap-0 overflow-hidden w-full max-w-7xl mx-auto h-full ${isResizingPanel ? 'select-none cursor-col-resize' : ''}`}
+            >
                 {/* Left Side: Editor */}
-                <div ref={editorContainerRef} className={`rounded-2xl border shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden transition-colors duration-200 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'}`}>
+                <div ref={editorContainerRef} className={`rounded-2xl border shadow-sm flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden transition-colors duration-200 ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'}`}>
                     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                         <SimpleRichTextEditor
                             value={text}
@@ -691,10 +746,31 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                     </div>
                 </div>
 
+                {/* Draggable Divider (Desktop only) */}
+                <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="இரு பகுதிகளின் அகலத்தை சரிசெய்க"
+                    title="இழுத்து அகலத்தை மாற்றவும்"
+                    onPointerDown={handleResizePointerDown}
+                    className="hidden md:flex items-center justify-center w-4 shrink-0 cursor-col-resize group select-none touch-none"
+                >
+                    <div className={`w-1 h-12 rounded-full transition-colors ${
+                        isResizingPanel
+                            ? 'bg-violet-500 h-20'
+                            : isDarkMode
+                                ? 'bg-slate-700 group-hover:bg-violet-400'
+                                : 'bg-slate-300 group-hover:bg-violet-500'
+                    }`} />
+                </div>
+
                 {/* Right Side: Analysis & Recommendations Panel (Desktop only; hidden on mobile) */}
-                <div className={`hidden md:flex rounded-2xl border shadow-sm w-[430px] flex-col overflow-hidden transition-colors duration-200 shrink-0 ${
-                    isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'
-                }`}>
+                <div
+                    style={{ width: `${panelWidth}px` }}
+                    className={`hidden md:flex rounded-2xl border shadow-sm flex-col overflow-hidden transition-colors duration-200 shrink-0 ${
+                        isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'
+                    }`}
+                >
                     {renderAnalysisPanel(false)}
                 </div>
             </main>

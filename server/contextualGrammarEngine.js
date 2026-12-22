@@ -35,7 +35,40 @@ const PHENOMENA_CATALOG = [
 ];
 
 const PAST_TIME_CUES = new Set(['நேற்று', 'முன்பு', 'கடந்த', 'அப்போது', 'முன்னர்']);
-const FUTURE_TIME_CUES = new Set(['நாளை', 'இனி', 'அடுத்து', 'வருங்காலத்தில்', 'எதிர்காலத்தில்']);
+const FUTURE_TIME_CUES = new Set(['நாளை', 'நாளைக்கு', 'இனி', 'அடுத்து', 'வருங்காலத்தில்', 'எதிர்காலத்தில்']);
+
+const PRESENT_TO_PAST_STEMS = [
+  { re: /^போகிற(.+)$/, rep: 'போன$1' },
+  { re: /^வருகிற(.+)$/, rep: 'வந்த$1' },
+  { re: /^செல்கிற(.+)$/, rep: 'சென்ற$1' },
+  { re: /^படிக்கிற(.+)$/, rep: 'படித்த$1' },
+  { re: /^எழுதுகிற(.+)$/, rep: 'எழுதிய$1' },
+  { re: /^செய்கிற(.+)$/, rep: 'செய்த$1' },
+  { re: /^பார்க்கிற(.+)$/, rep: 'பார்த்த$1' },
+];
+
+const PAST_TO_FUTURE_STEMS = [
+  { re: /^வந்த(.+)$/, rep: 'வருவ$1' },
+  { re: /^போன(.+)$/, rep: 'போவ$1' },
+  { re: /^சென்ற(.+)$/, rep: 'செல்வ$1' },
+  { re: /^படித்த(.+)$/, rep: 'படிப்ப$1' },
+  { re: /^செய்த(.+)$/, rep: 'செய்வ$1' },
+  { re: /^பார்த்த(.+)$/, rep: 'பார்ப்ப$1' },
+];
+
+function convertPresentToPastVerb(verb) {
+  for (const { re, rep } of PRESENT_TO_PAST_STEMS) {
+    if (re.test(verb)) return verb.replace(re, rep);
+  }
+  return null;
+}
+
+function convertPastToFutureVerb(verb) {
+  for (const { re, rep } of PAST_TO_FUTURE_STEMS) {
+    if (re.test(verb)) return verb.replace(re, rep);
+  }
+  return null;
+}
 
 const REAL_WORD_CONFUSION_RULES = [
   {
@@ -220,7 +253,36 @@ function checkContextualGrammar(text, options = {}) {
     const hasPastCue = cleanWords.some((w) => PAST_TIME_CUES.has(w));
     const hasFutureCue = cleanWords.some((w) => FUTURE_TIME_CUES.has(w));
     const lastTok = tokens[tokens.length - 1];
-    if (hasPastCue && /(?:வான்|வாள்|வார்|வோம்|வேன்|பான்|பாள்)$/.test(lastTok.clean)) {
+    const lastPunct = lastTok.raw.slice(lastTok.clean.length);
+    const pastReplacement = hasPastCue ? convertPresentToPastVerb(lastTok.clean) : null;
+    const futureReplacement = hasFutureCue ? convertPastToFutureVerb(lastTok.clean) : null;
+    if (pastReplacement && pastReplacement !== lastTok.clean) {
+      issues.push({
+        original: lastTok.raw,
+        suggestion: pastReplacement + lastPunct,
+        start: lastTok.start,
+        end: lastTok.end,
+        category: 'grammar',
+        phenomenon: 'tense_agreement',
+        rule_id: 'contextual_tense_mismatch',
+        confidence: 0.9,
+        auto_apply: false,
+        reason: `இறந்த காலக் குறிப்புச் சொல்லுடன் நிகழ்கால வினைமுற்று வந்துள்ளது; '${pastReplacement}' என மாற்றவும்.`,
+      });
+    } else if (futureReplacement && futureReplacement !== lastTok.clean) {
+      issues.push({
+        original: lastTok.raw,
+        suggestion: futureReplacement + lastPunct,
+        start: lastTok.start,
+        end: lastTok.end,
+        category: 'grammar',
+        phenomenon: 'tense_agreement',
+        rule_id: 'contextual_tense_mismatch',
+        confidence: 0.9,
+        auto_apply: false,
+        reason: `எதிர்காலக் குறிப்புச் சொல்லுடன் இறந்த கால வினைமுற்று வந்துள்ளது; '${futureReplacement}' என மாற்றவும்.`,
+      });
+    } else if (hasPastCue && /(?:வான்|வாள்|வார்|வோம்|வேன்|பான்|பாள்)$/.test(lastTok.clean)) {
       issues.push({
         original: lastTok.raw,
         suggestion: lastTok.raw,
@@ -310,7 +372,7 @@ function checkContextualGrammar(text, options = {}) {
 
     // 5. Question Formation check (வினா வாக்கியக் குறியீடு)
     const hasInterrogativeWord = cleanWords.some((w) => INTERROGATIVE_WORDS.has(w));
-    const hasAaQuestion = cleanWords.some((w) => w.length > 3 && w.endsWith('தா') && !w.endsWith('தா'));
+    const hasAaQuestion = /(?:னவா|றதா|கிறதா|கின்றதா|ந்ததா|ட்டதா|யதா|னதா|வானா|வாளா|வாரா|யுமா|டுமா|லாமா|ல்லவா|இல்லையா|ஆகுமா|உண்டா)$/.test(lastTok.clean);
     if ((hasInterrogativeWord || hasAaQuestion) && sent.text.endsWith('.')) {
       issues.push({
         original: lastTok.raw,
@@ -320,9 +382,9 @@ function checkContextualGrammar(text, options = {}) {
         category: 'punctuation',
         phenomenon: 'question_formation',
         rule_id: 'question_mark_expected',
-        confidence: 0.82,
+        confidence: 0.88,
         auto_apply: false,
-        reason: 'வினாச் சொல் உள்ள வாக்கியம் முற்றுப்புள்ளிக்குப் பதிலாக வினாக்குறியுடன் (?) முடிய வேண்டும்.',
+        reason: 'வினாச் சொல் அல்லது வினா விகுதி உள்ள வாக்கியம் முற்றுப்புள்ளிக்குப் பதிலாக வினாக்குறியுடன் (?) முடிய வேண்டும்.',
       });
     }
 
