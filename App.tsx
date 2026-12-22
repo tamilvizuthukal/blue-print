@@ -103,9 +103,12 @@ const App = () => {
     const [theme, setTheme] = useState<ThemeMode>(getStoredTheme);
     useVisualViewport();
 
+    const isAdminUser = currentUser?.role === Role.ADMIN || currentUser?.role === Role.WEBMASTER;
+    const effectiveTheme: ThemeMode = isAdminUser ? 'light' : theme;
+
     useEffect(() => {
-        applyTheme(theme);
-    }, [theme]);
+        applyTheme(effectiveTheme, !isAdminUser);
+    }, [effectiveTheme, isAdminUser]);
 
     useEffect(() => {
         const handleStorage = (e: StorageEvent) => {

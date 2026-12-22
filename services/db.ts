@@ -1545,6 +1545,14 @@ export interface SqliteCorpusStats {
   error?: string;
 }
 
+export const startNlpService = async (): Promise<{ success: boolean; alreadyRunning?: boolean; started?: boolean; message?: string; error?: string }> => {
+  const res = await fetch(`${API_URL}/corpus/start-service`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return handleResponse(res);
+};
+
 export const getSqliteCorpusStats = async (): Promise<SqliteCorpusStats> => {
   const res = await fetch(`${API_URL}/corpus/stats`, { headers: getAuthHeaders() });
   return await handleResponse(res);
