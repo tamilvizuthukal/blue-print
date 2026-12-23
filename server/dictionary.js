@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const wasmBridge = require('./wasmBridge');
 const pythonBridge = require('./pythonBridge');
-const { shouldProtectOovWord } = require('./oovProtection');
+const { classifyOovEntity } = require('./oovProtection');
 
 const SKIPPED_GRAMMAR_TEMP_DIR = path.join(__dirname, 'data');
 const SKIPPED_GRAMMAR_TEMP_FILE = path.join(SKIPPED_GRAMMAR_TEMP_DIR, 'skipped_grammar_temp.json');
@@ -30,6 +30,87 @@ const alertWordsSet = new Set();
 let customSandhiRulesCache = [];
 const verifiedWordsCache = new Set();
 const customSandhiWordsSet = new Set();
+
+// In-memory Word Frequency & Bigram Pattern Index for Word Prediction & Match Scoring
+const wordFrequencyMap = new Map(); // word -> occurrence weight
+const bigramNextMap = new Map();    // prevWord -> Map<nextWord, count>
+const bigramPrevMap = new Map();    // nextWord -> Map<prevWord, count>
+const MAX_BIGRAM_KEYS = 40000;
+let datasetPatternsLoaded = false;
+
+function recordDatasetTextPatterns(text, weight = 1) {
+  if (!text || typeof text !== 'string') return;
+  const tokens = extractTamilWords(text).map(w => w.normalize('NFC'));
+  if (tokens.length === 0) return;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const w = tokens[i];
+    wordFrequencyMap.set(w, (wordFrequencyMap.get(w) || 0) + weight);
+
+    if (i > 0) {
+      const prev = tokens[i - 1];
+      if (prev !== w) {
+        if (bigramNextMap.size < MAX_BIGRAM_KEYS || bigramNextMap.has(prev)) {
+          let nextMap = bigramNextMap.get(prev);
+          if (!nextMap) {
+            nextMap = new Map();
+            bigramNextMap.set(prev, nextMap);
+          }
+          nextMap.set(w, (nextMap.get(w) || 0) + weight);
+        }
+        if (bigramPrevMap.size < MAX_BIGRAM_KEYS || bigramPrevMap.has(w)) {
+          let prevMap = bigramPrevMap.get(w);
+          if (!prevMap) {
+            prevMap = new Map();
+            bigramPrevMap.set(w, prevMap);
+          }
+          prevMap.set(prev, (prevMap.get(prev) || 0) + weight);
+        }
+      }
+    }
+  }
+}
+
+function loadDatasetPatternsFromFiles() {
+  if (datasetPatternsLoaded) return;
+  datasetPatternsLoaded = true;
+  try {
+    const grammarDatasetPath = path.join(__dirname, 'data', 'tamil_grammar_dataset.json');
+    if (fs.existsSync(grammarDatasetPath)) {
+      const raw = fs.readFileSync(grammarDatasetPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      const rules = Array.isArray(parsed?.rules) ? parsed.rules : [];
+      for (const rule of rules) {
+        if (Array.isArray(rule?.examples)) {
+          for (const ex of rule.examples) {
+            if (ex?.phrase) recordDatasetTextPatterns(ex.phrase, 2);
+            if (ex?.verse) recordDatasetTextPatterns(ex.verse, 1);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not index tamil_grammar_dataset.json patterns:', err.message);
+  }
+
+  try {
+    const sandhiRulesPath = path.join(__dirname, 'data', 'auto_learned_sandhi_rules.json');
+    if (fs.existsSync(sandhiRulesPath)) {
+      const raw = fs.readFileSync(sandhiRulesPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      const entries = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.rules) ? parsed.rules : []);
+      for (const entry of entries) {
+        const p = (entry?.precedingWord || '').normalize('NFC').trim();
+        const s = (entry?.succeedingWord || '').normalize('NFC').trim();
+        if (p && s) {
+          recordDatasetTextPatterns(`${p} ${s}`, 2);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not index auto_learned_sandhi_rules.json patterns:', err.message);
+  }
+}
 
 let isDbInitialized = false;
 let isSeeding = false;
@@ -110,7 +191,11 @@ async function initDb() {
     
     for (const r of standardDbWords) {
       dictionarySet.add(r.word);
+      const occ = typeof r.occurrences === 'number' && r.occurrences > 0 ? r.occurrences : 1;
+      wordFrequencyMap.set(r.word, Math.max(wordFrequencyMap.get(r.word) || 0, occ));
     }
+
+    loadDatasetPatternsFromFiles();
 
     console.log(`Tamil Dictionary cache loaded with ${dictionarySet.size} total words.`);
     const dictWordsArr = Array.from(dictionarySet);
@@ -153,6 +238,7 @@ async function initDb() {
     for (const rule of customSandhiRulesCache) {
       customSandhiWordsSet.add(rule.precedingWord);
       customSandhiWordsSet.add(rule.succeedingWord);
+      recordDatasetTextPatterns(`${rule.precedingWord} ${rule.succeedingWord}`, 3);
     }
   } catch (err) {
     console.error('Failed to load custom sandhi rules from MongoDB to cache:', err.message);
@@ -186,14 +272,26 @@ async function seedDictionary() {
     // Extract words from Curriculum
     const curricula = await Curriculum.find({}).lean();
     for (const c of curricula) {
-      if (c.subject) extractTamilWords(c.subject).forEach(w => extractedWords.add(w));
+      if (c.subject) {
+        extractTamilWords(c.subject).forEach(w => extractedWords.add(w));
+        recordDatasetTextPatterns(c.subject, 2);
+      }
       if (c.units) {
         for (const u of c.units) {
-          if (u.name) extractTamilWords(u.name).forEach(w => extractedWords.add(w));
-          if (u.learningOutcomes) extractTamilWords(u.learningOutcomes).forEach(w => extractedWords.add(w));
+          if (u.name) {
+            extractTamilWords(u.name).forEach(w => extractedWords.add(w));
+            recordDatasetTextPatterns(u.name, 2);
+          }
+          if (u.learningOutcomes) {
+            extractTamilWords(u.learningOutcomes).forEach(w => extractedWords.add(w));
+            recordDatasetTextPatterns(u.learningOutcomes, 2);
+          }
           if (u.subUnits) {
             u.subUnits.forEach(su => {
-              if (su.name) extractTamilWords(su.name).forEach(w => extractedWords.add(w));
+              if (su.name) {
+                extractTamilWords(su.name).forEach(w => extractedWords.add(w));
+                recordDatasetTextPatterns(su.name, 2);
+              }
             });
           }
         }
@@ -203,15 +301,18 @@ async function seedDictionary() {
     // Extract words from Blueprints (questions/answers)
     const blueprints = await Blueprint.find({}).lean();
     for (const bp of blueprints) {
-      if (bp.subject) extractTamilWords(bp.subject).forEach(w => extractedWords.add(w));
+      if (bp.subject) {
+        extractTamilWords(bp.subject).forEach(w => extractedWords.add(w));
+        recordDatasetTextPatterns(bp.subject, 2);
+      }
       if (bp.items) {
         for (const item of bp.items) {
-          if (item.questionText) extractTamilWords(item.questionText).forEach(w => extractedWords.add(w));
-          if (item.questionTextB) extractTamilWords(item.questionTextB).forEach(w => extractedWords.add(w));
-          if (item.answerText) extractTamilWords(item.answerText).forEach(w => extractedWords.add(w));
-          if (item.answerTextB) extractTamilWords(item.answerTextB).forEach(w => extractedWords.add(w));
-          if (item.furtherInfo) extractTamilWords(item.furtherInfo).forEach(w => extractedWords.add(w));
-          if (item.furtherInfoB) extractTamilWords(item.furtherInfoB).forEach(w => extractedWords.add(w));
+          if (item.questionText) { extractTamilWords(item.questionText).forEach(w => extractedWords.add(w)); recordDatasetTextPatterns(item.questionText, 2); }
+          if (item.questionTextB) { extractTamilWords(item.questionTextB).forEach(w => extractedWords.add(w)); recordDatasetTextPatterns(item.questionTextB, 2); }
+          if (item.answerText) { extractTamilWords(item.answerText).forEach(w => extractedWords.add(w)); recordDatasetTextPatterns(item.answerText, 2); }
+          if (item.answerTextB) { extractTamilWords(item.answerTextB).forEach(w => extractedWords.add(w)); recordDatasetTextPatterns(item.answerTextB, 2); }
+          if (item.furtherInfo) { extractTamilWords(item.furtherInfo).forEach(w => extractedWords.add(w)); recordDatasetTextPatterns(item.furtherInfo, 1); }
+          if (item.furtherInfoB) { extractTamilWords(item.furtherInfoB).forEach(w => extractedWords.add(w)); recordDatasetTextPatterns(item.furtherInfoB, 1); }
         }
       }
     }
@@ -346,7 +447,9 @@ async function checkSpellingOfText(text, options = {}) {
           const candidates = getWordCandidateRoots(word);
           const isKnownInJs = candidates.some(cand => dictionarySet.has(cand) || verifiedWordsCache.has(cand) || customSandhiWordsSet.has(cand));
           if (!isKnownInJs) {
-            const protection = shouldProtectOovWord(word, words[idx - 1] || '', words[idx + 1] || '', options);
+            const protection = options.strictDictionaryMode
+              ? { protected: false, reason: null }
+              : classifyOovEntity(word, words[idx - 1] || '', words[idx + 1] || '');
             if (!protection.protected) {
               finalErrors.push(word);
             }
@@ -370,7 +473,9 @@ async function checkSpellingOfText(text, options = {}) {
           const candidates = getWordCandidateRoots(word);
           const isKnownInJs = candidates.some(cand => dictionarySet.has(cand) || verifiedWordsCache.has(cand) || customSandhiWordsSet.has(cand));
           if (!isKnownInJs) {
-            const protection = shouldProtectOovWord(word, words[idx - 1] || '', words[idx + 1] || '', options);
+            const protection = options.strictDictionaryMode
+              ? { protected: false, reason: null }
+              : classifyOovEntity(word, words[idx - 1] || '', words[idx + 1] || '');
             if (!protection.protected) {
               finalErrors.push(word);
             }
@@ -388,7 +493,9 @@ async function checkSpellingOfText(text, options = {}) {
     const candidates = getWordCandidateRoots(word);
     const isValid = candidates.some(cand => dictionarySet.has(cand) || verifiedWordsCache.has(cand) || customSandhiWordsSet.has(cand));
     if (!isValid) {
-      const protection = shouldProtectOovWord(word, words[idx - 1] || '', words[idx + 1] || '', options);
+      const protection = options.strictDictionaryMode
+        ? { protected: false, reason: null }
+        : classifyOovEntity(word, words[idx - 1] || '', words[idx + 1] || '');
       if (!protection.protected) {
         spellingErrors.push(word);
       }
@@ -432,6 +539,7 @@ async function addWordToDictionary(word, isCustom = 1, meta = {}) {
   if (status === 'approved') {
     dictionarySet.add(cleanWord);
     verifiedWordsCache.add(cleanWord);
+    wordFrequencyMap.set(cleanWord, (wordFrequencyMap.get(cleanWord) || 0) + 1);
     if (isCustom === 1) {
       customWordsSet.add(cleanWord);
     }
@@ -589,6 +697,7 @@ async function deleteWordFromDictionary(word) {
     dictionarySet.delete(cleanWord);
     customWordsSet.delete(cleanWord);
     verifiedWordsCache.delete(cleanWord);
+    wordFrequencyMap.delete(cleanWord);
     wasmBridge.removeWords([cleanWord]);
     pythonBridge.removeWords([cleanWord]).catch(() => {});
     return { success: true, deleted: true, word: cleanWord };
@@ -942,6 +1051,116 @@ function getSimilarity(a, b) {
   return 1.0 - distance / maxLength;
 }
 
+// Phonetic confusion groups in Tamil for weighted similarity scoring
+const TAMIL_PHONETIC_GROUPS = [
+  new Set(['ல', 'ள', 'ழ']),
+  new Set(['ர', 'ற']),
+  new Set(['ந', 'ன', 'ண']),
+  new Set(['அ', 'ஆ']),
+  new Set(['இ', 'ஈ']),
+  new Set(['உ', 'ஊ']),
+  new Set(['எ', 'ஏ']),
+  new Set(['ஒ', 'ஓ']),
+  new Set(['\u0BBE', '\u0BBF', '\u0BC0', '\u0BC1', '\u0BC2', '\u0BC6', '\u0BC7', '\u0BC8', '\u0BCA', '\u0BCB']),
+];
+
+function getTamilWeightedSimilarity(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1.0;
+  const lenA = a.length;
+  const lenB = b.length;
+  const dp = Array.from({ length: lenA + 1 }, () => new Array(lenB + 1).fill(0));
+  for (let i = 0; i <= lenA; i++) dp[i][0] = i;
+  for (let j = 0; j <= lenB; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= lenA; i++) {
+    const chA = a.charAt(i - 1);
+    for (let j = 1; j <= lenB; j++) {
+      const chB = b.charAt(j - 1);
+      if (chA === chB) {
+        dp[i][j] = dp[i - 1][j - 1];
+      } else {
+        const isPhoneticPair = TAMIL_PHONETIC_GROUPS.some(g => g.has(chA) && g.has(chB));
+        const subCost = isPhoneticPair ? 0.35 : 1.0;
+        dp[i][j] = Math.min(
+          dp[i - 1][j - 1] + subCost,
+          dp[i - 1][j] + 0.9,
+          dp[i][j - 1] + 0.9
+        );
+      }
+    }
+  }
+  const maxLen = Math.max(lenA, lenB);
+  return maxLen === 0 ? 1.0 : Math.max(0, 1.0 - dp[lenA][lenB] / maxLen);
+}
+
+function getWordStructurePatternScore(query, candidate, cleanPrev = '', cleanNext = '') {
+  let score = 0;
+  const candFreq = wordFrequencyMap.get(candidate) || 0;
+  if (candFreq > 0) {
+    // Log-normalized dataset frequency (0 to 0.45)
+    score += Math.min(0.45, (Math.log10(candFreq + 1) / 3.0) * 0.45);
+  }
+
+  // Suffix & grammatical length alignment (0 to 0.35)
+  if (query) {
+    const qSuffix = TAMIL_SUFFIXES.find(s => query.endsWith(s));
+    const cSuffix = TAMIL_SUFFIXES.find(s => candidate.endsWith(s));
+    if (qSuffix && cSuffix && qSuffix === cSuffix) {
+      score += 0.30;
+    } else if (Math.abs(getTamilGrammaticalLength(query) - getTamilGrammaticalLength(candidate)) <= 1) {
+      score += 0.18;
+    }
+    if (query.charAt(0) === candidate.charAt(0)) {
+      score += 0.05;
+    }
+  } else if (candidate.length >= 2) {
+    score += 0.20;
+  }
+
+  // Sandhi / custom rule compatibility with neighboring words (0 to 0.20)
+  if (cleanPrev || cleanNext) {
+    const hasSandhiRule = customSandhiRulesCache.some(
+      r => (cleanPrev && r.precedingWord === cleanPrev && r.succeedingWord === candidate) ||
+           (cleanNext && r.precedingWord === candidate && r.succeedingWord === cleanNext)
+    );
+    if (hasSandhiRule) {
+      score += 0.20;
+    } else if (cleanPrev) {
+      const prevEndsSandhi = /[\u0B95\u0B9A\u0BA4\u0BAA]\u0BCD$/.test(cleanPrev);
+      const candStartsStop = /^[\u0B95\u0B9A\u0BA4\u0BAA]/.test(candidate);
+      if (prevEndsSandhi && candStartsStop) {
+        score += 0.15;
+      }
+    }
+  }
+
+  return Math.min(1.0, score);
+}
+
+function getDatasetContextScore(candidate, cleanPrev = '', cleanNext = '') {
+  let ctxScore = 0;
+  if (cleanPrev) {
+    const nextMap = bigramNextMap.get(cleanPrev);
+    if (nextMap && nextMap.has(candidate)) {
+      let total = 0;
+      for (const c of nextMap.values()) total += c;
+      const prob = total > 0 ? nextMap.get(candidate) / total : 0;
+      ctxScore = Math.max(ctxScore, Math.min(1.0, 0.45 + 0.55 * Math.sqrt(prob)));
+    }
+  }
+  if (cleanNext) {
+    const prevMap = bigramPrevMap.get(cleanNext);
+    if (prevMap && prevMap.has(candidate)) {
+      let total = 0;
+      for (const c of prevMap.values()) total += c;
+      const prob = total > 0 ? prevMap.get(candidate) / total : 0;
+      ctxScore = Math.max(ctxScore, Math.min(1.0, 0.45 + 0.55 * Math.sqrt(prob)));
+    }
+  }
+  return ctxScore;
+}
+
 function getTamilGrammaticalLength(w) {
   if (!w) return 0;
   // Strip combining vowel signs (U+0BBE to U+0BCC) and pulli (U+0BCD)
@@ -949,11 +1168,146 @@ function getTamilGrammaticalLength(w) {
   return clean.length;
 }
 
-async function getSpellingSuggestions(word) {
+function splitTamilGraphemes(w) {
+  if (!w) return [];
+  const norm = String(w).normalize('NFC');
+  return norm.match(/[\u0B80-\u0BFF][\u0BBE-\u0BCD\u0BD7]*/g) || [];
+}
+
+/**
+ * Computes positional grapheme match score for 2, 3, 4, 5, 6+ letter Tamil words.
+ * - For N graphemes: keeps N-1 positions fixed and allows 1 grapheme change (e.g. for 3: 1&3 fixed -> 2 changed, 1&2 fixed -> 3 changed, 2&3 fixed -> 1 changed)
+ * - Allows adjacent grapheme transposition (e.g. 1, 3, 2)
+ * - Allows 1 grapheme insertion/deletion (e.g. missing/extra மெய்யெழுத்து)
+ */
+function getPositionalMatchScore(qG, cG) {
+  const n = qG.length;
+  const m = cG.length;
+  if (n < 2 || m < 2) return 0;
+
+  if (n === m) {
+    const diffIdx = [];
+    for (let i = 0; i < n; i++) {
+      if (qG[i] !== cG[i]) diffIdx.push(i);
+      if (diffIdx.length > 2) return 0;
+    }
+    if (diffIdx.length === 1) {
+      const k = diffIdx[0];
+      if (n === 3 && k === 1) return 0.97; // 1, 3 fixed, 2 changed
+      if (k > 0) return 0.95; // 1st fixed, another position changed
+      return 0.91; // 2..N fixed, 1st changed
+    }
+    if (diffIdx.length === 2) {
+      const [i, j] = diffIdx;
+      if (j === i + 1 && qG[i] === cG[j] && qG[j] === cG[i]) {
+        return 0.90; // Adjacent swap (e.g. 1, 3, 2)
+      }
+      if (n >= 5 && qG[0] === cG[0] && qG[n - 1] === cG[m - 1]) {
+        return 0.86; // Ends match for 5-6+ letter words with 2 inner changes
+      }
+      if (n === 3 && qG[0] === cG[0]) {
+        // 3-letter word: 1st grapheme matches and at least base consonant matches on 2nd or 3rd
+        const base = (g) => g.replace(/[\u0BBE-\u0BCD\u0BD7]/g, '');
+        if (base(qG[1]) === base(cG[1]) || base(qG[2]) === base(cG[2])) {
+          return 0.84;
+        }
+        return 0.78;
+      }
+    }
+    return 0;
+  }
+
+  if (Math.abs(n - m) === 1) {
+    const shorter = n < m ? qG : cG;
+    const longer = n < m ? cG : qG;
+    let si = 0;
+    let li = 0;
+    let skipped = false;
+    while (si < shorter.length && li < longer.length) {
+      if (shorter[si] === longer[li]) {
+        si++;
+        li++;
+      } else if (!skipped) {
+        skipped = true;
+        li++;
+      } else {
+        break;
+      }
+    }
+    if (si === shorter.length) {
+      return qG[0] === cG[0] ? 0.96 : 0.91;
+    }
+    // For 2 & 3 letter words: if 1st grapheme matches and remaining length is <= 3, allow close 2/3-letter match
+    if (n <= 3 && m <= 3 && qG[0] === cG[0]) {
+      return 0.80;
+    }
+  }
+
+  return 0;
+}
+
+function findPositionalGraphemeMatches(query, dictSet, maxMatches = 30) {
+  const qG = splitTamilGraphemes(query);
+  const n = qG.length;
+  const matches = new Map();
+  if (n < 2) return matches;
+
+  for (const cand of dictSet) {
+    if (!cand || cand === query) continue;
+    const cG = splitTamilGraphemes(cand);
+    if (Math.abs(cG.length - n) > 1) continue;
+    // Fast pre-check: at least first or last grapheme must match (or second for length 2-3)
+    if (cG[0] !== qG[0] && cG[cG.length - 1] !== qG[n - 1]) continue;
+
+    const score = getPositionalMatchScore(qG, cG);
+    if (score > 0) {
+      matches.set(cand, score);
+      if (matches.size >= maxMatches * 2) break;
+    }
+  }
+  return matches;
+}
+
+async function getScoredSpellingSuggestions(word, options = {}) {
   await ensureDbInitialized();
   if (!word) return [];
-  const query = word.normalize('NFC').trim();
+  const query = String(word).normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
   if (query.length === 0) return [];
+
+  const cleanPrev = String(options.prevWord || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+  const cleanNext = String(options.nextWord || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+  const limit = Math.max(1, Math.min(20, Number(options.limit) || 8));
+
+  const candidateSet = new Set();
+  const pulliFixSet = new Set();
+
+  // 0a. Missing / extra pulli (்) single-edit candidates (e.g., போககை -> போக்கை, படடு -> பட்டு)
+  for (let i = 0; i < query.length; i++) {
+    const code = query.charCodeAt(i);
+    const nextCode = i + 1 < query.length ? query.charCodeAt(i + 1) : 0;
+    const isTamilConsonant = code >= 0x0B95 && code <= 0x0BB9;
+    const hasModifier = nextCode === 0x0BCD || (nextCode >= 0x0BBE && nextCode <= 0x0BCC);
+    if (isTamilConsonant && !hasModifier) {
+      const withPulli = query.slice(0, i + 1) + '\u0BCD' + query.slice(i + 1);
+      if (dictionarySet.has(withPulli)) {
+        candidateSet.add(withPulli);
+        pulliFixSet.add(withPulli);
+      }
+    }
+    if (code === 0x0BCD) {
+      const withoutPulli = query.slice(0, i) + query.slice(i + 1);
+      if (dictionarySet.has(withoutPulli)) {
+        candidateSet.add(withoutPulli);
+        pulliFixSet.add(withoutPulli);
+      }
+    }
+  }
+
+  // 0b. Positional grapheme matches for 2, 3, 4, 5, 6+ letter Tamil words
+  const positionalMap = findPositionalGraphemeMatches(query, dictionarySet, limit * 3);
+  for (const cand of positionalMap.keys()) {
+    candidateSet.add(cand);
+  }
 
   // 0. Deterministic phonotactic cluster & verb-suffix fix (e.g., கொன்டேண்/கொண்டேண் -> கொண்டேன்)
   const phonoFix = query
@@ -962,97 +1316,243 @@ async function getSpellingSuggestions(word) {
     .replace(/ன்(த[\u0BBE-\u0BCD\u0BD7]?)/g, 'ந்$1')
     .replace(/ம்([க])/g, 'ங்$1')
     .replace(/(ண்ட|ன்ற|ந்த|த்த|ட்ட|ய்த|கிற|கின்ற)ேண்$/g, '$1ேன்');
+  if (phonoFix !== query && dictionarySet.has(phonoFix)) {
+    candidateSet.add(phonoFix);
+  }
 
   // 1. Primary: Rust WASM trigram + phonetically-weighted Tamil edit distance
   if (wasmBridge.isReady()) {
-    const wasmRes = wasmBridge.suggest(query, 5);
-    if (wasmRes && Array.isArray(wasmRes.suggestions) && wasmRes.suggestions.length > 0) {
-      if (phonoFix !== query && !wasmRes.suggestions.includes(phonoFix)) {
-        return [phonoFix, ...wasmRes.suggestions].slice(0, 5);
+    const wasmRes = wasmBridge.suggest(query, 12);
+    if (wasmRes && Array.isArray(wasmRes.suggestions)) {
+      for (const s of wasmRes.suggestions) {
+        if (s) candidateSet.add(String(s).normalize('NFC').trim());
       }
-      return wasmRes.suggestions;
     }
   }
 
   // 2. Secondary: Fast Python trigram + phonetically-weighted Tamil edit distance query
-  if (pythonBridge.ready) {
-    const pyRes = await pythonBridge.suggest(query, 5);
-    if (pyRes && Array.isArray(pyRes.suggestions) && pyRes.suggestions.length > 0) {
-      return pyRes.suggestions;
+  if (candidateSet.size < 6 && pythonBridge.ready) {
+    const pyRes = await pythonBridge.suggest(query, 12);
+    if (pyRes && Array.isArray(pyRes.suggestions)) {
+      for (const s of pyRes.suggestions) {
+        if (s) candidateSet.add(String(s).normalize('NFC').trim());
+      }
     }
   }
 
-  const suggestions = new Set();
-
+  // 3. JS fallback & dataset bigram context candidates
   const queryGrammarLen = getTamilGrammaticalLength(query);
   const queryFirstChar = query.charAt(0);
-
-  // 1. Direct similarity check (80% match or higher)
-  // Optimize by only checking words with length difference <= 3
   const queryLen = query.length;
-  for (const dbWord of dictionarySet) {
-    if (Math.abs(dbWord.length - queryLen) <= 3) {
-      const sim = getSimilarity(query, dbWord);
-      if (sim >= 0.8) {
-        suggestions.add(dbWord);
-      } 
-      // Special rule for short words (2 Tamil letters grammatically):
-      // If the query word is 2 letters, accept similarity >= 0.5 for database words that are also <= 2 letters
-      else if (queryGrammarLen === 2 && getTamilGrammaticalLength(dbWord) <= 2) {
-        if (sim >= 0.5) {
-          suggestions.add(dbWord);
+
+  if (candidateSet.size < 10) {
+    for (const dbWord of dictionarySet) {
+      if (Math.abs(dbWord.length - queryLen) <= 3) {
+        const sim = getTamilWeightedSimilarity(query, dbWord);
+        if (sim >= 0.72) {
+          candidateSet.add(dbWord);
+        } else if (queryGrammarLen <= 3 && getTamilGrammaticalLength(dbWord) <= 3 && sim >= 0.45) {
+          candidateSet.add(dbWord);
+        }
+      }
+      if (candidateSet.size >= 30) break;
+    }
+  }
+
+  if (queryGrammarLen <= 3 && candidateSet.size === 0) {
+    for (const dbWord of dictionarySet) {
+      if (candidateSet.size >= 10) break;
+      if (getTamilGrammaticalLength(dbWord) <= 3 && dbWord.charAt(0) === queryFirstChar) {
+        candidateSet.add(dbWord);
+      }
+    }
+  }
+
+  // Suffix & sandhi candidates
+  for (const suffix of TAMIL_SUFFIXES) {
+    if (query.endsWith(suffix) && query.length > suffix.length + 1) {
+      const root = query.slice(0, -suffix.length);
+      if (dictionarySet.has(root)) candidateSet.add(root);
+      if (dictionarySet.has(root + 'ம்')) candidateSet.add(root + 'ம்');
+    }
+  }
+  const sandhiChars = ['க்', 'ச்', 'த்', 'ப்'];
+  const lastChar = query.slice(-2);
+  if (sandhiChars.includes(lastChar) && query.length > 3) {
+    const stripped = query.slice(0, -2);
+    if (dictionarySet.has(stripped)) candidateSet.add(stripped);
+  }
+  for (const sc of sandhiChars) {
+    const candidate = query + sc;
+    if (dictionarySet.has(candidate)) candidateSet.add(candidate);
+  }
+
+  // Context bigram candidates that resemble the misspelled word
+  if (cleanPrev && bigramNextMap.has(cleanPrev)) {
+    for (const nextCand of bigramNextMap.get(cleanPrev).keys()) {
+      if (getTamilWeightedSimilarity(query, nextCand) >= 0.5) {
+        candidateSet.add(nextCand);
+      }
+    }
+  }
+  if (cleanNext && bigramPrevMap.has(cleanNext)) {
+    for (const prevCand of bigramPrevMap.get(cleanNext).keys()) {
+      if (getTamilWeightedSimilarity(query, prevCand) >= 0.5) {
+        candidateSet.add(prevCand);
+      }
+    }
+  }
+
+  // Score every candidate combining phonetic/character similarity + dataset word patterns + context prediction
+  const scored = [];
+  for (const cand of candidateSet) {
+    if (!cand || cand === query) continue;
+    let simScore = getTamilWeightedSimilarity(query, cand);
+    if (pulliFixSet.has(cand)) {
+      simScore = Math.max(simScore, 0.98);
+    } else if (cand === phonoFix && phonoFix !== query) {
+      simScore = Math.max(simScore, 0.96);
+    }
+    const posScore = positionalMap.get(cand) || 0;
+    if (posScore > 0) {
+      simScore = Math.max(simScore, posScore);
+    }
+    const patternScore = getWordStructurePatternScore(query, cand, cleanPrev, cleanNext);
+    const contextScore = getDatasetContextScore(cand, cleanPrev, cleanNext);
+
+    const combined = contextScore > 0
+      ? (simScore * 0.62 + patternScore * 0.18 + contextScore * 0.20)
+      : (simScore * 0.78 + patternScore * 0.22);
+
+    const percentage = Math.max(1, Math.min(99, Math.round(combined * 100)));
+    scored.push({
+      word: cand,
+      percentage,
+      similarityScore: Math.round(simScore * 100),
+      patternScore: Math.round(patternScore * 100),
+      contextScore: Math.round(contextScore * 100),
+    });
+  }
+
+  scored.sort((a, b) =>
+    b.percentage - a.percentage ||
+    b.similarityScore - a.similarityScore ||
+    b.contextScore - a.contextScore ||
+    b.patternScore - a.patternScore
+  );
+
+  // Filter out weak/unrelated noise so only genuinely close positional matches are returned
+  if (positionalMap.size > 0 || pulliFixSet.size > 0) {
+    const positionalFiltered = scored.filter(
+      (item) => positionalMap.has(item.word) || pulliFixSet.has(item.word) || item.similarityScore >= 85
+    );
+    if (positionalFiltered.length > 0) {
+      return positionalFiltered.slice(0, limit);
+    }
+  }
+
+  const topSim = scored[0]?.similarityScore ?? 0;
+  const minSim = topSim >= 85 ? 72 : 60;
+  const minPct = topSim >= 85 ? 70 : 58;
+  const closeMatches = scored.filter(
+    (item) => item.similarityScore >= minSim && item.percentage >= minPct
+  );
+
+  return (closeMatches.length > 0 ? closeMatches : scored).slice(0, limit);
+}
+
+async function getSpellingSuggestions(word, options = {}) {
+  const scored = await getScoredSpellingSuggestions(word, options);
+  return scored.map(item => item.word);
+}
+
+async function predictNextWords({ prevWord = '', prefix = '', limit = 6 } = {}) {
+  await ensureDbInitialized();
+  const cleanPrev = String(prevWord || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+  const cleanPrefix = String(prefix || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+  const maxResults = Math.max(1, Math.min(15, Number(limit) || 6));
+
+  if (!cleanPrev && !cleanPrefix) return [];
+
+  const candidateScores = new Map(); // word -> { bigramProb, freqScore, patternScore, prefixScore, source }
+
+  // 1. Bigram predictions following cleanPrev in dataset
+  if (cleanPrev && bigramNextMap.has(cleanPrev)) {
+    const nextMap = bigramNextMap.get(cleanPrev);
+    let totalCount = 0;
+    for (const c of nextMap.values()) totalCount += c;
+
+    for (const [nextW, cnt] of nextMap.entries()) {
+      if (cleanPrefix && !nextW.startsWith(cleanPrefix)) continue;
+      if (!dictionarySet.has(nextW) && !verifiedWordsCache.has(nextW)) continue;
+      const prob = totalCount > 0 ? cnt / totalCount : 0;
+      const bigramScore = Math.min(1.0, 0.35 + 0.65 * Math.sqrt(prob));
+      candidateScores.set(nextW, {
+        bigramScore,
+        source: 'bigram',
+      });
+    }
+  }
+
+  // 2. Prefix-based dictionary & dataset word structure completion
+  if (cleanPrefix && cleanPrefix.length >= 1) {
+    let checked = 0;
+    for (const dbWord of dictionarySet) {
+      if (dbWord.startsWith(cleanPrefix) && dbWord !== cleanPrefix) {
+        if (!candidateScores.has(dbWord)) {
+          candidateScores.set(dbWord, {
+            bigramScore: 0,
+            source: 'pattern',
+          });
+        }
+        checked++;
+        if (checked >= 80 && candidateScores.size >= 40) break;
+      }
+    }
+  }
+
+  // 3. Fallback: custom sandhi rules succeedingWord if prevWord matches
+  if (cleanPrev) {
+    for (const rule of customSandhiRulesCache) {
+      if (rule.precedingWord === cleanPrev && rule.succeedingWord) {
+        const w = rule.succeedingWord;
+        if (!cleanPrefix || w.startsWith(cleanPrefix)) {
+          const existing = candidateScores.get(w);
+          candidateScores.set(w, {
+            bigramScore: Math.max(existing?.bigramScore || 0, 0.75),
+            source: 'pattern',
+          });
         }
       }
     }
   }
 
-  // 2. Short words fallback: if suggestions are few, find other 2-letter words starting with the same consonant series
-  if (queryGrammarLen === 2 && suggestions.size < 5) {
-    for (const dbWord of dictionarySet) {
-      if (suggestions.size >= 5) break;
-      if (getTamilGrammaticalLength(dbWord) === 2 && dbWord.charAt(0) === queryFirstChar) {
-        suggestions.add(dbWord);
-      }
+  const results = [];
+  for (const [cand, info] of candidateScores.entries()) {
+    const patternScore = getWordStructurePatternScore(cleanPrefix, cand, cleanPrev, '');
+    const prefixScore = cleanPrefix
+      ? Math.min(1.0, cleanPrefix.length / Math.max(1, cand.length))
+      : 0;
+
+    let combined;
+    if (cleanPrev && cleanPrefix) {
+      combined = info.bigramScore * 0.45 + patternScore * 0.30 + prefixScore * 0.25;
+    } else if (cleanPrev) {
+      combined = info.bigramScore * 0.65 + patternScore * 0.35;
+    } else {
+      combined = prefixScore * 0.55 + patternScore * 0.45;
     }
+
+    const percentage = Math.max(1, Math.min(99, Math.round(combined * 100)));
+    results.push({
+      word: cand,
+      percentage,
+      source: info.source,
+    });
   }
 
-  // 3. Exact word variations check (stripping suffix, etc.)
-  for (const suffix of TAMIL_SUFFIXES) {
-    if (query.endsWith(suffix) && query.length > suffix.length + 1) {
-      const root = query.slice(0, -suffix.length);
-      if (dictionarySet.has(root)) {
-        suggestions.add(root);
-      }
-      if (dictionarySet.has(root + 'ம்')) {
-        suggestions.add(root + 'ம்');
-      }
-    }
-  }
-
-  // 4. Sandhi variations check
-  const sandhiChars = ['க்', 'ச்', 'த்', 'ப்'];
-  const lastChar = query.slice(-1);
-  if (['க்', 'ச்', 'த்', 'ப்'].includes(lastChar) && query.length > 2) {
-    const stripped = query.slice(0, -1);
-    if (dictionarySet.has(stripped)) {
-      suggestions.add(stripped);
-    }
-  }
-  for (const sc of sandhiChars) {
-    const candidate = query + sc;
-    if (dictionarySet.has(candidate)) {
-      suggestions.add(candidate);
-    }
-  }
-
-  // Sort by similarity descending
-  const result = Array.from(suggestions)
-    .map(w => ({ word: w, similarity: getSimilarity(query, w) }))
-    .sort((a, b) => b.similarity - a.similarity)
-    .map(item => item.word)
-    .slice(0, 5); // Limit to top 5 suggestions
-
-  return result;
+  results.sort((a, b) => b.percentage - a.percentage || a.word.localeCompare(b.word));
+  return results.slice(0, maxResults);
 }
 
 // ===================================================================
@@ -1189,6 +1689,7 @@ async function reloadCustomSandhiRulesCache() {
     for (const rule of customSandhiRulesCache) {
       customSandhiWordsSet.add(rule.precedingWord);
       customSandhiWordsSet.add(rule.succeedingWord);
+      recordDatasetTextPatterns(`${rule.precedingWord} ${rule.succeedingWord}`, 3);
     }
   } catch (err) {
     console.error('Failed to reload custom sandhi rules cache:', err.message);
@@ -1395,6 +1896,10 @@ module.exports = {
   analyzeDataset,
   bulkInsertWords,
   getSpellingSuggestions,
+  getScoredSpellingSuggestions,
+  predictNextWords,
+  splitTamilGraphemes,
+  findPositionalGraphemeMatches,
   // System Words exports
   getSystemWords,
   addSystemWord,

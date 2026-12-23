@@ -734,7 +734,13 @@ export const addDictionaryWord = async (word: string): Promise<{ success: boolea
     headers: getAuthHeaders(),
     body: JSON.stringify({ word })
   });
-  return await handleResponse(res);
+  const data = await handleResponse(res);
+  if (data?.success && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tamil-dictionary-updated', {
+      detail: { action: 'add', word: data.word || word }
+    }));
+  }
+  return data;
 };
 
 export const updateDictionaryWord = async (oldWord: string, newWord: string, isCustom: boolean): Promise<{ word: string, updated: boolean }> => {
@@ -743,7 +749,16 @@ export const updateDictionaryWord = async (oldWord: string, newWord: string, isC
     headers: getAuthHeaders(),
     body: JSON.stringify({ oldWord, newWord, isCustom: isCustom ? 1 : 0 })
   });
-  return await handleResponse(res);
+  const data = await handleResponse(res);
+  if (data?.updated && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tamil-dictionary-updated', {
+      detail: { action: 'delete', word: oldWord }
+    }));
+    window.dispatchEvent(new CustomEvent('tamil-dictionary-updated', {
+      detail: { action: 'add', word: data.word || newWord }
+    }));
+  }
+  return data;
 };
 
 export const deleteDictionaryWord = async (word: string): Promise<{ success: boolean, deleted: boolean, word?: string, message?: string }> => {
@@ -767,7 +782,13 @@ export const importDictionaryWords = async (words: string[], isCustom: boolean):
     headers: getAuthHeaders(),
     body: JSON.stringify({ words, isCustom: isCustom ? 1 : 0 })
   });
-  return await handleResponse(res);
+  const data = await handleResponse(res);
+  if (data?.success && data?.count > 0 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tamil-dictionary-updated', {
+      detail: { action: 'bulk-add', words }
+    }));
+  }
+  return data;
 };
 
 export const analyzeDataset = async (text: string): Promise<DatasetAnalysisResult> => {
@@ -1520,12 +1541,77 @@ export const addTamilWord = async (word: string): Promise<{ success: boolean; wo
   return data;
 };
 
+export interface ScoredSpellingSuggestion {
+  word: string;
+  percentage: number;
+  similarityScore?: number;
+  patternScore?: number;
+  contextScore?: number;
+}
+
+export interface WordPredictionItem {
+  word: string;
+  percentage: number;
+  source?: 'bigram' | 'pattern' | 'frequency';
+}
+
 export const getSpellingSuggestions = async (word: string): Promise<string[]> => {
   const res = await fetch(`${API_URL}/dictionary/suggest?word=${encodeURIComponent(word)}`, {
     headers: getAuthHeaders()
   });
   const data = await handleResponse(res);
   return data.suggestions || [];
+};
+
+export const getScoredSpellingSuggestions = async (
+  word: string,
+  options?: { prevWord?: string; nextWord?: string; limit?: number }
+): Promise<ScoredSpellingSuggestion[]> => {
+  const params = new URLSearchParams({ word });
+  if (options?.prevWord) params.set('prevWord', options.prevWord);
+  if (options?.nextWord) params.set('nextWord', options.nextWord);
+  if (options?.limit) params.set('limit', String(options.limit));
+
+  const res = await fetch(`${API_URL}/dictionary/suggest?${params.toString()}`, {
+    headers: getAuthHeaders()
+  });
+  const data = await handleResponse(res);
+  if (Array.isArray(data.scoredSuggestions)) {
+    return data.scoredSuggestions
+      .map((s: any) => ({
+        word: String(s?.word || ''),
+        percentage: Math.max(1, Math.min(100, Number(s?.percentage) || 0)),
+        similarityScore: typeof s?.similarityScore === 'number' ? s.similarityScore : undefined,
+        patternScore: typeof s?.patternScore === 'number' ? s.patternScore : undefined,
+        contextScore: typeof s?.contextScore === 'number' ? s.contextScore : undefined,
+      }))
+      .filter((s: ScoredSpellingSuggestion) => s.word.length > 0)
+      .sort((a: ScoredSpellingSuggestion, b: ScoredSpellingSuggestion) => b.percentage - a.percentage);
+  }
+  return (data.suggestions || []).map((w: string, idx: number) => ({
+    word: w,
+    percentage: Math.max(50, 95 - idx * 8),
+  }));
+};
+
+export const predictTamilNextWords = async (
+  options: { prevWord?: string; prefix?: string; limit?: number }
+): Promise<WordPredictionItem[]> => {
+  const res = await fetch(`${API_URL}/dictionary/predict`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(options || {})
+  });
+  const data = await handleResponse(res);
+  const items: WordPredictionItem[] = Array.isArray(data?.predictions) ? data.predictions : [];
+  return items
+    .map(p => ({
+      word: String(p?.word || ''),
+      percentage: Math.max(1, Math.min(100, Number(p?.percentage) || 0)),
+      source: p?.source,
+    }))
+    .filter(p => p.word.length > 0)
+    .sort((a, b) => b.percentage - a.percentage);
 };
 
 export interface SqliteCorpusEntry {

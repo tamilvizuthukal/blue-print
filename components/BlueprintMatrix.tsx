@@ -1690,7 +1690,7 @@ const ItemCard: React.FC<ItemCardProps> = ({
   const optionBSubUnits = optionBUnit?.subUnits || [];
   const optionBSubUnit = optionBSubUnits.find(su => su.id === (item.subUnitIdB || item.subUnitId)) || optionBSubUnits[0];
 
-  const getSubUnitLOOptions = (subUnit?: any, unit?: any, savedValue?: string): string[] => {
+  const getSubUnitLOOptions = (subUnit?: any, unit?: any, savedValue?: string, targetMarks?: number): string[] => {
     const seen = new Set<string>();
     const list: string[] = [];
     const push = (val?: string) => {
@@ -1701,12 +1701,20 @@ const ItemCard: React.FC<ItemCardProps> = ({
       }
     };
     if (savedValue) push(savedValue);
+    if (Array.isArray(unit?.markBasedLos) && targetMarks) {
+      unit.markBasedLos
+        .filter((lo: any) => Number(lo.marks) === Number(targetMarks))
+        .forEach((lo: any) => push(lo.text));
+    }
     subUnit?.learningOutcomeList?.forEach((lo: string) => push(lo));
     subUnit?.lessons?.forEach((lesson: any) => {
       lesson?.learningOutcomeList?.forEach((lo: string) => push(lo));
       String(lesson?.learningOutcomes || '').split(/\r?\n/).forEach(push);
     });
     String(subUnit?.learningOutcomes || '').split(/\r?\n/).forEach(push);
+    if (Array.isArray(unit?.markBasedLos)) {
+      unit.markBasedLos.forEach((lo: any) => push(lo.text));
+    }
     if (list.length === 0 || (list.length === 1 && savedValue?.trim() === list[0])) {
       String(unit?.learningOutcomes || '').split(/\r?\n/).forEach(push);
     }
@@ -1714,13 +1722,13 @@ const ItemCard: React.FC<ItemCardProps> = ({
   };
 
   const loOptionsA = useMemo(
-    () => getSubUnitLOOptions(currentSubUnit, currentUnit, item.learningOutcome),
-    [currentSubUnit, currentUnit, item.learningOutcome]
+    () => getSubUnitLOOptions(currentSubUnit, currentUnit, item.learningOutcome, item.marksPerQuestion),
+    [currentSubUnit, currentUnit, item.learningOutcome, item.marksPerQuestion]
   );
 
   const loOptionsB = useMemo(
-    () => getSubUnitLOOptions(optionBSubUnit, optionBUnit, item.learningOutcomeB),
-    [optionBSubUnit, optionBUnit, item.learningOutcomeB]
+    () => getSubUnitLOOptions(optionBSubUnit, optionBUnit, item.learningOutcomeB, item.marksPerQuestionB ?? item.marksPerQuestion),
+    [optionBSubUnit, optionBUnit, item.learningOutcomeB, item.marksPerQuestionB, item.marksPerQuestion]
   );
 
   // Lock background page scrolling while Edit Modal is open

@@ -1,7 +1,20 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import { runTamilGrammarCheck, GrammarExplanation, WordPosInfo } from '../utils/tamilChecker';
-import { checkTamilSpelling, addTamilWord, deleteDictionaryWord, getGrammarRules, getSpellingSuggestions, getSystemWordsSnapshot, addSystemWord, addCustomSandhiRule, skipGrammarWordAndCreateRule } from '../services/db';
+import {
+  checkTamilSpelling,
+  addTamilWord,
+  deleteDictionaryWord,
+  getGrammarRules,
+  getScoredSpellingSuggestions,
+  predictTamilNextWords,
+  ScoredSpellingSuggestion,
+  WordPredictionItem,
+  getSystemWordsSnapshot,
+  addSystemWord,
+  addCustomSandhiRule,
+  skipGrammarWordAndCreateRule,
+} from '../services/db';
 import { Sparkles, Check, Plus, X, Trash2 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import Swal from 'sweetalert2';
@@ -113,7 +126,7 @@ interface TooltipState {
   visible: boolean;
   wordIndex: number;
   positionAbove: boolean;
-  spellingSuggestions?: string[];
+  spellingSuggestions?: ScoredSpellingSuggestion[];
   loadingSuggestions?: boolean;
 }
 
@@ -149,6 +162,27 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     loadingSuggestions: false
   });
   const [showExplanation, setShowExplanation] = useState(false);
+  const [wordPrediction, setWordPrediction] = useState<{
+    visible: boolean;
+    items: WordPredictionItem[];
+    x: number;
+    y: number;
+    prevWord: string;
+    prefix: string;
+    clickedWord?: string;
+    clickedIndex?: number;
+    isSpellingError?: boolean;
+    loading?: boolean;
+  }>({
+    visible: false,
+    items: [],
+    x: 0,
+    y: 0,
+    prevWord: '',
+    prefix: '',
+  });
+  const predictionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const predictionRequestIdRef = useRef(0);
   const [contextMenu, setContextMenu] = useState<{
     visible: boolean;
     word: string;
@@ -316,6 +350,33 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   // Caret save/restore utilities
   const getCaretCharacterOffsetWithin = (element: HTMLElement): number => {
+    // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return 0;
     const range = sel.getRangeAt(0);
@@ -394,6 +455,33 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
   const setCaretPosition = (element: HTMLElement, offset: number) => {
     const range = document.createRange();
+    // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
     const sel = window.getSelection();
     if (!sel) return;
 
@@ -634,7 +722,11 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           if (res && ranges.length < MAX_HIGHLIGHT_RANGES) {
             const normCleaned = (res.cleaned || '').normalize('NFC');
             const isRecentlyAdded = recentlyAddedWordsRef.current.has(normCleaned);
-            const isWordMisspelled = !isRecentlyAdded && misspelledSet.has(normCleaned);
+            const subTokens = normCleaned.match(/[\u0B80-\u0BFF]+/g) || [];
+            const isWordMisspelled = !isRecentlyAdded && (
+              misspelledSet.has(normCleaned) ||
+              subTokens.some(st => !recentlyAddedWordsRef.current.has(st) && misspelledSet.has(st))
+            );
 
             // correct_grammar bypass: இந்த வார்த்தைகளை இலக்கணப் பிழையாக காட்டக்கூடாது
             const isCorrectGrammarWord = correctGrammarWords.has(res.original) || correctGrammarWords.has(res.cleaned);
@@ -652,6 +744,16 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                 reasons: ['இந்த வார்த்தையை சரிபார்க்கவும்'],
                 index: res.index
               });
+            } else if (!isCorrectGrammarWord && isWordMisspelled) {
+              // Words not in database are always shown in red immediately
+              ranges.push({
+                start: offset,
+                end: offset + tokenLen,
+                word: res.original,
+                type: 'spelling-error',
+                reasons: [],
+                index: res.index
+              });
             } else if (!isCorrectGrammarWord && !isSkippedGrammar && res.status !== 'correct') {
               ranges.push({
                 start: offset,
@@ -665,15 +767,6 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                 sandhiDecision: res.sandhiDecision,
                 ruleId: res.ruleId,
                 mergeWithNext: res.mergeWithNext,
-                index: res.index
-              });
-            } else if (!isCorrectGrammarWord && isWordMisspelled) {
-              ranges.push({
-                start: offset,
-                end: offset + tokenLen,
-                word: res.original,
-                type: 'spelling-error',
-                reasons: [],
                 index: res.index
               });
             }
@@ -763,8 +856,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     }
   };
 
-  // Run SQLite-based spelling check asynchronously (debounced)
-  const triggerSpellingCheck = (text: string) => {
+  // Run SQLite-based spelling check asynchronously (debounced, or immediate when requested)
+  const triggerSpellingCheck = (text: string, immediate = false) => {
     if (spellingTimeout.current) clearTimeout(spellingTimeout.current);
     
     // Strip HTML to get plain text, normalising space symbols
@@ -776,6 +869,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     }
 
     setIsChecking(true);
+    const delay = immediate ? 0 : (cleanText.length > 10000 ? 400 : 150);
     spellingTimeout.current = setTimeout(async () => {
       if (isCheckingSpelling.current) {
         pendingSpellCheckRef.current = cleanText;
@@ -801,7 +895,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         isCheckingSpelling.current = false;
         setIsChecking(false);
       }
-    }, cleanText.length > 10000 ? 500 : 200); // Dynamic spelling check debounce
+    }, delay); // Dynamic spelling check debounce
   };
 
   // First sync
@@ -847,13 +941,12 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     }
   }, [value]);
 
-  // Re-run highlight when misspelled words update
+  // Re-run highlight immediately when misspelled words update
   useEffect(() => {
     if (!editorRef.current || isComposingRef.current) return;
     const rawText = getRawTextFromElement(editorRef.current);
     if (!rawText.trim()) return;
-    const isFocused = document.activeElement === editorRef.current;
-    triggerHighlight(rawText, misspelled, !isFocused);
+    triggerHighlight(rawText, misspelled, rawText.length < 3000);
   }, [misspelled]);
 
   // Re-run highlight when custom rules or system words update
@@ -874,8 +967,24 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         .trim();
 
     const handleDictUpdate = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ action?: string; word?: string }>).detail;
-      if (!detail?.word || !editorRef.current) return;
+      const detail = (ev as CustomEvent<{ action?: string; word?: string; words?: string[] }>).detail;
+      if (!editorRef.current) return;
+
+      if (detail?.action === 'bulk-add' && Array.isArray(detail.words) && detail.words.length > 0) {
+        const addedSet = new Set(detail.words.map(normalizeTok).filter(Boolean));
+        addedSet.forEach(w => recentlyAddedWordsRef.current.add(w));
+        setMisspelled(prev => {
+          const next = prev.filter(w => !addedSet.has(normalizeTok(w)));
+          if (editorRef.current) {
+            const rawText = getRawTextFromElement(editorRef.current);
+            triggerHighlight(rawText, next, true);
+          }
+          return next;
+        });
+        return;
+      }
+
+      if (!detail?.word) return;
       const targetWord = normalizeTok(detail.word);
       if (!targetWord) return;
 
@@ -902,7 +1011,23 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
       } else if (detail.action === 'delete') {
         recentlyAddedWordsRef.current.delete(targetWord);
         const rawText = getRawTextFromElement(editorRef.current);
-        triggerSpellingCheck(rawText);
+        const matchingTokens = rawText
+          .split(/\s+/)
+          .map(normalizeTok)
+          .filter(tok => tok && tok === targetWord);
+
+        if (matchingTokens.length > 0) {
+          setMisspelled(prev => {
+            const nextSet = new Set(prev.map(normalizeTok));
+            matchingTokens.forEach(t => nextSet.add(t));
+            const next = Array.from(nextSet);
+            if (editorRef.current) {
+              triggerHighlight(rawText, next, true);
+            }
+            return next;
+          });
+        }
+        triggerSpellingCheck(rawText, true);
       }
     };
 
@@ -1003,11 +1128,255 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     isMobileView,
   ]);
 
+  const triggerWordPrediction = (rawText: string) => {
+    if (predictionTimeoutRef.current) clearTimeout(predictionTimeoutRef.current);
+    if (!editorRef.current || document.activeElement !== editorRef.current || disabled) {
+      setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+
+    // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) {
+      setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+
+    const caretOffset = getCaretCharacterOffsetWithin(editorRef.current);
+    const textBeforeCaret = rawText.slice(0, caretOffset);
+    if (!textBeforeCaret || /\n$/.test(textBeforeCaret)) {
+      setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+
+    const trailingSpaceMatch = textBeforeCaret.match(/[\u0B80-\u0BFF]+\s+$/);
+    const currentTokenMatch = textBeforeCaret.match(/([\u0B80-\u0BFF]+)$/);
+
+    let prevWord = '';
+    let prefix = '';
+
+    if (trailingSpaceMatch) {
+      const tokens = textBeforeCaret.trim().split(/\s+/).map(t => t.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '')).filter(Boolean);
+      prevWord = tokens[tokens.length - 1] || '';
+      prefix = '';
+    } else if (currentTokenMatch && currentTokenMatch[1].length >= 2) {
+      prefix = currentTokenMatch[1];
+      const beforePrefix = textBeforeCaret.slice(0, textBeforeCaret.length - prefix.length).trim();
+      const prevTokens = beforePrefix.split(/\s+/).map(t => t.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '')).filter(Boolean);
+      prevWord = prevTokens[prevTokens.length - 1] || '';
+    } else {
+      setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+
+    if (!prevWord && prefix.length < 2) {
+      setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+
+    const range = sel.getRangeAt(0).cloneRange();
+    const rect = range.getBoundingClientRect();
+    const editorRect = editorRef.current.getBoundingClientRect();
+    const x = Math.max(8, Math.min(rect.left || editorRect.left, window.innerWidth - 270));
+    const y = (rect.bottom || editorRect.top + 32) + 6;
+
+    const reqId = ++predictionRequestIdRef.current;
+    predictionTimeoutRef.current = setTimeout(async () => {
+      try {
+        const [predItems, spellItems] = await Promise.all([
+          predictTamilNextWords({ prevWord, prefix, limit: 8 }).catch(() => []),
+          prefix.length >= 2
+            ? getScoredSpellingSuggestions(prefix, { prevWord, limit: 10 }).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        if (predictionRequestIdRef.current !== reqId) return;
+
+        const mergedMap = new Map<string, WordPredictionItem>();
+        for (const it of [...predItems, ...spellItems]) {
+          const w = String(it?.word || '').trim();
+          if (!w) continue;
+          const pct = Number(it?.percentage ?? 0);
+          const prev = mergedMap.get(w);
+          if (!prev || pct > prev.percentage) {
+            mergedMap.set(w, { word: w, percentage: pct, similarityScore: pct, contextScore: 0 });
+          }
+        }
+        const sorted = Array.from(mergedMap.values()).sort((a, b) => b.percentage - a.percentage);
+        const topPct = sorted[0]?.percentage ?? 0;
+        const minAllowed = topPct >= 85 ? Math.max(70, topPct - 22) : 55;
+        const filtered = sorted.filter(s => s.percentage >= minAllowed);
+        const items = (filtered.length > 0 ? filtered : sorted.slice(0, 5)).slice(0, 8);
+
+        if (!editorRef.current || document.activeElement !== editorRef.current || items.length === 0) {
+          setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
+          return;
+        }
+        setWordPrediction({
+          visible: true,
+          items,
+          x,
+          y: Math.min(y, window.innerHeight - 230),
+          prevWord,
+          prefix,
+          isSpellingError: false,
+          loading: false,
+        });
+      } catch {
+        // Ignore prediction fetch errors silently
+      }
+    }, 180);
+  };
+
+  const applyWordPrediction = (predictedWord: string) => {
+    if (!editorRef.current || !predictedWord) return;
+    editorRef.current.focus();
+    // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+
+    const range = sel.getRangeAt(0);
+    let anchor: Node | null = range.startContainer;
+    const isTamilChar = (ch: string) => /[\u0B80-\u0BFF]/.test(ch);
+
+    // If caret is inside a highlight span, replace the entire span so no fragment remains
+    const parentEl = anchor.nodeType === Node.TEXT_NODE ? anchor.parentElement : (anchor as HTMLElement);
+    const highlightSpan = parentEl?.closest?.(
+      '.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-spelling-highlight, .tamil-alert-highlight'
+    );
+    if (highlightSpan && editorRef.current.contains(highlightSpan)) {
+      const replacementText = `${predictedWord} `;
+      const textNode = document.createTextNode(replacementText);
+      highlightSpan.replaceWith(textNode);
+      editorRef.current.normalize();
+      const newRange = document.createRange();
+      newRange.setStart(textNode, replacementText.length);
+      newRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(newRange);
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      handleInput(false);
+      return;
+    }
+
+    if (anchor.nodeType === Node.TEXT_NODE) {
+      const node = anchor as Text;
+      const text = node.nodeValue || '';
+      const offset = range.startOffset;
+
+      // Expand both backward and forward to capture the FULL word (no leftover suffix after caret)
+      let start = offset;
+      while (start > 0 && isTamilChar(text[start - 1])) {
+        start--;
+      }
+      let end = offset;
+      while (end < text.length && isTamilChar(text[end])) {
+        end++;
+      }
+
+      if (end > start) {
+        const hasTrailingSpace = end < text.length && (text[end] === ' ' || text[end] === '\u00a0');
+        const replacement = hasTrailingSpace ? predictedWord : `${predictedWord} `;
+        const delRange = document.createRange();
+        delRange.setStart(node, start);
+        delRange.setEnd(node, end);
+        sel.removeAllRanges();
+        sel.addRange(delRange);
+        document.execCommand('insertText', false, replacement);
+      } else {
+        document.execCommand('insertText', false, `${predictedWord} `);
+      }
+    } else {
+      document.execCommand('insertText', false, `${predictedWord} `);
+    }
+
+    setWordPrediction(prev => ({ ...prev, visible: false }));
+    handleInput(false);
+  };
+
   const handleInput = (isComposingEvent = false) => {
     if (!editorRef.current) return;
     if (isComposingRef.current || isComposingEvent) return;
 
     // Prevent typing inside an existing highlight span from turning all subsequent text red
+    // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) {
       let anchor: Node | null = sel.anchorNode;
@@ -1047,6 +1416,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
 
     // Trigger visual highlight update (debounced)
     triggerHighlight(rawText, misspelled, false);
+
+    // Trigger next-word prediction based on dataset word patterns
+    triggerWordPrediction(rawText);
 
     // Standard sanitize and pass changes to parent
     const cleanHTML = stripLeadingNbspHtml(DOMPurify.sanitize(rawHTML, {
@@ -1130,6 +1502,77 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         }
       }
 
+      if (isSpelling) {
+        setTooltip(prev => ({ ...prev, visible: false }));
+        const cleanQuery = word.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim() || word;
+        let prevWord = '';
+        let nextWord = '';
+        if (editorRef.current) {
+          const fullText = getRawTextFromElement(editorRef.current);
+          const tokens = fullText
+            .split(/\s+/)
+            .map(w => w.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim())
+            .filter(Boolean);
+          const targetIdx = index >= 0 && tokens[index] ? index : tokens.indexOf(cleanQuery);
+          if (targetIdx > 0) prevWord = tokens[targetIdx - 1] || '';
+          if (targetIdx >= 0 && targetIdx + 1 < tokens.length) nextWord = tokens[targetIdx + 1] || '';
+        }
+
+        const predX = Math.max(8, Math.min(rect.left, window.innerWidth - 286));
+        const predY = positionAbove ? Math.max(8, rect.top - 180) : Math.min(rect.bottom + 6, window.innerHeight - 240);
+        const reqId = ++predictionRequestIdRef.current;
+
+        setWordPrediction({
+          visible: true,
+          items: [],
+          x: predX,
+          y: predY,
+          prevWord,
+          prefix: cleanQuery,
+          clickedWord: word,
+          clickedIndex: index,
+          isSpellingError: true,
+          loading: true,
+        });
+
+        Promise.all([
+          getScoredSpellingSuggestions(cleanQuery, { prevWord, nextWord, limit: 10 }).catch(() => []),
+          predictTamilNextWords({ prevWord, prefix: cleanQuery, limit: 8 }).catch(() => []),
+        ])
+          .then(([spellSuggestions, predSuggestions]) => {
+            if (predictionRequestIdRef.current !== reqId) return;
+            const mergedMap = new Map<string, WordPredictionItem>();
+            for (const s of [...spellSuggestions, ...predSuggestions]) {
+              const w = String(s?.word || '').trim();
+              if (!w || w === cleanQuery) continue;
+              const pct = Number(s?.percentage ?? 0);
+              const existing = mergedMap.get(w);
+              if (!existing || pct > existing.percentage) {
+                mergedMap.set(w, { word: w, percentage: pct, similarityScore: pct, contextScore: 0 });
+              }
+            }
+            const sorted = Array.from(mergedMap.values()).sort((a, b) => b.percentage - a.percentage);
+            const topPct = sorted[0]?.percentage ?? 0;
+            const minAllowed = topPct >= 85 ? Math.max(70, topPct - 22) : 55;
+            const filtered = sorted.filter(s => s.percentage >= minAllowed);
+            const mergedList = filtered.length > 0 ? filtered : sorted.slice(0, 4);
+
+            setWordPrediction(prev => {
+              if (!prev.visible || prev.clickedWord !== word) return prev;
+              return {
+                ...prev,
+                items: mergedList,
+                loading: false,
+              };
+            });
+          })
+          .catch(() => {
+            setWordPrediction(prev => (prev.clickedWord === word ? { ...prev, loading: false } : prev));
+          });
+        return;
+      }
+
+      setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
       setShowExplanation(false);
       setTooltip({
         word,
@@ -1149,33 +1592,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         wordIndex: index,
         positionAbove,
         spellingSuggestions: [],
-        loadingSuggestions: isSpelling
+        loadingSuggestions: false
       });
-
-      if (isSpelling) {
-        const cleanQuery = word.replace(/^[.,!?;:'"()[\]{}]+|[.,!?;:'"()[\]{}]+$/g, '').trim() || word;
-        getSpellingSuggestions(cleanQuery)
-          .then(suggestions => {
-            setTooltip(prev => {
-              if (prev.word !== word || !prev.visible) return prev;
-              return {
-                ...prev,
-                spellingSuggestions: suggestions,
-                loadingSuggestions: false
-              };
-            });
-          })
-          .catch(err => {
-            console.error('Error fetching spelling suggestions:', err);
-            setTooltip(prev => {
-              if (prev.word !== word) return prev;
-              return {
-                ...prev,
-                loadingSuggestions: false
-              };
-            });
-          });
-      }
     } else {
       setTooltip(prev => ({ ...prev, visible: false }));
     }
@@ -1255,6 +1673,33 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
     const y = Math.max(margin, Math.min(clientY, window.innerHeight - 180));
 
     // 1. Check if the user explicitly selected a word in the editor (for Remove from Database)
+    // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
     const sel = window.getSelection();
     const hasSelection = Boolean(
       sel &&
@@ -1645,8 +2090,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
   };
 
   // Action: Add word to spelling dictionary and clear all matching red highlights immediately
-  const addToDictionary = async () => {
-    const wordToAdd = tooltip.word;
+  const addToDictionary = async (overrideWord?: string) => {
+    const wordToAdd = overrideWord || tooltip.word || wordPrediction.clickedWord;
     if (!wordToAdd || !editorRef.current) return;
 
     const normalizeToken = (s: string) =>
@@ -1693,6 +2138,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         setMisspelled(nextMisspelled);
         setActiveHighlightSpan(null);
         setTooltip(prev => ({ ...prev, visible: false }));
+        setWordPrediction(prev => ({ ...prev, visible: false }));
 
         // Immediately re-run highlight synchronously so red underline disappears even while focused
         const rawText = getRawTextFromElement(editorRef.current);
@@ -1783,6 +2229,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         }}
         onBlur={(e) => {
           isComposingRef.current = false;
+          setWordPrediction(prev => (prev.visible ? { ...prev, visible: false } : prev));
           handleInput(false);
           if (restProps.onBlur) restProps.onBlur(e as any);
         }}
@@ -1813,7 +2260,34 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
             const touch = e.touches[0];
             const target = e.target as HTMLElement;
             const grammarSpan = isAdminUser ? target.closest('.tamil-grammar-highlight, .tamil-usage-highlight, .tamil-alert-highlight') : null;
-            const sel = window.getSelection();
+            // If triggered from a clicked spelling-error span, replace that exact span cleanly
+    if (wordPrediction.isSpellingError && wordPrediction.clickedWord) {
+      const normalizeTok = (s: string) =>
+        (s || '').normalize('NFC').replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+      const targetNorm = normalizeTok(wordPrediction.clickedWord);
+      const spans = Array.from(editorRef.current.querySelectorAll('.tamil-spelling-highlight'));
+      let targetSpan: Element | null = null;
+      if (wordPrediction.clickedIndex !== undefined) {
+        targetSpan = spans.find(sp => Number(sp.getAttribute('data-index')) === wordPrediction.clickedIndex) || null;
+      }
+      if (!targetSpan) {
+        targetSpan = spans.find(sp => normalizeTok(sp.getAttribute('data-word') || sp.textContent || '') === targetNorm) || null;
+      }
+      if (targetSpan) {
+        targetSpan.replaceWith(document.createTextNode(predictedWord));
+        editorRef.current.normalize();
+      } else {
+        const rawHTML = editorRef.current.innerHTML;
+        const esc = wordPrediction.clickedWord.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        editorRef.current.innerHTML = rawHTML.replace(new RegExp(esc, 'g'), predictedWord);
+      }
+      handleInput();
+      setWordPrediction(prev => ({ ...prev, visible: false }));
+      addTamilWord(predictedWord).catch(() => {});
+      return;
+    }
+
+    const sel = window.getSelection();
             const hasActiveSelection = Boolean(
               sel &&
               !sel.isCollapsed &&
@@ -1858,6 +2332,9 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           if (restProps.onTouchCancel) restProps.onTouchCancel(e);
         }}
         onKeyDown={(e) => {
+          if (e.key === 'Escape' && wordPrediction.visible) {
+            setWordPrediction(prev => ({ ...prev, visible: false }));
+          }
           if (!isComposingRef.current && !(e.nativeEvent as any)?.isComposing && (e.key === ' ' || e.key === 'Enter' || e.key === '.' || e.key === '?' || e.key === '!')) {
             setTimeout(() => {
               if (editorRef.current && !isComposingRef.current) {
@@ -1865,6 +2342,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                 // Memory management: only run immediate highlight on space/punctuation if text is small (< 3000 chars)
                 const isSmall = textAfter.length < 3000;
                 triggerHighlight(textAfter, misspelled, isSmall);
+                triggerSpellingCheck(textAfter, isSmall);
               }
             }, 0);
           }
@@ -1985,8 +2463,8 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
         document.body
       )}
 
-      {/* Real-time Validation Interactive Tooltip */}
-      {tooltip.visible && mounted && document.body && createPortal(
+      {/* Real-time Grammar / Sandhi Validation Tooltip (Spelling uses the unified dropdown below) */}
+      {tooltip.visible && tooltip.type !== 'spelling-error' && mounted && document.body && createPortal(
         <>
           {isMobileView && (
             <div
@@ -2021,9 +2499,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
           <div className="flex justify-between items-center border-b pb-1.5 sm:pb-2 gap-1.5 sm:gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className={`text-[9px] sm:text-[10px] font-black uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded border ${
-                tooltip.type === 'spelling-error' 
-                  ? 'bg-rose-50 border-rose-200 text-rose-700' 
-                  : tooltip.type === 'grammar-error'
+                tooltip.type === 'grammar-error'
                     ? 'bg-blue-50 border-blue-200 text-blue-700'
                     : tooltip.type === 'alert-word'
                       ? 'bg-orange-50 border-orange-200 text-orange-700'
@@ -2031,9 +2507,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                         ? 'bg-amber-50 border-amber-200 text-amber-800'
                         : 'bg-emerald-50 border-emerald-200 text-emerald-700'
               }`}>
-                {tooltip.type === 'spelling-error' 
-                  ? 'எழுத்துப் பிழை (Spelling)' 
-                  : tooltip.type === 'grammar-error'
+                {tooltip.type === 'grammar-error'
                     ? 'மரபுப் பிழை (Usage)'
                     : tooltip.type === 'alert-word'
                       ? '⚠ கவனிக்கவும் (Alert)'
@@ -2064,51 +2538,7 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
             )}
           </div>
 
-          {/* Suggestions & Action Buttons */}
-          {tooltip.type === 'spelling-error' ? (
-            <div className="flex flex-col gap-2 mt-1">
-              {/* Spelling suggestions list */}
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-black text-rose-600 uppercase tracking-widest">மாற்றுப் பரிந்துரைகள் (Suggestions):</span>
-                
-                {tooltip.loadingSuggestions ? (
-                  <div className="flex items-center gap-2 py-1 text-slate-400">
-                    <div className="w-3.5 h-3.5 border-2 border-rose-500 border-t-transparent rounded-full animate-spin shrink-0" />
-                    <span className="text-[10px] font-bold">பரிந்துரைகளைத் தேடுகிறது...</span>
-                  </div>
-                ) : tooltip.spellingSuggestions && tooltip.spellingSuggestions.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 py-1">
-                    {tooltip.spellingSuggestions.map(sugg => (
-                      <button
-                        key={sugg}
-                        onClick={() => applySpellingCorrection(sugg)}
-                        className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-100 rounded-xl text-rose-700 font-extrabold text-xs transition active:scale-95 cursor-pointer"
-                        style={{ fontFamily: "'TAU-Pallai', 'Inter', sans-serif", fontSize: '13px' }}
-                      >
-                        {sugg}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-[10px] text-slate-400 italic py-1">
-                    பரிந்துரைகள் எதுவும் இல்லை (No suggestions)
-                  </div>
-                )}
-              </div>
-
-              <div className="border-t border-slate-100 my-1" />
-
-              <p className="hidden sm:block text-[10px] text-slate-400 italic leading-normal">
-                இந்த வார்த்தை சரியான வார்த்தையெனில் அகராதியில் சேர்க்கலாம்.
-              </p>
-              <button
-                onClick={addToDictionary}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] sm:text-xs py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl transition-all shadow-md shadow-blue-100 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border-0"
-              >
-                <Plus size={13} /> Add to Dictionary
-              </button>
-            </div>
-          ) : (
+          {/* Grammar Action Buttons */}
             <div className="flex flex-col gap-1.5 sm:gap-2.5">
               {tooltip.suggestion && (
                 <div 
@@ -2233,9 +2663,75 @@ export const GrammarHighlightEditor = forwardRef<HTMLDivElement, GrammarHighligh
                 </button>
               </div>
             </div>
-          )}
           </div>
         </>,
+        document.body
+      )}
+
+      {/* Unified Merged Suggestion & Word Prediction Dropdown List */}
+      {wordPrediction.visible && (wordPrediction.items.length > 0 || wordPrediction.loading || wordPrediction.isSpellingError) && !tooltip.visible && mounted && document.body && createPortal(
+        <div
+          id="tamil-word-prediction-menu"
+          onMouseDown={e => e.preventDefault()}
+          className="fixed z-[9995] bg-white border border-slate-200 rounded-xl shadow-xl w-[250px] sm:w-[280px] max-w-[calc(100vw-16px)] overflow-hidden flex flex-col animate-scale-in"
+          style={{ left: `${wordPrediction.x}px`, top: `${wordPrediction.y}px` }}
+        >
+          <div className="flex items-center justify-between px-2.5 py-1.5 bg-indigo-50/70 border-b border-indigo-100">
+            <span className="text-[10px] font-black text-indigo-700 uppercase tracking-wider truncate">
+              {wordPrediction.clickedWord ? `${wordPrediction.clickedWord} — பரிந்துரைகள்` : 'பரிந்துரை & சொல் கணிப்பு'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setWordPrediction(prev => ({ ...prev, visible: false }))}
+              className="text-slate-400 hover:text-slate-700 p-0.5 rounded-full hover:bg-white/70 transition-colors cursor-pointer border-0 bg-transparent shrink-0"
+              aria-label="மூடு"
+            >
+              <X size={12} />
+            </button>
+          </div>
+          {wordPrediction.loading ? (
+            <div className="flex items-center gap-2 px-3 py-2.5 text-slate-400">
+              <div className="w-3.5 h-3.5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin shrink-0" />
+              <span className="text-[11px] font-bold">பொருந்தும் சொற்கள் தேடுகிறது...</span>
+            </div>
+          ) : wordPrediction.items.length > 0 ? (
+            <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
+              {wordPrediction.items.map((item, idx) => (
+                <button
+                  key={`${item.word}-${idx}`}
+                  type="button"
+                  onClick={() => applyWordPrediction(item.word)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-white hover:bg-indigo-50/70 text-left transition-colors cursor-pointer border-0"
+                >
+                  <span
+                    className="text-slate-900 font-bold truncate"
+                    style={{ fontFamily: "'TAU-Paalai', 'TAU-Pallai', 'Inter', sans-serif", fontSize: '14px' }}
+                  >
+                    {item.word}
+                  </span>
+                  <span className="shrink-0 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    {item.percentage}%
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="px-3 py-2.5 text-[11px] text-slate-400 italic">
+              பொருந்தும் பரிந்துரைகள் இல்லை
+            </div>
+          )}
+          {wordPrediction.isSpellingError && wordPrediction.clickedWord && (
+            <div className="border-t border-slate-100 p-1.5 bg-slate-50/70">
+              <button
+                type="button"
+                onClick={() => addToDictionary(wordPrediction.clickedWord)}
+                className="w-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px] py-1.5 px-2.5 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Plus size={12} /> அகராதியில் சேர்
+              </button>
+            </div>
+          )}
+        </div>,
         document.body
       )}
 

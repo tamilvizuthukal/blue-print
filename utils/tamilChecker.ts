@@ -82,6 +82,7 @@ const RULE_CONFIG_MAP: Record<string, RuleConfigMeta> = {
   // Traditional & Agreement
   uyir_sandhi: { dbCategory: 'sandhi', dbRuleCode: 'uyir_sandhi' },
   marabu_vazhuu: { dbCategory: 'general', dbRuleCode: 'marabu_vazhuu' },
+  mayangoli_dannagaram: { dbCategory: 'general', dbRuleCode: 'mayangoli_dannagaram' },
   literary_author_skip: { dbCategory: 'general', dbRuleCode: 'literary_author_skip' },
   verb_agreement: { dbCategory: 'finite_verb', dbRuleCode: 'verb_agreement' },
   subject_predicate: { dbCategory: 'singular_plural', dbRuleCode: 'subject_predicate' },
@@ -1521,6 +1522,14 @@ const GNP_REASON_LABELS: Record<GenderNumberPerson, string> = {
 // 5. Main Check Engine Runner
 // ============================================================================
 
+// டகர வர்க்க எழுத்துக்கள் (ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ) முன் 'ண்' மட்டுமே வரும்; 'ன்' வராது.
+const DANNAGARAM_VIOLATION_RE = /ன்(ட(?:\u0BC6\u0BBE|\u0BC7\u0BBE|\u0BC6\u0BD7|[\u0BBE-\u0BC2\u0BC6-\u0BC8\u0BCA-\u0BCC])?)/g;
+const DANNAGARAM_LOANWORD_EXCEPTIONS = new Set([
+  'இன்டர்நெட்', 'இன்டர்வியூ', 'பிரின்டர்', 'சென்டர்', 'கமென்ட்', 'கன்டெய்னர்',
+  'கன்டென்ட்', 'சிலின்டர்', 'பென்டிரைவ்', 'டென்ட்', 'என்டர்', 'இன்டர்நேஷனல்',
+  'அண்டர்', 'கேலன்டர்', 'கவுன்டர்', 'பவுன்டரி',
+]);
+
 const MARABU_VAZHUU_MAP: Record<string, { suggestion: string; reason: string; example: string }> = {
   'சுவற்றில்': {
     suggestion: 'சுவரில்',
@@ -1849,6 +1858,39 @@ export function runTamilGrammarCheck(text: string, config?: any): WordAnalysis[]
       item.reasons.push(exp.explanation);
       return item;
     }
+
+    // 0.1. மயங்கொலி மற்றும் புணர்ச்சி விதி — டண்ணகரம் (ண் + டகர வர்க்கம்)
+    // ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ ஆகியவற்றிற்கு முன்னால் எப்போதும் 'ண்' மட்டுமே வரும்; 'ன்' வராது.
+    if (
+      curr.cleaned &&
+      curr.pos !== 'foreign' &&
+      !DANNAGARAM_LOANWORD_EXCEPTIONS.has(curr.cleaned) &&
+      !DANNAGARAM_LOANWORD_EXCEPTIONS.has(curr.baseWord) &&
+      DANNAGARAM_VIOLATION_RE.test(curr.cleaned) &&
+      isGrammarRuleActive('mayangoli_dannagaram', 'none', config)
+    ) {
+      DANNAGARAM_VIOLATION_RE.lastIndex = 0;
+      const fixedWord = curr.cleaned.replace(DANNAGARAM_VIOLATION_RE, 'ண்$1');
+      if (fixedWord !== curr.cleaned) {
+        const exp: GrammarExplanation = {
+          ruleId: 'mayangoli_dannagaram',
+          ruleTitle: 'மயங்கொலி மற்றும் புணர்ச்சி விதி — டண்ணகரம் (ண் + ட)',
+          category: 'எழுத்து',
+          explanation: `தமிழ் இலக்கணப் (மயங்கொலி மற்றும் புணர்ச்சி) விதிப்படி, டகர வர்க்க எழுத்துக்களான ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ ஆகியவற்றிற்கு முன்னால் எப்போதும் மூச்சுச் சுழியான டண்ணகரம் (ண்) மட்டுமே வரும்; ரன்னகரம் (ன்) வராது. எனவே '${curr.cleaned}' என்பது '${fixedWord}' எனத் திருத்தப்பட வேண்டும்.`,
+          example: 'மாட்டிக்கொண்டேன் (சரி) / மாட்டிக்கொன்டேன் (தவறு), கண்டேன், உண்டேன், நண்டு, வண்டு, தொண்டை',
+          word1Pos: curr.posLabelTamil,
+          word2Pos: '',
+          confidence: 'certain',
+        };
+        item.status = 'grammar-error';
+        item.suggestion = fixedWord;
+        item.ruleId = 'mayangoli_dannagaram';
+        item.detailedReasons!.push(exp);
+        item.reasons.push(exp.explanation);
+        return item;
+      }
+    }
+    DANNAGARAM_VIOLATION_RE.lastIndex = 0;
 
     if (!next) return item;
 

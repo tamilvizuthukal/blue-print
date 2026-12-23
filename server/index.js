@@ -1041,6 +1041,8 @@ const {
   analyzeDataset,
   bulkInsertWords,
   getSpellingSuggestions,
+  getScoredSpellingSuggestions,
+  predictNextWords,
   // System Words
   getSystemWords,
   addSystemWord,
@@ -1060,8 +1062,10 @@ const {
 
 app.post(['/dictionary/check', '/api/dictionary/check'], async (req, res, next) => {
   try {
-    const { text } = req.body;
-    const misspelled = await checkSpellingOfText(text);
+    const { text, strictDictionaryMode } = req.body;
+    const misspelled = await checkSpellingOfText(text, {
+      strictDictionaryMode: strictDictionaryMode !== undefined ? Boolean(strictDictionaryMode) : true,
+    });
     res.json({ misspelled });
   } catch (error) {
     next(error);
@@ -1070,9 +1074,24 @@ app.post(['/dictionary/check', '/api/dictionary/check'], async (req, res, next) 
 
 app.get(['/dictionary/suggest', '/api/dictionary/suggest'], async (req, res, next) => {
   try {
-    const { word } = req.query;
-    const suggestions = await getSpellingSuggestions(word);
-    res.json({ suggestions });
+    const { word, prevWord, nextWord, limit } = req.query;
+    const scoredSuggestions = await getScoredSpellingSuggestions(word, {
+      prevWord: typeof prevWord === 'string' ? prevWord : '',
+      nextWord: typeof nextWord === 'string' ? nextWord : '',
+      limit: limit ? Number(limit) : 8,
+    });
+    const suggestions = scoredSuggestions.map(item => item.word);
+    res.json({ suggestions, scoredSuggestions });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post(['/dictionary/predict', '/api/dictionary/predict'], async (req, res, next) => {
+  try {
+    const { prevWord = '', prefix = '', limit = 6 } = req.body || {};
+    const predictions = await predictNextWords({ prevWord, prefix, limit });
+    res.json({ predictions });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
@@ -1736,7 +1755,8 @@ const seedGrammarRules = async () => {
       { id: 'rule_42', category: 'general', ruleCode: 'general_error_3', ruleName: 'அது சென்றார்கள்', description: 'அஃறிணை ஒருமை எழுவாய்க்குப் பின் உயர்திணை பன்மை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 51 },
       { id: 'rule_43', category: 'general', ruleCode: 'general_error_4', ruleName: 'மாணவர்கள் வந்தான்', description: 'உயர்திணை பன்மை எழுவாய்க்குப் பின் ஒருமை வினைமுற்று வரும் பிழை.', isEnabled: true, priority: 52 },
       { id: 'rule_54', category: 'general', ruleCode: 'marabu_vazhuu', ruleName: 'மரபுப் பிழை & வழூஉச்சொல் திருத்தம்', description: 'வழூஉச்சொற்கள் மற்றும் மரபுப் பிழைகளைத் திருத்துதல். எ.கா: சுவற்றில் → சுவரில், முயர்ச்சி → முயற்சி, பதட்டம் → பதற்றம், அருகாமையில் → அருகில்.', isEnabled: true, priority: 53 },
-      { id: 'rule_53', category: 'general', ruleCode: 'literary_author_skip', ruleName: 'கவிதை, கதை, நூல் & ஆசிரியர் பெயர்கள் — ஒற்றுப்பிழை தவிர்ப்பு', description: 'கவிதை, கதை, நூல் தலைப்புகள் மற்றும் ஆசிரியர் பெயர்கள் வரும் இடங்களில் வல்லின ஒற்றுப்பிழை சரிபார்ப்பைத் தவிர்த்தல்.', isEnabled: true, priority: 54 }
+      { id: 'rule_55', category: 'general', ruleCode: 'mayangoli_dannagaram', ruleName: 'மயங்கொலி மற்றும் புணர்ச்சி — டண்ணகர விதி (ண் + ட)', description: 'டகர வர்க்க எழுத்துக்களான ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ ஆகியவற்றிற்கு முன்னால் எப்போதும் மூச்சுச் சுழியான டண்ணகரம் (ண்) மட்டுமே வரும்; ரன்னகரம் (ன்) வராது. எ.கா: மாட்டிக்கொன்டேன் → மாட்டிக்கொண்டேன், கன்டேன் → கண்டேன், உன்டேன் → உண்டேன், நன்டு → நண்டு, வன்டு → வண்டு, தொன்டை → தொண்டை.', isEnabled: true, priority: 54 },
+      { id: 'rule_53', category: 'general', ruleCode: 'literary_author_skip', ruleName: 'கவிதை, கதை, நூல் & ஆசிரியர் பெயர்கள் — ஒற்றுப்பிழை தவிர்ப்பு', description: 'கவிதை, கதை, நூல் தலைப்புகள் மற்றும் ஆசிரியர் பெயர்கள் வரும் இடங்களில் வல்லின ஒற்றுப்பிழை சரிபார்ப்பைத் தவிர்த்தல்.', isEnabled: true, priority: 55 }
     ];
 
     const ops = initialRules.map(rule => ({

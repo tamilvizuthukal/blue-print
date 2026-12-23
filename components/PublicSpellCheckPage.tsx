@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, Sun, Moon, Sparkles, Loader2, AlertCircle, HelpCircle, CheckCircle, BookOpen, X } from 'lucide-react';
+import { ChevronLeft, Sun, Moon, Sparkles, Loader2, AlertCircle, HelpCircle, CheckCircle, BookOpen, X, Plus } from 'lucide-react';
 import SimpleRichTextEditor from './SimpleRichTextEditor';
 import {
     checkTamilSpelling,
-    getSpellingSuggestions,
+    getScoredSpellingSuggestions,
+    ScoredSpellingSuggestion,
+    addTamilWord,
     getGrammarRules,
     getSystemWordsSnapshot,
 } from '../services/db';
@@ -17,6 +19,7 @@ interface LocalIssueItem {
     kind: 'spelling' | 'grammar';
     original: string;
     suggestions: string[];
+    scoredSuggestions?: ScoredSpellingSuggestion[];
     explanation: string;
     ruleLabel?: string;
 }
@@ -379,14 +382,27 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
             );
 
             if (misspelledWords.length > 0) {
+                const plainTokens = cleanText
+                    .split(/\s+/)
+                    .map((t) => t.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim())
+                    .filter(Boolean);
+
                 const suggestionsList = await Promise.all(
-                    misspelledWords.slice(0, 25).map((w) => getSpellingSuggestions(w).catch(() => []))
+                    misspelledWords.slice(0, 25).map((w) => {
+                        const cleanW = w.replace(/^[.,!?;:'"()[\]{}“”‘’]+|[.,!?;:'"()[\]{}“”‘’]+$/g, '').trim();
+                        const idx = plainTokens.indexOf(cleanW);
+                        const prevWord = idx > 0 ? plainTokens[idx - 1] : '';
+                        const nextWord = idx >= 0 && idx + 1 < plainTokens.length ? plainTokens[idx + 1] : '';
+                        return getScoredSpellingSuggestions(cleanW || w, { prevWord, nextWord, limit: 8 }).catch(() => []);
+                    })
                 );
                 misspelledWords.slice(0, 25).forEach((word, idx) => {
+                    const scored = (suggestionsList[idx] || []).sort((a, b) => b.percentage - a.percentage);
                     issues.push({
                         kind: 'spelling',
                         original: word,
-                        suggestions: suggestionsList[idx] || [],
+                        suggestions: scored.map((s) => s.word),
+                        scoredSuggestions: scored,
                         explanation: 'அகராதியில் இந்தச் சொல் இல்லை; எழுத்துப்பிழை உள்ளதா எனச் சரிபார்க்கவும்.',
                         ruleLabel: 'எழுத்துப்பிழை',
                     });
@@ -460,6 +476,18 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
         }
         setText((prev) => replaceTextInHtml(prev, original, replacement));
         setLocalIssues((prev) => prev.filter((item) => item.original !== original));
+    };
+
+    const handleAddWordFromPanel = async (word: string) => {
+        if (!word) return;
+        try {
+            const res = await addTamilWord(word);
+            if (res?.success) {
+                setLocalIssues((prev) => prev.filter((item) => item.original !== word));
+            }
+        } catch (err) {
+            console.error('Failed to add word from panel:', err);
+        }
     };
 
     const renderAnalysisPanel = (isMobileDrawer: boolean) => (
@@ -610,23 +638,63 @@ const PublicSpellCheckPage: React.FC<PublicSpellCheckPageProps> = ({ onClose }) 
                                             {item.original}
                                         </button>
                                     </div>
-                                    {item.suggestions.length > 0 && (
+                                    {(item.scoredSuggestions && item.scoredSuggestions.length > 0) ? (
+                                        <div>
+                                            <span className="text-[10px] font-bold text-slate-400 uppercase">பரிந்துரைகள் (பொருத்தம் %)</span>
+                                            <div className="flex flex-col gap-1.5 mt-1.5">
+                                                {[...item.scoredSuggestions]
+                                                    .sort((a, b) => b.percentage - a.percentage)
+                                                    .map((sug) => (
+                                                        <button
+                                                            key={sug.word}
+                                                            type="button"
+                                                            onClick={() => applyLocalCorrection(item.original, sug.word)}
+                                                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border font-bold text-xs cursor-pointer transition text-left ${
+                                                                isDarkMode
+                                                                    ? 'bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-300 border-emerald-800/60'
+                                                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                                            }`}
+                                                            title="கிளிக் செய்து திருத்தவும்"
+                                                        >
+                                                            <span className="truncate">✓ {sug.word}</span>
+                                                            <span className={`shrink-0 text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                                                isDarkMode
+                                                                    ? 'bg-emerald-900/70 text-emerald-200'
+                                                                    : 'bg-emerald-100 text-emerald-800'
+                                                            }`}>
+                                                                {sug.percentage}%
+                                                            </span>
+                                                        </button>
+                                                    ))}
+                                            </div>
+                                        </div>
+                                    ) : item.suggestions.length > 0 && (
                                         <div>
                                             <span className="text-[10px] font-bold text-slate-400 uppercase">பரிந்துரை</span>
-                                            <div className="flex flex-wrap gap-1.5 mt-1">
+                                            <div className="flex flex-col gap-1.5 mt-1">
                                                 {item.suggestions.map((sug) => (
                                                     <button
                                                         key={sug}
                                                         type="button"
                                                         onClick={() => applyLocalCorrection(item.original, sug)}
-                                                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs cursor-pointer transition"
+                                                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs cursor-pointer transition text-left"
                                                         title="கிளிக் செய்து திருத்தவும்"
                                                     >
-                                                        ✓ {sug}
+                                                        <span>✓ {sug}</span>
+                                                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">95%</span>
                                                     </button>
                                                 ))}
                                             </div>
                                         </div>
+                                    )}
+                                    {item.kind === 'spelling' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAddWordFromPanel(item.original)}
+                                            className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition border-0"
+                                        >
+                                            <Plus size={12} /> வார்த்தையைச் சேர் (Add to Dictionary)
+                                        </button>
                                     )}
                                     {item.explanation && (() => {
                                         const cleanedExp = item.explanation

@@ -148,12 +148,20 @@ export interface SubUnit {
   loSource?: string;
 }
 
+export interface MarkBasedLO {
+  id: string;
+  marks: number; // 1 to 6
+  assessmentType?: string;
+  text: string;
+}
+
 export interface Unit {
   id: string;
   unitNumber: number;
   name: string;
   subUnits: SubUnit[];
   learningOutcomes?: string; // Added field for Learning Outcomes (LOs)
+  markBasedLos?: MarkBasedLO[]; // Mark-wise (1M to 6M) multi-level LOs
 }
 
 export interface AnswerMark {

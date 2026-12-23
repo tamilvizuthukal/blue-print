@@ -555,3 +555,48 @@ test('நன்னூல் வினையெச்சம் (-ஆக, இக�
   assert.equal(gRes[1].status, 'grammar-add');
   assert.equal(gRes[1].suggestion, 'விடுதலைக்');
 });
+
+test('டண்ணகர விதி (ண் + டகர வர்க்கம் ட..டௌ): ன் வராது, ண் மட்டுமே வரும்', () => {
+  const validWords = [
+    'மாட்டிக்கொண்டேன்',
+    'கண்டேன்',
+    'உண்டேன்',
+    'நண்டு',
+    'வண்டு',
+    'தொண்டை',
+    'இன்டர்நெட்',
+  ];
+  for (const w of validWords) {
+    const res = runTamilGrammarCheck(w).filter((r) => r.status !== 'correct');
+    assert.equal(res.length, 0, `Expected no errors for valid word: ${w}, got: ${JSON.stringify(res)}`);
+  }
+
+  const invalidPairs: Array<[string, string]> = [
+    ['மாட்டிக்கொன்டேன்', 'மாட்டிக்கொண்டேன்'],
+    ['கன்டேன்', 'கண்டேன்'],
+    ['உன்டேன்', 'உண்டேன்'],
+    ['நன்டு', 'நண்டு'],
+    ['வன்டு', 'வண்டு'],
+    ['தொன்டை', 'தொண்டை'],
+    // All 12 டகர வர்க்க forms: ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ
+    ['கொன்ட', 'கொண்ட'],
+    ['கொன்டா', 'கொண்டா'],
+    ['மன்டி', 'மண்டி'],
+    ['தூன்டீ', 'தூண்டீ'],
+    ['தூன்டு', 'தூண்டு'],
+    ['கொன்டூ', 'கொண்டூ'],
+    ['கொன்டெ', 'கொண்டெ'],
+    ['உன்டே', 'உண்டே'],
+    ['சன்டை', 'சண்டை'],
+    ['கொன்டொ', 'கொண்டொ'],
+    ['கொன்டோ', 'கொண்டோ'],
+    ['கொன்டௌ', 'கொண்டௌ'],
+  ];
+
+  for (const [wrong, expected] of invalidPairs) {
+    const res = runTamilGrammarCheck(wrong);
+    assert.equal(res[0].status, 'grammar-error', `Expected grammar-error for ${wrong}`);
+    assert.equal(res[0].suggestion, expected, `Expected ${expected} for ${wrong}`);
+    assert.equal(res[0].ruleId, 'mayangoli_dannagaram');
+  }
+});

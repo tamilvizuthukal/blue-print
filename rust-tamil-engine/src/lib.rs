@@ -716,6 +716,29 @@ fn check_marabu_word(word: &str) -> Option<(&'static str, &'static str, &'static
     }
 }
 
+fn check_dannagaram_word(word: &str) -> Option<(String, &'static str, &'static str)> {
+    // டகர வர்க்க எழுத்துக்கள் (ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ) முன் 'ண்' மட்டுமே வரும்; 'ன்' வராது.
+    if !word.contains("ன்ட") {
+        return None;
+    }
+    const LOANWORDS: &[&str] = &[
+        "இன்டர்நெட்", "இன்டர்வியூ", "பிரின்டர்", "சென்டர்", "கமென்ட்",
+        "கன்டெய்னர்", "கன்டென்ட்", "சிலின்டர்", "பென்டிரைவ்", "டென்ட்", "என்டர்",
+    ];
+    if LOANWORDS.contains(&word) {
+        return None;
+    }
+    let fixed = word.replace("ன்ட", "ண்ட");
+    if fixed == word {
+        return None;
+    }
+    Some((
+        fixed,
+        "தமிழ் இலக்கணப் (மயங்கொலி மற்றும் புணர்ச்சி) விதிப்படி, டகர வர்க்க எழுத்துக்களான ட, டா, டி, டீ, டு, டூ, டெ, டே, டை, டொ, டோ, டௌ ஆகியவற்றிற்கு முன்னால் எப்போதும் மூச்சுச் சுழியான டண்ணகரம் (ண்) மட்டுமே வரும்; ரன்னகரம் (ன்) வராது.",
+        "மாட்டிக்கொண்டேன் (சரி) / மாட்டிக்கொன்டேன் (தவறு), கண்டேன், உண்டேன், நண்டு, வண்டு, தொண்டை",
+    ))
+}
+
 fn expected_png_for_subject(agr: &str) -> (&'static str, &'static str) {
     match agr {
         "1s" => ("ேன்", "நான் படித்தேன்"),
@@ -802,6 +825,22 @@ pub fn evaluate_sandhi_with_context_internal(
             example: example.into(),
             suggestion: sugg.into(),
             prev_grammar_tag: "marabu_vazhuu".into(),
+            next_grammar_tag: String::new(),
+        })
+        .unwrap_or_else(|_| "null".into());
+    }
+
+    if let Some((sugg, reason, example)) = check_dannagaram_word(&prev) {
+        return serde_json::to_string(&SandhiCheckOutput {
+            decision: "marabu".into(),
+            rule_id: "mayangoli_dannagaram".into(),
+            rule_title: "மயங்கொலி மற்றும் புணர்ச்சி விதி — டண்ணகரம் (ண் + ட)".into(),
+            explanation: reason.into(),
+            reason: reason.into(),
+            source_reference: "தமிழ் இலக்கணம் (மயங்கொலி மற்றும் புணர்ச்சி)".into(),
+            example: example.into(),
+            suggestion: sugg,
+            prev_grammar_tag: "mayangoli_dannagaram".into(),
             next_grammar_tag: String::new(),
         })
         .unwrap_or_else(|_| "null".into());

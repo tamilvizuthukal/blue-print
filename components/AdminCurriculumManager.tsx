@@ -2,14 +2,21 @@ import React, { useState, useEffect, useRef } from 'react';
 import Swal from 'sweetalert2';
 import {
     Trash2, Plus, X, BookOpen, Layers, Search, ChevronRight, ChevronDown, ChevronUp,
-    Edit3, Save, CheckCircle2, AlertCircle, PanelLeft, Check, FileText
+    Edit3, Save, CheckCircle2, AlertCircle, PanelLeft, Check, FileText, Sparkles, Filter
 } from 'lucide-react';
 import {
-    ClassLevel, SubjectType, Curriculum, Unit, SubUnit, Lesson
+    ClassLevel, SubjectType, Curriculum, Unit, SubUnit, Lesson, MarkBasedLO, Discourse
 } from '../types';
 import {
-    getCurriculum, saveCurriculum
+    getCurriculum, saveCurriculum, getDiscourses
 } from '../services/db';
+import {
+    LO_MARK_LEVELS,
+    getFormsForMark,
+    generateDefaultMarkBasedLosForUnit,
+    mergeMarkBasedLos,
+    filterMarkBasedLos,
+} from '../utils/curriculumLoTemplates';
 
 import { LoadingSkeleton } from './LoadingSkeleton';
 
@@ -28,6 +35,22 @@ const AdminCurriculumManager = () => {
     const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
     const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
     const [expandedSubUnits, setExpandedSubUnits] = useState<Record<string, boolean>>({});
+    const [selectedMarkFilter, setSelectedMarkFilter] = useState<number | 'all'>('all');
+    const [selectedFormFilter, setSelectedFormFilter] = useState<string>('all');
+    const [allDiscourses, setAllDiscourses] = useState<Discourse[]>([]);
+
+    useEffect(() => {
+        getDiscourses()
+            .then((data) => {
+                if (Array.isArray(data)) setAllDiscourses(data);
+            })
+            .catch(() => {});
+    }, []);
+
+    const subjectDiscourses = React.useMemo(() => {
+        const bySubj = allDiscourses.filter((d) => d.subject === selectedSubject);
+        return bySubj.length > 0 ? bySubj : allDiscourses;
+    }, [allDiscourses, selectedSubject]);
 
     const toggleSubUnitExpanded = (subId: string) => {
         setExpandedSubUnits(prev => ({ ...prev, [subId]: prev[subId] === false ? true : false }));
@@ -155,6 +178,92 @@ const AdminCurriculumManager = () => {
     const updateUnit = (id: string, field: keyof Unit, val: any) => {
         if (!curriculum) return;
         scheduleSave({ ...curriculum, units: curriculum.units.map(u => u.id === id ? { ...u, [field]: val } : u) });
+    };
+
+    const addMarkBasedLo = (unitId: string, defaultMarks?: number) => {
+        if (!curriculum) return;
+        const marks = defaultMarks ?? (selectedMarkFilter === 'all' ? 1 : selectedMarkFilter);
+        const validForms = getFormsForMark(marks, subjectDiscourses);
+        const defaultForm =
+            selectedFormFilter !== 'all' && validForms.includes(selectedFormFilter)
+                ? selectedFormFilter
+                : validForms[0] || '';
+        const newLo: MarkBasedLO = {
+            id: `mlo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+            marks,
+            assessmentType: defaultForm,
+            text: '',
+        };
+        const updated: Curriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u =>
+                u.id === unitId ? { ...u, markBasedLos: [...(u.markBasedLos || []), newLo] } : u
+            ),
+        };
+        saveCurr(updated);
+    };
+
+    const updateMarkBasedLo = (unitId: string, loId: string, patch: Partial<MarkBasedLO>, immediate = false) => {
+        if (!curriculum) return;
+        const updated: Curriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u =>
+                u.id === unitId
+                    ? {
+                        ...u,
+                        markBasedLos: (u.markBasedLos || []).map(lo =>
+                            lo.id === loId ? { ...lo, ...patch } : lo
+                        ),
+                    }
+                    : u
+            ),
+        };
+        if (immediate) saveCurr(updated);
+        else scheduleSave(updated);
+    };
+
+    const removeMarkBasedLo = (unitId: string, loId: string) => {
+        if (!curriculum) return;
+        const updated: Curriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u =>
+                u.id === unitId
+                    ? { ...u, markBasedLos: (u.markBasedLos || []).filter(lo => lo.id !== loId) }
+                    : u
+            ),
+        };
+        saveCurr(updated);
+    };
+
+    const applyDefaultMarkLosToUnit = (unitId: string) => {
+        if (!curriculum) return;
+        const updated: Curriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u => {
+                if (u.id !== unitId) return u;
+                const generated = generateDefaultMarkBasedLosForUnit(u.name, subjectDiscourses);
+                return {
+                    ...u,
+                    markBasedLos: mergeMarkBasedLos(u.markBasedLos || [], generated),
+                };
+            }),
+        };
+        saveCurr(updated);
+    };
+
+    const applyDefaultMarkLosToAllUnits = () => {
+        if (!curriculum) return;
+        const updated: Curriculum = {
+            ...curriculum,
+            units: curriculum.units.map(u => {
+                const generated = generateDefaultMarkBasedLosForUnit(u.name, subjectDiscourses);
+                return {
+                    ...u,
+                    markBasedLos: mergeMarkBasedLos(u.markBasedLos || [], generated),
+                };
+            }),
+        };
+        saveCurr(updated);
     };
 
     const getLessonLoList = (lesson: Lesson): string[] => {
@@ -556,6 +665,230 @@ const AdminCurriculumManager = () => {
                             <Edit3 size={14} className="absolute right-4 sm:right-5 top-4 sm:top-5 text-gray-300 group-focus-within:text-blue-500 transition-colors pointer-events-none" />
                         </div>
                     </section>
+
+                    {/* Mark-Wise Multi-Level Learning Outcomes (1M - 6M) with Filter */}
+                    {(() => {
+                        const allMarkLos = activeUnit.markBasedLos || [];
+                        const availableForms = getFormsForMark(selectedMarkFilter, subjectDiscourses);
+                        const filteredMarkLos = filterMarkBasedLos(allMarkLos, selectedMarkFilter, selectedFormFilter);
+                        return (
+                            <section className="space-y-3 bg-gradient-to-br from-emerald-50/40 via-white to-blue-50/30 rounded-[1.5rem] border-2 border-emerald-100/80 p-4 sm:p-5">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-1.5 h-5 bg-emerald-500 rounded-full"></div>
+                                        <div>
+                                            <h3 className="text-[10px] font-black text-emerald-700 uppercase tracking-widest flex items-center gap-1.5">
+                                                <Filter size={12} /> மதிப்பெண் &amp; வடிவம் வாரியான LOs (1, 2, 3, 5, 6 மதிப்பெண்கள்)
+                                            </h3>
+                                            <p className="text-[11px] text-gray-500 tamil-font mt-0.5">
+                                                1M–2M வினா வடிவங்கள் மற்றும் 3M, 5M, 6M கொடுக்கப்பட்ட வடிவங்களின்படி பில்டர் செய்து அமைக்கவும்
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        <button
+                                            type="button"
+                                            onClick={() => applyDefaultMarkLosToUnit(activeUnit.id)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black tracking-wide transition-colors cursor-pointer shadow-sm"
+                                            title="இந்த அலகிற்கு 1, 2, 3, 5, 6 மதிப்பெண் வடிவ LOs-களைச் சேர்க்கவும்"
+                                        >
+                                            <Sparkles size={12} /> இவ்வலகிற்கு LOs அமை
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={applyDefaultMarkLosToAllUnits}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-[10px] font-black tracking-wide transition-colors cursor-pointer"
+                                            title="அனைத்து அலகுகளுக்கும் 1, 2, 3, 5, 6 மதிப்பெண் வடிவ LOs-களைச் சேர்க்கவும்"
+                                        >
+                                            அனைத்து அலகுகளுக்கும்
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => addMarkBasedLo(activeUnit.id)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[10px] font-black tracking-wide transition-colors cursor-pointer"
+                                        >
+                                            <Plus size={12} /> LO சேர்
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Mark Filter Pills */}
+                                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedMarkFilter('all');
+                                            setSelectedFormFilter('all');
+                                        }}
+                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                            selectedMarkFilter === 'all'
+                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                : 'bg-white text-gray-600 border border-gray-200 hover:border-emerald-300'
+                                        }`}
+                                    >
+                                        அனைத்தும் ({allMarkLos.length})
+                                    </button>
+                                    {LO_MARK_LEVELS.map((m) => {
+                                        const count = allMarkLos.filter((lo) => lo.marks === m).length;
+                                        const active = selectedMarkFilter === m;
+                                        return (
+                                            <button
+                                                key={m}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedMarkFilter(m);
+                                                    setSelectedFormFilter('all');
+                                                }}
+                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                                                    active
+                                                        ? 'bg-emerald-600 text-white shadow-sm'
+                                                        : 'bg-white text-gray-600 border border-gray-200 hover:border-emerald-300'
+                                                }`}
+                                            >
+                                                {m} மதிப்பெண் ({count})
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Form / Discourse Filter Pills */}
+                                {availableForms.length > 0 && (
+                                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                        <span className="text-[10px] font-black text-blue-700 uppercase tracking-wider mr-1">
+                                            வடிவம்:
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedFormFilter('all')}
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                                                selectedFormFilter === 'all'
+                                                    ? 'bg-blue-600 text-white shadow-xs'
+                                                    : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-300'
+                                            }`}
+                                        >
+                                            அனைத்து வடிவங்கள்
+                                        </button>
+                                        {availableForms.map((formName) => {
+                                            const formCount = allMarkLos.filter(
+                                                (lo) =>
+                                                    (selectedMarkFilter === 'all' || lo.marks === selectedMarkFilter) &&
+                                                    (lo.assessmentType || '').trim() === formName
+                                            ).length;
+                                            const active = selectedFormFilter === formName;
+                                            return (
+                                                <button
+                                                    key={formName}
+                                                    type="button"
+                                                    onClick={() => setSelectedFormFilter(formName)}
+                                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer tamil-font ${
+                                                        active
+                                                            ? 'bg-blue-600 text-white shadow-xs'
+                                                            : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-300'
+                                                    }`}
+                                                >
+                                                    {formName} ({formCount})
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                {/* Filtered Mark-Based LOs List */}
+                                {filteredMarkLos.length === 0 ? (
+                                    <div className="py-5 px-4 rounded-xl border border-dashed border-emerald-200 bg-white/70 text-center space-y-2">
+                                        <p className="text-xs text-gray-500 tamil-font">
+                                            {selectedMarkFilter === 'all'
+                                                ? 'இந்த அலகிற்கு 1M–6M மதிப்பெண் வாரியான LOs இன்னும் அமைக்கப்படவில்லை.'
+                                                : `${selectedMarkFilter} மதிப்பெண்ணிற்கான LOs இந்த அலகில் இல்லை.`}
+                                        </p>
+                                        <div className="flex items-center justify-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => applyDefaultMarkLosToUnit(activeUnit.id)}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                                            >
+                                                <Sparkles size={12} /> 1M–6M LOs தானாக அமைக்கவும்
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => addMarkBasedLo(activeUnit.id)}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                                            >
+                                                <Plus size={12} /> புதிய LO சேர்
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {filteredMarkLos.map((lo, idx) => (
+                                            <div
+                                                key={lo.id}
+                                                className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white rounded-xl p-2.5 border border-emerald-100 shadow-xs"
+                                            >
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <span className="w-5 text-right text-[10px] font-bold text-emerald-600">
+                                                        {idx + 1}.
+                                                    </span>
+                                                    <select
+                                                        value={lo.marks}
+                                                        onChange={(e) =>
+                                                            updateMarkBasedLo(activeUnit.id, lo.id, { marks: Number(e.target.value) }, true)
+                                                        }
+                                                        aria-label="Mark Level"
+                                                        className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-black cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                                                    >
+                                                        {LO_MARK_LEVELS.map((m) => (
+                                                            <option key={m} value={m}>
+                                                                {m}M
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <select
+                                                        value={lo.assessmentType || ''}
+                                                        onChange={(e) =>
+                                                            updateMarkBasedLo(activeUnit.id, lo.id, { assessmentType: e.target.value }, true)
+                                                        }
+                                                        aria-label="Assessment Category"
+                                                        className="px-2 py-1 rounded-lg bg-blue-50/70 text-blue-900 border border-blue-100 text-[11px] font-bold cursor-pointer max-w-[210px] truncate tamil-font focus:outline-none focus:ring-2 focus:ring-blue-200"
+                                                    >
+                                                        <option value="">வடிவம் தேர்வு...</option>
+                                                        {Array.from(
+                                                            new Set([
+                                                                ...getFormsForMark(lo.marks, subjectDiscourses),
+                                                                ...(lo.assessmentType ? [lo.assessmentType] : []),
+                                                            ])
+                                                        ).map((cat) => (
+                                                            <option key={cat} value={cat}>
+                                                                {cat}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <input
+                                                    type="text"
+                                                    value={lo.text}
+                                                    onChange={(e) =>
+                                                        updateMarkBasedLo(activeUnit.id, lo.id, { text: e.target.value }, false)
+                                                    }
+                                                    placeholder={`${lo.marks} மதிப்பெண் கற்றல் விளைவு (LO)...`}
+                                                    className="flex-1 min-w-0 text-xs text-gray-800 bg-gray-50/70 rounded-lg px-2.5 py-1.5 border border-gray-100 focus:border-emerald-300 focus:bg-white focus:ring-2 focus:ring-emerald-100 outline-none tamil-font"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeMarkBasedLo(activeUnit.id, lo.id)}
+                                                    className="p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors self-end sm:self-center shrink-0 cursor-pointer"
+                                                    title="Remove LO"
+                                                    aria-label={`Remove Mark LO ${idx + 1}`}
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </section>
+                        );
+                    })()}
 
                     {/* Sub Units, Lessons & LOs */}
                     <section className="space-y-3">
